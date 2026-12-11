@@ -1,144 +1,134 @@
-# CareHub ERP — Cloudflare edition
+# PSGlobalHub — Centralised ERP Platform (Cloudflare)
 
-One system for **Tata Home Nursing**, **DearCare Services** and **DearCare Academy**, with multiple branches and one owner who sees and controls everything.
+One owner dashboard for **Tata Home Nursing**, **DearCare Services** and **DearCare Academy**, with multiple branches. It covers clients, staff, duties, live GPS tracking, accounts with maker-checker approval, payroll, the academy (students, fees, faculty payroll, batch P&L, certificates) and the **content of the academy website**.
 
 It runs on Cloudflare:
 
-- **Workers** runs the app. It is server-rendered TypeScript built with Hono.
-- **D1** is the database (SQLite).
-- **R2** stores uploaded files.
+- **Workers** runs the app: server-rendered TypeScript built with Hono.
+- **D1** is the database. Its resource name is still `carehub`.
+- **R2** stores files, in the bucket `carehub-files`.
 - **Cron Triggers** run the daily jobs.
 
-Pushing to GitHub deploys it automatically.
+Each push to `main` deploys automatically.
+
+| Repo | Worker | What it is |
+|---|---|---|
+| **psglobalhub** (this repo) | `psglobalhub` | The dashboard. It **owns the database schema** (`migrations/`). |
+| **dearcare-academy-site** | `dearcare-academy` | The public academy website. It reads and writes the same D1 and R2, and never runs migrations. |
 
 ---
 
-## 1. One-time setup (about 15 minutes)
+## 1. Moving from "carehub" to "psglobalhub" (one time)
 
-You need Node 20+, a Cloudflare account and a GitHub account.
+The Worker was renamed, so Cloudflare treats it as a new Worker. The database and files stay exactly as they are.
 
-```bash
+```powershell
+cd E:\psglobalhub
+# copy the new files over the old ones (keep the .git folder), then:
 npm install
-npx wrangler login
-
-# Database
-npx wrangler d1 create carehub
-#   -> copy the "database_id" it prints into wrangler.toml (replace 00000000-...)
-
-# File storage
-npx wrangler r2 bucket create carehub-files
-
-# Secret used to sign sessions and file links (any long random string, keep it safe)
-npx wrangler secret put SESSION_SECRET
-
-# Create the tables and first deploy
-npm run db:migrate:remote
-npm run deploy
+npx wrangler secret put SESSION_SECRET      # the new Worker needs the secret too (any long random string)
+git add . ; git commit -m "PSGlobalHub rebrand + website CMS" ; git push
 ```
 
-Then open `https://carehub.<your-subdomain>.workers.dev/setup` and create the **owner** account. This works only while there are no users. After that, `/setup` redirects to the login page.
+The push runs GitHub Actions, which applies migration `0003_website_cms.sql` and deploys `psglobalhub`. Your app is then at `https://psglobalhub.psglobalhub.workers.dev`. Everyone has to sign in again, because session cookies are tied to the address.
 
-### Plan
-
-Use **Workers Paid ($5/month)**. The free plan allows only about 50 database queries per request and 10 ms of CPU. Dashboards, payroll and imports need more than that. Paid allows 1,000 queries and 30 s of CPU, and covers D1 and R2 easily at this size.
-
-### Custom domain
-
-Go to Cloudflare dashboard → Workers & Pages → carehub → Settings → Domains & Routes → Add, then enter something like `erp.tatahomenursing.in`. The domain's DNS must be on Cloudflare.
+When the new address works, remove the old Worker. You can do this in the dashboard under Workers & Pages → carehub → Settings → Delete, or with `npx wrangler delete carehub`. This removes only the old Worker; it does not touch data.
 
 ---
 
-## 2. Edit from GitHub / ChatGPT (auto-deploy)
-
-1. Create a **private** GitHub repo and push this folder to it:
-   ```bash
-   git init && git add . && git commit -m "CareHub ERP"
-   git branch -M main
-   git remote add origin https://github.com/<you>/carehub.git
-   git push -u origin main
-   ```
-2. In the repo, go to Settings → Secrets and variables → Actions and add:
-   - `CLOUDFLARE_API_TOKEN`: create it at dash.cloudflare.com → My Profile → API Tokens, using the **"Edit Cloudflare Workers"** template, and add **D1: Edit** permission.
-   - `CLOUDFLARE_ACCOUNT_ID`: shown on the Workers overview page.
-3. Every push to `main` now runs `.github/workflows/deploy.yml`. It typechecks, builds the CSS, applies any new database migrations and deploys.
-
-ChatGPT (Codex, or ChatGPT connected to GitHub) can edit the repo directly. **`AGENTS.md`** tells it how the code is organised and the rules to follow. Ask it to work on a branch and open a pull request, then merge when you are happy. A failed typecheck stops the deploy, so a broken edit never goes live.
-
----
-
-## 3. Run it on your computer
+## 2. Fresh setup (only for a brand-new Cloudflare account)
 
 ```bash
-cp .dev.vars.example .dev.vars        # then set SESSION_SECRET, ALLOW_DEMO=true
-npm run db:migrate:local
-npm run dev                            # http://127.0.0.1:8787
+npm install && npx wrangler login
+npx wrangler d1 create carehub                 # put the database_id into wrangler.toml (and the website repo)
+npx wrangler r2 bucket create carehub-files    # enable R2 in the dashboard first
+npx wrangler secret put SESSION_SECRET
+npm run deploy                                 # CSS + migrations + deploy
 ```
 
-Open `/setup` to create an owner. Then go to **Organisation → Load demo data**. This adds fictitious nurses, clients, duties, six months of accounts and an Academy batch. The demo users are `manager@demo.test`, `finance@demo.test`, `reception@demo.test` and `field@demo.test`, all with password `Demo@1234`.
+Then open `/setup` and create the **owner** account.
 
-### Tests
+Use **Workers Paid ($5/month)**. The free plan allows only about 50 database queries per request, which is too few for the dashboard, payroll and imports.
 
-With `npm run dev` running:
+---
+
+## 3. GitHub → auto-deploy (ChatGPT edits)
+
+Add these under repo Settings → Secrets and variables → Actions:
+- `CLOUDFLARE_API_TOKEN`: a token with Workers Scripts Edit, **D1 Edit**, Workers R2 Storage Edit, Account Settings Read and Memberships Read.
+- `CLOUDFLARE_ACCOUNT_ID`
+
+Each push to `main` then runs: typecheck → build CSS → apply new migrations → deploy. A failed typecheck stops the deploy. `AGENTS.md` has the rules for ChatGPT/Codex.
+
+---
+
+## 4. Academy website content (dashboard → website)
+
+The sidebar's **Academy website** section controls the public site. Changes show there within about a minute.
+
+| Screen | Controls |
+|---|---|
+| Website overview | Website enquiries and online registrations, courses shown on the site |
+| Pages & contact info | Logo, announcement bar, hero text and picture, number strip, about text, "why us", contact details, map, social links, Google title and description, footer |
+| Courses (Academy section) | Each course's **Website** part: show/hide, featured, web address, tagline, summary, overview, duration, age, fee (optional), image, highlights, curriculum, careers |
+| Videos | YouTube links or uploaded MP4 files (up to 95 MB), cover image, optional course page |
+| News & updates | Articles with cover image, drafts or published |
+| Gallery, Testimonials, FAQs, Partner logos | As named |
+| Subscribers | Newsletter emails from the website footer |
+
+Website forms land in the dashboard:
+- **Course enquiries** go to Enquiries (DearCare Academy, source "Website").
+- **Hospital staffing requests** go to Enquiries (DearCare Services).
+- **Online registrations** become **Students** (status Registered, eligibility Pending). The photo and documents go into Document verification, and the full form appears on the student page.
+
+The office gets an alert for each one.
+
+Files uploaded for the website are stored under `site/` in R2 and are public through the website. Student documents and photos stay private.
+
+Who can edit the website: the owner, entity admins, and branch managers who have DearCare Academy access.
+
+**Certificate verification** now lives on the website at `/verify`. QR codes on printed certificates use `SITE_URL` from `wrangler.toml`, and old `/verify` links on the dashboard forward there. **Change `SITE_URL`** in this repo when the website gets its domain, then push.
+
+---
+
+## 5. Local testing (both Workers, one database)
+
+```bash
+# dashboard repo
+cp .dev.vars.example .dev.vars        # SESSION_SECRET=…, ALLOW_DEMO=true, SITE_URL=http://127.0.0.1:8788
+npx wrangler d1 migrations apply DB --local --persist-to ../devstate
+npx wrangler dev --port 8787 --inspector-port 9230 --persist-to ../devstate --test-scheduled
+# website repo (second terminal)
+npx wrangler dev --port 8788 --persist-to ../devstate
+```
+
+Open `http://127.0.0.1:8787/setup` and create an owner. Then go to Organisation → Load demo data.
 
 ```bash
 pip install requests
-python3 tests/smoke.py   # opens every screen as every role (338 requests)
-python3 tests/flows.py   # 88 end-to-end business checks (duties, payroll, maker-checker, GPS, academy, isolation, API)
+python3 tests/smoke.py                                   # every screen × role (394 requests)
+DEV_STATE=../devstate python3 tests/flows.py             # 88 business checks
+DEV_STATE=../devstate python3 tests/site_flows.py        # 51 website + CMS checks
 ```
 
-To include the import check, set `STAFF_JSON=path/to/nurse-review.json` before running `tests/flows.py`.
-
-To test the daily jobs, start dev with `npx wrangler dev --test-scheduled`, then:
-`curl "http://127.0.0.1:8787/__scheduled?cron=0+2+*+*+*"`.
-
 ---
 
-## 4. Bringing in the data from the current ChatGPT site
+## 6. Daily jobs, live tracking, mobile API, import, security
 
-Go to **Organisation → Import**. Upload the staff or client JSON exported from the old site (`nurse-review-*.json`, `client-master-*.json`), or a CSV.
+These are unchanged from before:
 
-1. Run it as **Preview** first. Preview changes nothing and shows what would be created, updated or skipped.
-2. Then run **Import**.
-
-Matching uses phone numbers, so importing the same file again updates records instead of duplicating them. Large files are processed in chunks of 200 rows.
-
----
-
-## 5. Daily jobs (Cron Triggers, IST)
-
-| Time | Job |
-|---|---|
-| 07:30 | Reminders: follow-ups due, salaries due in 7/3 days, duties ending, fee instalments overdue, certificates ready |
-| 08:00 | Yesterday's summary alert for the owner |
-| 10:30 | Missed check-ins: nurses on duty who have not checked in |
-| 02:15 | Clean-up: GPS points older than 90 days, expired sessions |
-
----
-
-## 6. Live tracking and the mobile API
-
-Nurses and field staff open `/field` on their phones and add it to the home screen. That gives them check-in and check-out with a GPS geofence (300 m by default), visit logging with a photo, and an SOS button. While the page is open it sends the phone's position every 30 s. The owner sees everyone on **Live tracking**.
-
-**Limitation:** a browser cannot send location while the phone screen is locked. For tracking all day in the background, build a small Flutter app that uses the JSON API:
-
-| Endpoint | Purpose |
-|---|---|
-| `POST /api/v1/login` `{login, password}` | Returns `{token}`. Field roles only |
-| `GET /api/v1/me` | Profile and today's duty |
-| `POST /api/v1/location` `{lat,lng,accuracy,battery}` or `{points:[…]}` | Up to 500 points per call, for offline catch-up |
-| `POST /api/v1/check-in`, `/check-out`, `/visits`, `/visits/:id/end`, `/sos` | Same actions as the web field page |
-
-Send `Authorization: Bearer <token>` with every call after login.
-
----
-
-## 7. Security notes
-
-- Passwords are stored as PBKDF2-SHA256 hashes. After 6 wrong attempts, login is locked for 5 minutes.
-- Sessions use an HttpOnly cookie. Forms are protected against CSRF.
-- Uploaded files (Aadhaar, certificates, evidence photos) are **private** in R2. They open only through signed links that expire after 60 minutes.
-- Each user sees only their own entity and branches. The owner sees everything and can filter with the switcher at the top.
-- Every create, edit, approval and deletion is recorded in the owner-only **Audit log**.
-- Money entries need a second person to approve them (maker-checker). Approved entries are locked; you void them, you don't edit them.
-- Keep `ALLOW_DEMO="false"` in production.
-- **Backups:** D1 Time Travel can restore any point in the last 30 days (`npx wrangler d1 time-travel restore carehub --timestamp=…`). For extra safety, run `npx wrangler d1 export carehub --remote --output=backup.sql` weekly.
+- **Cron (IST):**
+  - 07:30 reminders
+  - 08:00 owner summary
+  - 10:30 missed check-ins
+  - 02:15 clean-up
+- **Live tracking:** field staff use `/field` (GPS check-in, 300 m geofence, SOS). For background tracking, a Flutter app can use the JSON API under `/api/v1`: `login`, `me`, `location` (up to 500 points per call), `check-in`, `check-out`, `visits`, `sos`.
+- **Import:** Organisation → Import accepts V1 JSON or CSV. Run Preview first. Importing the same file again updates by phone number.
+- **Security:**
+  - PBKDF2 passwords and login lockout
+  - HttpOnly sessions and CSRF checks
+  - private R2 files opened through signed 60-minute links
+  - per-entity and per-branch isolation
+  - owner-only audit log
+  - maker-checker on money
+- **Backups:** D1 Time Travel keeps 30 days. Also run `npx wrangler d1 export carehub --remote --output=backup.sql` weekly.

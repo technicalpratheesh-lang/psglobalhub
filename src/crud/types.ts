@@ -23,6 +23,7 @@ export type Field = {
   integer?: boolean;
   maxLength?: number;
   imageOnly?: boolean;    // file: images only
+  media?: 'image' | 'video' | 'any'; // file: public website media (served by the academy website)
   unique?: boolean;       // value must be unique in the table
   selected?: (app: App, record: any) => Promise<string[]>; // multiselect current values
 };

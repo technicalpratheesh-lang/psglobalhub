@@ -23,18 +23,20 @@ def hit(s, url, expect=(200,), who=""):
     return r
 
 SLUGS = ["enquiries","clients","staff","duties","invoices","reviews","calls","visitors","handovers","field-visits","accounts","transactions","salaries","advances",
-         "courses","batches","students","admissions","faculty","certificates","placements","entities","branches","users","shifts"]
+         "courses","batches","students","admissions","faculty","certificates","placements","entities","branches","users","shifts",
+         "site-videos","site-testimonials","site-faqs","site-partners","site-gallery","site-posts","site-subscribers"]
 MODULE = {"enquiries":"care","clients":"care","staff":"care","duties":"care","invoices":"finance","reviews":"care","calls":"reception","visitors":"reception","handovers":"reception",
           "field-visits":"field","accounts":"finance","transactions":"finance","salaries":"payroll","advances":"payroll","courses":"academy","batches":"academy","students":"academy",
-          "admissions":"academy","faculty":"academy","certificates":"academy","placements":"academy","entities":"entities","branches":"entities","users":"users","shifts":"entities"}
+          "admissions":"academy","faculty":"academy","certificates":"academy","placements":"academy","entities":"entities","branches":"entities","users":"users","shifts":"entities",
+          **{k:"website" for k in ["site-videos","site-testimonials","site-faqs","site-partners","site-gallery","site-posts","site-subscribers"]}}
 ROLEMODS = {
   "owner": None,
   "branch_manager": {"dashboard","live","care","reception","field","finance","finance.approve","payroll","reports","academy","users"},
   "finance": {"dashboard","finance","finance.approve","payroll","reports"},
   "reception": {"dashboard","care","reception"},
 }
-NOCREATE = {"salaries"}
-PAGES = ["/", "/alerts", "/live", "/live/positions", "/attendance-board", "/finance/approvals", "/finance/transfer", "/payroll", "/reports/profit-loss", "/reports/branches", "/academy/documents", "/audit", "/import", "/password", "/verify"]
+NOCREATE = {"salaries", "site-subscribers"}
+PAGES = ["/", "/alerts", "/live", "/live/positions", "/attendance-board", "/finance/approvals", "/finance/transfer", "/payroll", "/reports/profit-loss", "/reports/branches", "/academy/documents", "/audit", "/import", "/password", "/website", "/website/settings"]
 
 def run(role, login, pw):
     s = session(login, pw)

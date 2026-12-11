@@ -1,1 +1,4 @@
 SESSION_SECRET=change-me-to-a-long-random-string
+# Local testing only:
+# ALLOW_DEMO=true
+# SITE_URL=http://127.0.0.1:8788

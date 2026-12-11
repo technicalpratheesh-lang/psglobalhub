@@ -133,7 +133,7 @@ export async function certificateSheet(app: App, cert: any) {
   const e = await app.db.find('entities', cert.entity_id);
   const st = await app.db.find('students', cert.student_id);
   const b = await app.db.first('SELECT b.* FROM admissions a JOIN batches b ON b.id = a.batch_id WHERE a.id = ?', cert.admission_id);
-  const url = new URL(`/verify/${cert.verify_code}`, app.c!.req.url).toString();
+  const url = app.verifyUrl(cert.verify_code);
   return (
     <html lang="en">
       <head><meta charset="utf-8" /><title>{cert.certificate_no}</title><link rel="stylesheet" href="/vendor/app.css" /><script src="/vendor/qrcode.min.js"></script>

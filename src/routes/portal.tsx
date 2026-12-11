@@ -50,7 +50,7 @@ r.get('/portal', role('student'), async (c) => {
       <div class="card p-4"><h2 class="mb-2 font-semibold">My certificates</h2>
         {certs.length ? certs.map((ct) => (
           <div class="border-t py-2"><b>{ct.title}</b><div class="text-xs text-slate-500">{ct.certificate_no} · issued {dmy(ct.issued_on)}</div>
-            <div class="mt-1 flex gap-3 text-sm"><a class="text-teal-700 underline" href={`/portal/certificate/${ct.id}`}>Download</a><a class="text-teal-700 underline" href={`/verify/${ct.verify_code}`}>Verification page</a></div></div>
+            <div class="mt-1 flex gap-3 text-sm"><a class="text-teal-700 underline" href={`/portal/certificate/${ct.id}`}>Download</a><a class="text-teal-700 underline" target="_blank" href={app.verifyUrl(ct.verify_code)}>Verification page</a></div></div>
         )) : <p class="text-sm text-slate-500">Your certificate will appear here once the academy issues it.</p>}
       </div>
       <div class="card p-4"><h2 class="mb-2 font-semibold">My documents</h2>
@@ -82,7 +82,7 @@ r.get('/portal/certificate/:id', role('student'), async (c) => {
   const s = await me(c);
   const ct = await app.db.first(`SELECT * FROM certificates WHERE id = ? AND student_id = ? AND status = 'issued'`, Number(c.req.param('id')), s.id);
   if (!ct) throw notFound();
-  return c.redirect(ct.file_key ? (await app.fileUrl(ct.file_key))! : `/verify/${ct.verify_code}`);
+  return c.redirect(ct.file_key ? (await app.fileUrl(ct.file_key))! : app.verifyUrl(ct.verify_code));
 });
 
 /* ---------- Public verification (no login) ---------- */
@@ -118,8 +118,11 @@ function VerifyPage({ appName, code, c }: { appName: string; code?: string; c?: 
   );
 }
 
+// Verification lives on the academy website. These routes only forward old links there (or work stand-alone when SITE_URL is not set).
 r.get('/verify', async (c) => {
   const code = (c.req.query('code') ?? '').toUpperCase().replace(/[^A-Z0-9-]/g, '');
+  const site = c.get('app').env.SITE_URL;
+  if (site) return c.redirect(code ? c.get('app').verifyUrl(code) : site.replace(/\/$/, '') + '/verify');
   if (code) return c.redirect(`/verify/${code}`);
   return c.html(<VerifyPage appName={c.get('app').env.APP_NAME} />);
 });
@@ -127,6 +130,7 @@ r.get('/verify', async (c) => {
 r.get('/verify/:code', async (c) => {
   const app = c.get('app');
   const code = c.req.param('code').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 40);
+  if (app.env.SITE_URL) return c.redirect(app.verifyUrl(code));
   const ct = await app.db.first(
     `SELECT t.*, s.name AS student_name, b.batch_code, b.start_date, b.end_date, co.name AS course_name, e.name AS entity_name, e.legal_name AS entity_legal
      FROM certificates t JOIN students s ON s.id = t.student_id JOIN admissions a ON a.id = t.admission_id JOIN batches b ON b.id = a.batch_id JOIN courses co ON co.id = b.course_id JOIN entities e ON e.id = t.entity_id

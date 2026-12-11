@@ -62,7 +62,10 @@ export class Access {
     if (u.role === 'owner') return true;
     if (OWNER_ONLY.includes(module)) return false;
     const mods = MODULES[u.role] ?? [];
-    return mods.includes('*') || mods.includes(module);
+    const ok = mods.includes('*') || mods.includes(module);
+    // the academy website is managed only by people who work with the academy
+    if (ok && module === 'website') return this.entities.some((e) => e.kind === 'academy');
+    return ok;
   }
 
   /** Entity IDs visible right now (respecting the switcher) */

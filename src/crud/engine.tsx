@@ -187,7 +187,7 @@ async function FieldInput({ app, f, record, values, errors }: { app: App; f: Fie
       break;
     case 'file': {
       const url = record?.[f.name] ? await app.fileUrl(record[f.name]) : null;
-      input = <><input type="file" name={f.name} class="inp" accept={f.imageOnly ? 'image/*' : 'application/pdf,image/*'} />{url ? <a href={url} target="_blank" class="mt-1 inline-block text-xs text-teal-700 underline">View current file</a> : null}</>;
+      input = <><input type="file" name={f.name} class="inp" accept={f.media === 'video' ? 'video/mp4,video/webm' : f.media === 'any' ? 'image/*,video/mp4,video/webm,application/pdf' : f.imageOnly || f.media === 'image' ? 'image/*' : 'application/pdf,image/*'} />{f.media && record?.[f.name] ? <label class="mt-1 flex items-center gap-1.5 text-xs text-slate-500"><input type="checkbox" name={`${f.name}__clear`} value="1" /> Remove current file</label> : null}{url ? <a href={url} target="_blank" class="mt-1 inline-block text-xs text-teal-700 underline">View current file</a> : null}</>;
       break;
     }
     default:
@@ -324,8 +324,9 @@ export async function save(app: App, r: Resource, record: any | null, form: Form
   if (!Object.keys(errors).length) {
     try {
       for (const f of fields.filter((x) => x.type === 'file')) {
-        const key = await app.upload(r.slug, form.get(f.name), f.imageOnly);
+        const key = await app.upload(r.slug, form.get(f.name), f.media ? { media: f.media } : { imageOnly: f.imageOnly });
         if (key) data[f.name] = key;
+        else if (form.get(`${f.name}__clear`)) data[f.name] = null;
       }
       if (creating && r.codeField && !data[r.codeField]) data[r.codeField] = await app.nextCode(data.entity_id, r.codeType!, r.codeYearly);
       if (creating && r.hasCreatedBy) data.created_by = app.user!.id;

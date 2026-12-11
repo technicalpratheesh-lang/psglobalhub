@@ -3,7 +3,7 @@ import type { Context } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { Db } from './db';
 import { Access, type User } from './access';
-import { fileUrl, storeUpload } from './files';
+import { fileUrl, storeUpload, type UploadOpts } from './files';
 import { b64url, unb64url, nowUtc } from './util';
 
 export type Env = {
@@ -12,6 +12,8 @@ export type Env = {
   ASSETS: Fetcher;
   SESSION_SECRET: string;
   APP_NAME: string;
+  APP_TAGLINE?: string;
+  SITE_URL?: string;
   TIMEZONE: string;
   GEOFENCE_METERS: string;
   PING_SECONDS: string;
@@ -145,12 +147,20 @@ export class App {
 
   /* ---------- files ---------- */
 
-  upload(folder: string, file: unknown, imageOnly = false) {
-    return storeUpload(this.env.FILES, folder, file, { imageOnly });
+  upload(folder: string, file: unknown, opts: boolean | UploadOpts = false) {
+    return storeUpload(this.env.FILES, folder, file, typeof opts === 'boolean' ? { imageOnly: opts } : opts);
   }
 
   fileUrl(key: string | null | undefined) {
+    // values starting with "/" are files that ship with the website (seeded content), not R2 keys
+    if (key && key.startsWith('/')) return Promise.resolve((this.env.SITE_URL ?? '') + key);
     return fileUrl(this.secret, key);
+  }
+
+  /** Public certificate verification link on the academy website (falls back to this app) */
+  verifyUrl(code: string) {
+    const base = (this.env.SITE_URL || (this.c ? new URL(this.c.req.url).origin : '')).replace(/\/$/, '');
+    return `${base}/verify/${encodeURIComponent(code)}`;
   }
 
   /* ---------- flash messages (cookie, shown on the next page) ---------- */

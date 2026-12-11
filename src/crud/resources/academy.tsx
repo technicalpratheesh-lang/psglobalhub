@@ -10,6 +10,7 @@ import { batchPl } from '../../services/reports';
 import { sessionCost } from '../../services/payroll';
 import { attendancePercent, feeBalance, netFee, scorePercent } from '../../services/academy';
 import { raw } from 'hono/html';
+import { slugify } from './website';
 
 const two = (a: any, b: any) => <>{a ?? '—'}<div class="text-xs text-slate-500">{b ?? ''}</div></>;
 const ACADEMY = { entityKind: 'academy', module: 'academy' } as const;
@@ -28,8 +29,30 @@ export const courses = resource({
     F.number('min_attendance', 'Minimum attendance (%)', { required: true, integer: true, max: 100, default: 80 }),
     F.bool('active', 'Open for admission', { default: 1 }),
     F.textarea('eligibility', 'Eligibility'),
-    F.textarea('syllabus', 'Syllabus / modules'),
+    F.textarea('syllabus', 'Syllabus / modules (internal)'),
+    F.section('Academy website'),
+    F.bool('show_on_website', 'Show this course on the website', { default: 0 }),
+    F.bool('featured', 'Feature on the home page', { default: 0 }),
+    F.text('slug', 'Web address', { help: 'Leave empty to create it from the name, e.g. /courses/gda-general-nursing-assistant' }),
+    F.number('website_order', 'Order on website', { integer: true, default: 0 }),
+    F.text('tagline', 'Tagline', { wide: true, placeholder: 'One line shown under the course name' }),
+    F.textarea('summary', 'Card summary', { maxLength: 260, help: 'Two lines shown on the course cards.' }),
+    F.textarea('description', 'Overview', { help: 'Shown at the top of the course page. Blank line = new paragraph.' }),
+    F.text('duration_label', 'Duration (as shown)', { placeholder: 'e.g. 45 days, 3 months + internship' }),
+    F.text('age_limit', 'Age limit (as shown)', { placeholder: 'e.g. Up to 30 years, No age limit' }),
+    F.bool('show_fee', 'Show the fee on the website', { default: 0 }),
+    F.file('image_key', 'Course image', { media: 'image' }),
+    F.textarea('highlights', 'Why choose this course', { help: 'One per line:  Title | short text' }),
+    F.textarea('curriculum', 'Curriculum', { help: 'One module per line:  Module title | point; point; point' }),
+    F.textarea('careers', 'Career opportunities', { help: 'One per line.' }),
   ],
+  beforeSave: async (app, d, rec) => {
+    if (d.show_on_website || d.slug) {
+      d.slug = slugify(d.slug || d.name || rec?.name);
+      if (await app.db.value('SELECT id FROM courses WHERE slug = ? AND id != ?', d.slug, rec?.id ?? 0)) throw new UserError(['Another course already uses this web address.']);
+    }
+    if (!d.slug) d.slug = null;
+  },
   select: ', (SELECT COUNT(*) FROM batches b WHERE b.course_id = t.id) AS batch_count',
   columns: [
     { key: 'code', label: 'Code' }, { key: 'name', label: 'Course' },
@@ -37,8 +60,13 @@ export const courses = resource({
     { key: 'fee', label: 'Fee', render: (r) => inr(r.fee) },
     { key: 'batch_count', label: 'Batches' },
     { key: 'active', label: 'Status', render: (r) => <Badge v={r.active ? 'active' : 'inactive'} /> },
+    { key: 'show_on_website', label: 'Website', render: (r) => (r.show_on_website ? <Badge v="on website" tone="blue" /> : <span class="text-xs text-slate-400">hidden</span>) },
   ],
-  actions: (_a, r) => [{ label: 'New batch', href: `/m/batches/new?course_id=${r.id}`, style: 'p' }],
+  orderBy: 't.show_on_website DESC, t.website_order, t.name',
+  actions: (app, r) => [
+    { label: 'New batch', href: `/m/batches/new?course_id=${r.id}`, style: 'p' },
+    ...(r.show_on_website && r.slug && app.env.SITE_URL ? [{ label: 'View on website', href: `${app.env.SITE_URL.replace(/\/$/, '')}/courses/${r.slug}`, blank: true }] : []),
+  ],
   display: (r) => r.name,
 });
 
@@ -134,6 +162,7 @@ export const students = resource({
     F.email('email', 'Email'),
     F.select('gender', 'Gender', enumOptions(['female', 'male', 'other'])),
     F.date('dob', 'Date of birth'),
+    F.select('course_id', 'Course interested in', Opt.courses),
     F.text('education', 'Education (e.g. SSLC, Plus Two, GNM)'),
     F.text('guardian_name', 'Guardian'),
     F.tel('guardian_phone', 'Guardian phone'),
@@ -153,7 +182,7 @@ export const students = resource({
     { key: 'status', label: 'Status', render: (r) => <Badge v={r.status} /> },
     { key: 'branch_name', label: 'Branch' },
   ],
-  filters: { status: ['Status', enumOptions(['registered', 'admitted', 'completed', 'placed', 'dropped'])], eligibility: ['Eligibility', enumOptions(['pending', 'eligible', 'not_eligible'])] },
+  filters: { status: ['Status', enumOptions(['registered', 'admitted', 'completed', 'placed', 'dropped'])], eligibility: ['Eligibility', enumOptions(['pending', 'eligible', 'not_eligible'])], source: ['Source', { website: 'Website registration' }] },
   display: (r) => `${r.name} · ${r.student_code}`,
   actions: (_a, r) => {
     const a: any[] = [{ label: 'Admit to batch', href: `/m/admissions/new?student_id=${r.id}`, style: 'p' }, { label: 'Record placement', href: `/m/placements/new?student_id=${r.id}` }];
@@ -170,6 +199,18 @@ export const students = resource({
     const certs = await app.db.all('SELECT * FROM certificates WHERE student_id = ? ORDER BY id DESC', r.id);
     const places = await app.db.all('SELECT p.*, e.name AS entity_name FROM placements p LEFT JOIN entities e ON e.id = p.placed_entity_id WHERE p.student_id = ?', r.id);
     return (
+      <>
+      {r.profile_json ? (() => {
+        let p: Record<string, any> = {};
+        try { p = JSON.parse(r.profile_json); } catch { /* ignore */ }
+        return (
+          <Card title="Online registration form" cls="mb-5">
+            <dl class="grid gap-x-6 gap-y-2 px-4 pb-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
+              {Object.entries(p).filter(([, v]) => v !== '' && v != null).map(([k, v]) => <div><dt class="text-xs text-slate-500">{label(k)}</dt><dd class="whitespace-pre-line">{String(v)}</dd></div>)}
+            </dl>
+          </Card>
+        );
+      })() : null}
       <div class="grid gap-4 xl:grid-cols-2">
         <Card title="Admissions" cls="overflow-x-auto">
           <table class="tbl w-full"><thead><tr><th>Admission</th><th>Batch</th><th>Attendance</th><th>Score</th><th>Balance</th><th>Status</th></tr></thead><tbody>
@@ -203,6 +244,7 @@ export const students = resource({
           </tbody></table>
         </Card>
       </div>
+      </>
     );
   },
 });
@@ -402,8 +444,8 @@ export const certificates = resource({
     Object.assign(d, { entity_id: adm.entity_id, student_id: adm.student_id, certificate_no: await app.nextCode(adm.entity_id, 'CERT', true), verify_code: code, status: 'draft' });
   },
   display: (r) => r.certificate_no,
-  actions: (_a, r) => {
-    const a: any[] = [{ label: 'Public verification page', href: `/verify/${r.verify_code}`, blank: true }, { label: 'Print', href: `/certificates/${r.id}/print`, blank: true }];
+  actions: (app, r) => {
+    const a: any[] = [{ label: 'Verify on website', href: app.verifyUrl(r.verify_code), blank: true }, { label: 'Print', href: `/certificates/${r.id}/print`, blank: true }];
     if (r.status === 'draft') a.push({ label: 'Issue certificate', href: `/certificates/${r.id}/issue`, post: true, style: 'p', confirm: 'Issue now? The student will see it in their portal and it becomes publicly verifiable.' });
     if (r.status === 'issued') a.push({ label: 'Revoke', href: `/certificates/${r.id}/revoke`, post: true, style: 'd', confirm: 'Revoke this certificate? Verification will show it as revoked.' });
     return a;
@@ -413,7 +455,7 @@ export const certificates = resource({
     const c = await app.db.first('SELECT c.* FROM batches b JOIN courses c ON c.id = b.course_id WHERE b.id = ?', adm.batch_id);
     const att = await attendancePercent(app, adm.id);
     const sc = await scorePercent(app, adm.id);
-    const url = new URL(`/verify/${r.verify_code}`, app.c!.req.url).toString();
+    const url = app.verifyUrl(r.verify_code);
     const ok = (b: boolean) => (b ? '✔' : <span class="text-rose-600">✘</span>);
     return (
       <div class="grid gap-4 lg:grid-cols-[1fr_260px]">

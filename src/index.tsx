@@ -1,4 +1,4 @@
-// CareHub ERP — Cloudflare Worker entry point.
+// PSGlobalHub ERP dashboard — Cloudflare Worker entry point.
 import { Hono } from 'hono';
 import { csrf } from 'hono/csrf';
 import { secureHeaders } from 'hono/secure-headers';
@@ -24,6 +24,7 @@ import reports from './routes/reports';
 import academy from './routes/academy';
 import portal from './routes/portal';
 import system from './routes/system';
+import website from './routes/website';
 import api from './routes/api';
 
 const app = new Hono<HonoEnv>();
@@ -47,7 +48,7 @@ app.use('*', async (c, next) => {
 app.use('*', async (c, next) => (c.req.path.startsWith('/api/') ? next() : csrf()(c, next)));
 
 app.route('/api/v1', api);
-for (const r of [authRoutes, dashboard, live, field, ops, finance, reports, academy, portal, system]) app.route('/', r);
+for (const r of [authRoutes, dashboard, live, field, ops, finance, reports, academy, portal, system, website]) app.route('/', r);
 
 /* ---------- Generic module screens: /m/<slug> ---------- */
 const res = (slug: string) => {

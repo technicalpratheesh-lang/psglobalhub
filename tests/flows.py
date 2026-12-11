@@ -3,7 +3,10 @@ import glob, io, os, re, sqlite3, sys, requests
 
 BASE = "http://127.0.0.1:8787"
 H = {"Origin": BASE}
-DBF = glob.glob(os.path.join(os.path.dirname(__file__), "..", ".wrangler")+"/state/v3/d1/miniflare-D1DatabaseObject/*.sqlite")[0]
+# Local D1 file. Run both workers with the same --persist-to folder (see README) and pass it as DEV_STATE.
+STATE = os.environ.get("DEV_STATE", os.path.join(os.path.dirname(__file__), "..", ".wrangler", "state"))
+DBF = glob.glob(STATE + "/v3/d1/miniflare-D1DatabaseObject/*.sqlite")[0]
+SITE = os.environ.get("SITE", "http://127.0.0.1:8788")   # academy website worker (separate repo)
 passed = failed = 0
 
 def q(sql, *p):
@@ -186,9 +189,9 @@ post(mgr, f"/certificates/{cert['id']}/issue")
 ok(val("SELECT status FROM certificates WHERE id=?", cert["id"]) == "draft", "Tata manager cannot issue an Academy certificate")
 post(owner, f"/certificates/{cert['id']}/issue")
 ok(val("SELECT status FROM certificates WHERE id=?", cert["id"]) == "issued", "owner issues the certificate (fee balance override noted)")
-r = requests.get(BASE + f"/verify/{cert['verify_code']}")
+r = requests.get(SITE + f"/verify/{cert['verify_code']}")
 ok("Genuine certificate" in r.text and "Flow Student" in r.text, "public verification page shows Genuine")
-ok("No certificate found" in requests.get(BASE + "/verify/NOTREAL123").text, "unknown code shows not found")
+ok("No certificate found" in requests.get(SITE + "/verify/NOTREAL123").text, "unknown code shows not found")
 post(owner, f"/people/student/{stu}/login")
 m = re.search(r"Temporary password: (Care@\d+)", flash(owner))
 student = login("9000009010", m.group(1))
@@ -201,7 +204,7 @@ post(owner, f"/documents/{doc}/verify", {"status": "verified", "remarks": "ok"})
 ok(val("SELECT status FROM student_documents WHERE id=?", doc) == "verified", "office verifies the document")
 ok(student.get(BASE + "/m/clients", allow_redirects=False).status_code == 403, "student blocked from office screens")
 post(owner, f"/certificates/{cert['id']}/revoke", {"reason": "test"})
-ok("revoked" in requests.get(BASE + f"/verify/{cert['verify_code']}").text, "a revoked certificate shows as revoked")
+ok("revoked" in requests.get(SITE + f"/verify/{cert['verify_code']}").text, "a revoked certificate shows as revoked")
 
 print("\n9. Faculty payroll & batch P&L")
 fac = one("SELECT * FROM faculties LIMIT 1")

@@ -1,8 +1,8 @@
-# CareHub ERP — Cloudflare Worker configuration
-# 1. npx wrangler d1 create carehub          -> paste database_id below
-# 2. npx wrangler r2 bucket create carehub-files
-# 3. npx wrangler secret put SESSION_SECRET  (any long random string)
-name = "carehub"
+# PSGlobalHub ERP dashboard — Cloudflare Worker configuration
+# The D1 database and R2 bucket keep their original names (carehub / carehub-files); they are shared with the
+# academy website Worker (wrangler.site.toml).
+# Secret: npx wrangler secret put SESSION_SECRET  (any long random string)
+name = "psglobalhub"
 main = "src/index.tsx"
 compatibility_date = "2024-11-01"
 compatibility_flags = ["nodejs_compat"]
@@ -14,7 +14,7 @@ binding = "ASSETS"
 [[d1_databases]]
 binding = "DB"
 database_name = "carehub"
-database_id = "10858d66-7cf9-4efe-a6d3-143866bc2692" # <- replace with your D1 id
+database_id = "10858d66-7cf9-4efe-a6d3-143866bc2692"
 migrations_dir = "migrations"
 
 [[r2_buckets]]
@@ -22,7 +22,11 @@ binding = "FILES"
 bucket_name = "carehub-files"
 
 [vars]
-APP_NAME = "CareHub ERP"
+APP_NAME = "PSGlobalHub"
+APP_TAGLINE = "Centralised ERP Platform"
+# Public academy website (separate repo: dearcare-academy-site). Used for certificate QR codes / verify links and
+# "View on website" buttons. Change it when the website gets its own domain.
+SITE_URL = "https://dearcare-academy.psglobalhub.workers.dev"
 TIMEZONE = "Asia/Kolkata"
 GEOFENCE_METERS = "300"
 PING_SECONDS = "30"
