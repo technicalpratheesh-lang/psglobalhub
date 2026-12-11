@@ -5,6 +5,7 @@ import { Db } from './db';
 import { Access, type User } from './access';
 import { fileUrl, storeUpload, type UploadOpts } from './files';
 import { b64url, unb64url, nowUtc } from './util';
+import { isLang, t, type Lang } from '../i18n';
 
 export type Env = {
   DB: D1Database;
@@ -34,15 +35,25 @@ export class App {
   sessionId: string | null = null;
   flash: Flash = {};
   entityCodes = new Map<number, string>();
+  lang: Lang = 'en';
+  theme: 'light' | 'dark' = 'light';
 
   constructor(public env: Env, db: Db, access: Access, public c?: Context) {
     this.db = db;
     this.access = access;
     this.user = access.user;
+    const cookie = c?.req.header('cookie') ?? '';
+    const lc = cookie.match(/(?:^|;\s*)ch_lang=(\w+)/)?.[1];
+    this.lang = isLang(this.user?.lang) ? this.user!.lang as Lang : isLang(lc) ? lc : 'en';
+    this.theme = /(?:^|;\s*)ch_theme=dark/.test(cookie) ? 'dark' : 'light';
   }
 
   get secret() {
-    return this.env.SESSION_SECRET || 'dev-secret-change-me';
+    if (this.env.SESSION_SECRET) return this.env.SESSION_SECRET;
+    // never run a public deployment on the fallback key
+    const host = this.c ? new URL(this.c.req.url).hostname : 'localhost';
+    if (host !== 'localhost' && host !== '127.0.0.1') throw new Error('SESSION_SECRET is not set. Run: npx wrangler secret put SESSION_SECRET');
+    return 'dev-secret-change-me';
   }
 
   get geofence() {
@@ -166,6 +177,8 @@ export class App {
   /* ---------- flash messages (cookie, shown on the next page) ---------- */
 
   setFlash(f: Flash) {
+    // messages that are known phrases are translated into the user's language
+    f = { ...f, ok: f.ok ? t(f.ok) : f.ok, warn: f.warn ? t(f.warn) : f.warn, errors: f.errors?.map((e) => t(e)) };
     if (this.c) setCookie(this.c, 'ch_flash', b64url(JSON.stringify(f)), { path: '/', httpOnly: true, sameSite: 'Lax', maxAge: 60 });
   }
 

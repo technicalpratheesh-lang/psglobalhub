@@ -1,6 +1,7 @@
 // Sign in / out, first-run setup, password change, entity/branch switcher.
 import { router, auth, form, str } from './_shared';
-import { BarePage } from '../views/layout';
+import { BarePage, LangSwitch } from '../views/layout';
+import { t, isLang } from '../i18n';
 import { raw } from 'hono/html';
 import { page, mobile } from '../lib/render';
 import { clearFailures, endSession, findByLogin, hashPassword, homePath, recordFailure, startSession, tooManyAttempts, verifyPassword } from '../lib/auth';
@@ -24,7 +25,7 @@ const AUTH_CSS = raw(`<style>
 .chip{display:flex;align-items:center;justify-content:center;background:#fff;border-radius:.9rem;padding:.6rem .9rem;height:58px;box-shadow:0 8px 24px -14px #000}
 </style>`);
 
-function AuthShell({ appName, tagline, title, subtitle, error, children }: { appName: string; tagline: string; title: string; subtitle: string; error?: string; children: any }) {
+function AuthShell({ appName, tagline, title, subtitle, error, children, lang = 'en' }: { appName: string; tagline: string; title: string; subtitle: string; error?: string; children: any; lang?: any }) {
   return (
     <div class="grid min-h-full lg:grid-cols-[1.05fr_1fr]">
       {AUTH_CSS}
@@ -33,25 +34,26 @@ function AuthShell({ appName, tagline, title, subtitle, error, children }: { app
         <span class="blob" style="width:300px;height:300px;background:#2563eb;bottom:-90px;right:-40px;animation-delay:-6s"></span>
         <div class="relative flex items-center gap-3 rise">
           <span class="grid h-12 w-12 place-items-center rounded-2xl bg-white p-1.5 shadow-lg"><img src="/brand/logo-mark.webp" alt="" class="h-full w-full object-contain" /></span>
-          <span class="leading-tight"><span class="block text-xl font-extrabold tracking-wide">PSGLOBAL<span class="text-[#2dd4bf]">HUB</span></span><span class="block text-[11px] uppercase tracking-[.2em] text-[#9cc0e3]">{tagline}</span></span>
+          <span class="leading-tight"><span class="block text-xl font-extrabold tracking-wide">PSGLOBAL<span class="text-[#2dd4bf]">HUB</span></span><span class="block text-[11px] uppercase tracking-[.2em] text-[#9cc0e3]">{t(tagline)}</span></span>
         </div>
         <div class="relative my-auto max-w-md">
-          <h2 class="rise d1 text-4xl font-bold leading-tight">Manage. Operate. Grow.<br /><span class="bg-gradient-to-r from-[#5eead4] to-[#93c5fd] bg-clip-text text-transparent">In one platform.</span></h2>
-          <p class="rise d2 mt-4 text-[15px] leading-relaxed text-[#b9cde3]">Home nursing, care services and the academy — clients, staff, duties, live tracking, accounts, payroll, students and the academy website, all from one owner dashboard.</p>
+          <h2 class="rise d1 text-4xl font-bold leading-tight">{t('Manage. Operate. Grow.')}<br /><span class="bg-gradient-to-r from-[#5eead4] to-[#93c5fd] bg-clip-text text-transparent">{t('In one platform.')}</span></h2>
+          <p class="rise d2 mt-4 text-[15px] leading-relaxed text-[#b9cde3]">{t('Home nursing, care services and the academy — clients, staff, duties, live tracking, accounts, payroll, students and the academy website, all from one owner dashboard.')}</p>
           <div class="rise d3 mt-10 grid grid-cols-3 gap-3">
             <div class="chip"><img src="/brand/ent-dcs.webp" alt="DearCare Services" class="max-h-full w-auto" /></div>
             <div class="chip"><img src="/brand/ent-dca.webp" alt="DearCare Academy" class="max-h-full w-auto" /></div>
             <div class="chip"><img src="/brand/ent-tata.webp" alt="Tata Nursing Home" class="max-h-full w-auto" /></div>
           </div>
         </div>
-        <p class="relative text-xs text-[#7f9fc0]">© {new Date().getFullYear()} {appName}. Secure sign-in · data stays on your Cloudflare account.</p>
+        <p class="relative text-xs text-[#7f9fc0]">© {new Date().getFullYear()} {appName}. {t('Secure sign-in · data stays on your Cloudflare account.')}</p>
       </aside>
-      <main class="flex items-center justify-center bg-white p-6 sm:p-10">
+      <main class="relative flex items-center justify-center bg-white p-6 sm:p-10">
+        <div class="absolute right-4 top-4"><LangSwitch app={{ lang }} /></div>
         <div class="w-full max-w-[400px]">
           <img src="/brand/logo-full.webp" alt={appName} class="rise mx-auto mb-8 w-56 lg:hidden" />
-          <h1 class="rise d1 text-2xl font-bold text-slate-900">{title}</h1>
-          <p class="rise d1 mt-1 text-sm text-slate-500">{subtitle}</p>
-          {error ? <div class="rise mt-5 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700"><i data-lucide="circle-alert" class="mt-0.5 h-4 w-4 shrink-0"></i>{error}</div> : null}
+          <h1 class="rise d1 text-2xl font-bold text-slate-900">{t(title)}</h1>
+          <p class="rise d1 mt-1 text-sm text-slate-500">{t(subtitle)}</p>
+          {error ? <div class="rise mt-5 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700"><i data-lucide="circle-alert" class="mt-0.5 h-4 w-4 shrink-0"></i>{t(error)}</div> : null}
           <div class="rise d2 mt-7">{children}</div>
         </div>
       </main>
@@ -65,31 +67,43 @@ const Field = ({ icon, children }: { icon: string; children: any }) => <div clas
 function LoginForm({ login }: { login?: string }) {
   return (
     <form method="post" action="/login" class="space-y-4" x-data="{show:false,busy:false}" {...{ '@submit': 'busy=true' }}>
-      <div><label class="mb-1.5 block text-sm font-medium text-slate-700">Email or mobile number</label>
-        <Field icon="user"><input name="login" value={login ?? ''} required autofocus autocomplete="username" class="auth-inp" placeholder="you@example.com or 98xxxxxxxx" /></Field></div>
-      <div><label class="mb-1.5 block text-sm font-medium text-slate-700">Password</label>
+      <div><label class="mb-1.5 block text-sm font-medium text-slate-700">{t('Email or mobile number')}</label>
+        <Field icon="user"><input name="login" value={login ?? ''} required autofocus autocomplete="username" class="auth-inp" placeholder={t('you@example.com or 98xxxxxxxx')} /></Field></div>
+      <div><label class="mb-1.5 block text-sm font-medium text-slate-700">{t('Password')}</label>
         <Field icon="lock-keyhole"><input name="password" x-bind:type="show?'text':'password'" type="password" required autocomplete="current-password" class="auth-inp !pr-11" placeholder="••••••••" />
-          <button type="button" class="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-medium text-slate-500 hover:text-slate-800" {...{ '@click': 'show=!show' }} x-text="show?'Hide':'Show'">Show</button></Field></div>
-      <label class="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" name="remember" value="1" class="h-4 w-4 rounded accent-[#14a38b]" /> Keep me signed in on this device</label>
-      <button class="auth-btn" x-bind:disabled="busy"><span x-show="!busy">Sign in</span><span x-show="busy" x-cloak>Signing in…</span></button>
-      <p class="pt-2 text-center text-xs text-slate-400">Staff, nurses, faculty and students sign in here with the login given by the office.</p>
+          <button type="button" class="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-medium text-slate-500 hover:text-slate-800" {...{ '@click': 'show=!show' }} x-text={`show?${JSON.stringify(t('Hide'))}:${JSON.stringify(t('Show'))}`}>{t('Show')}</button></Field></div>
+      <label class="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" name="remember" value="1" class="h-4 w-4 rounded accent-[#14a38b]" /> {t('Keep me signed in on this device')}</label>
+      <button class="auth-btn" x-bind:disabled="busy"><span x-show="!busy">{t('Sign in')}</span><span x-show="busy" x-cloak>{t('Signing in…')}</span></button>
+      <p class="pt-2 text-center text-xs text-slate-400">{t('Staff, nurses, faculty and students sign in here with the login given by the office.')}</p>
     </form>
   );
 }
 
 function signIn(app: any, error?: string, login?: string) {
   return (
-    <AuthShell appName={app.env.APP_NAME} tagline={app.env.APP_TAGLINE ?? 'Centralised ERP Platform'} title="Welcome back" subtitle="Sign in to your PSGlobalHub workspace." error={error}>
+    <AuthShell lang={app.lang} appName={app.env.APP_NAME} tagline={app.env.APP_TAGLINE ?? 'Centralised ERP Platform'} title="Welcome back" subtitle="Sign in to your PSGlobalHub workspace." error={error}>
       <LoginForm login={login} />
     </AuthShell>
   );
 }
 
+/* Interface language: cookie for everyone, saved on the user when signed in */
+r.post('/lang', async (c) => {
+  const app = c.get('app');
+  const f = await c.req.formData();
+  const l = String(f.get('lang') ?? '');
+  if (isLang(l)) {
+    c.header('Set-Cookie', `ch_lang=${l}; Path=/; Max-Age=31536000; SameSite=Lax`, { append: true });
+    if (app.user) await app.db.run('UPDATE users SET lang = ? WHERE id = ?', l, app.user.id);
+  }
+  return c.redirect(c.req.header('referer') ?? '/', 303);
+});
+
 r.get('/login', async (c) => {
   const app = c.get('app');
   if (app.user) return c.redirect(homePath(app.user.role));
   if (!(await app.db.value('SELECT id FROM users LIMIT 1'))) return c.redirect('/setup');
-  return c.html(<BarePage title="Sign in" appName={app.env.APP_NAME}>{signIn(app)}</BarePage>);
+  return c.html(<BarePage title={t('Sign in')} appName={app.env.APP_NAME} lang={app.lang}>{signIn(app)}</BarePage>);
 });
 
 r.post('/login', async (c) => {
@@ -97,7 +111,7 @@ r.post('/login', async (c) => {
   const f = await form(c);
   const login = String(f.get('login') ?? '').trim();
   const key = `login:${login.toLowerCase()}|${c.req.header('cf-connecting-ip') ?? ''}`;
-  const fail = (msg: string) => c.html(<BarePage title="Sign in" appName={app.env.APP_NAME}>{signIn(app, msg, login)}</BarePage>, 422);
+  const fail = (msg: string) => c.html(<BarePage title={t('Sign in')} appName={app.env.APP_NAME} lang={app.lang}>{signIn(app, msg, login)}</BarePage>, 422);
   if (await tooManyAttempts(app.db, key)) return fail('Too many attempts. Try again in 5 minutes.');
   const u = await findByLogin(app.db, login);
   if (!u || !u.is_active || !(await verifyPassword(String(f.get('password') ?? ''), u.password_hash))) {
@@ -121,14 +135,14 @@ r.get('/setup', async (c) => {
   const app = c.get('app');
   if (await app.db.value('SELECT id FROM users LIMIT 1')) return c.redirect('/login');
   return c.html(
-    <BarePage title="Set up" appName={app.env.APP_NAME}>
-      <AuthShell appName={app.env.APP_NAME} tagline={app.env.APP_TAGLINE ?? 'Centralised ERP Platform'} title="Create the owner account" subtitle="First-time setup. The owner sees and controls every entity and branch. This page closes once the account exists.">
+    <BarePage title={t('Set up')} appName={app.env.APP_NAME} lang={app.lang}>
+      <AuthShell lang={app.lang} appName={app.env.APP_NAME} tagline={app.env.APP_TAGLINE ?? 'Centralised ERP Platform'} title="Create the owner account" subtitle="First-time setup. The owner sees and controls every entity and branch. This page closes once the account exists.">
         <form method="post" action="/setup" class="space-y-4" x-data="{busy:false}" {...{ '@submit': 'busy=true' }}>
-          <div><label class="mb-1.5 block text-sm font-medium text-slate-700">Full name</label><Field icon="user-round"><input name="name" required class="auth-inp" placeholder="Owner / MD name" /></Field></div>
-          <div><label class="mb-1.5 block text-sm font-medium text-slate-700">Email</label><Field icon="mail"><input name="email" type="email" required class="auth-inp" placeholder="owner@company.com" /></Field></div>
-          <div><label class="mb-1.5 block text-sm font-medium text-slate-700">Mobile <span class="font-normal text-slate-400">(optional, can be used to sign in)</span></label><Field icon="smartphone"><input name="phone" inputmode="numeric" class="auth-inp" placeholder="10-digit mobile" /></Field></div>
-          <div><label class="mb-1.5 block text-sm font-medium text-slate-700">Password</label><Field icon="lock-keyhole"><input name="password" type="password" minlength={10} required class="auth-inp" placeholder="At least 10 characters" /></Field></div>
-          <button class="auth-btn" x-bind:disabled="busy">Create owner account</button>
+          <div><label class="mb-1.5 block text-sm font-medium text-slate-700">{t('Full name')}</label><Field icon="user-round"><input name="name" required class="auth-inp" placeholder={t('Owner / MD name')} /></Field></div>
+          <div><label class="mb-1.5 block text-sm font-medium text-slate-700">{t('Email')}</label><Field icon="mail"><input name="email" type="email" required class="auth-inp" placeholder="owner@company.com" /></Field></div>
+          <div><label class="mb-1.5 block text-sm font-medium text-slate-700">{t('Mobile')} <span class="font-normal text-slate-400">{t('(optional, can be used to sign in)')}</span></label><Field icon="smartphone"><input name="phone" inputmode="numeric" class="auth-inp" placeholder={t('10-digit mobile')} /></Field></div>
+          <div><label class="mb-1.5 block text-sm font-medium text-slate-700">{t('Password')}</label><Field icon="lock-keyhole"><input name="password" type="password" minlength={10} required class="auth-inp" placeholder={t('At least 10 characters')} /></Field></div>
+          <button class="auth-btn" x-bind:disabled="busy">{t('Create owner account')}</button>
         </form>
       </AuthShell>
     </BarePage>,

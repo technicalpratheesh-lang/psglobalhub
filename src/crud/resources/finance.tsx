@@ -149,7 +149,7 @@ export const salaries = resource({
     { key: 'due_on', label: 'Due', render: (r) => dmy(r.due_on) },
     { key: 'status', label: 'Status', render: (r) => <Badge v={r.status} /> },
   ],
-  filters: { status: ['Status', enumOptions(['draft', 'approved', 'paid', 'cancelled'])], payee_type: ['Payee', { staff: 'Staff / nurses', faculty: 'Faculty' }] },
+  filters: { status: ['Status', enumOptions(['draft', 'approved', 'paid', 'cancelled', 'history'])], payee_type: ['Payee', { staff: 'Staff / nurses', faculty: 'Faculty' }] },
   scopeSql: (app) => app.access.scope('t', { headOffice: true }),
   beforeSave: async (_app, d, rec) => {
     if (!rec || rec.status !== 'draft') throw new UserError('Only draft salaries can be edited.');

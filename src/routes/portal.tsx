@@ -7,6 +7,7 @@ import { dmy, inr, label } from '../lib/util';
 import { BarePage } from '../views/layout';
 import { Badge } from '../views/ui';
 import { attendancePercent, feeBalance, scorePercent } from '../services/academy';
+import { t } from '../i18n';
 
 const r = router();
 
@@ -31,35 +32,35 @@ r.get('/portal', role('student'), async (c) => {
   }
   const docs = await app.db.all('SELECT * FROM student_documents WHERE student_id = ? ORDER BY id DESC', s.id);
   const certs = await app.db.all(`SELECT * FROM certificates WHERE student_id = ? AND status = 'issued'`, s.id);
-  return mobile(app, 'Student portal', (
+  return mobile(app, t('Student portal'), (
     <>
-      <div class="card p-4"><div class="text-xs uppercase text-slate-500">DearCare Academy · Student</div><div class="text-lg font-semibold">{s.name}</div><div class="text-sm text-slate-500">{s.student_code} · <Badge v={s.status} /></div></div>
+      <div class="card p-4"><div class="text-xs uppercase text-slate-500">DearCare Academy · {t('Student')}</div><div class="text-lg font-semibold">{s.name}</div><div class="text-sm text-slate-500">{s.student_code} · <Badge v={s.status} /></div></div>
       {adm.map((a) => { const x = extra.get(a.id); return (
         <div class="card p-4">
           <div class="font-semibold">{a.course_name}</div>
-          <div class="text-sm text-slate-500">Batch {a.batch_code} · {dmy(a.start_date)} – {dmy(a.end_date)}</div>
+          <div class="text-sm text-slate-500">{t('Batch')} {a.batch_code} · {dmy(a.start_date)} – {dmy(a.end_date)}</div>
           <div class="mt-3 grid grid-cols-3 gap-2 text-center">
-            <div class="rounded-lg bg-slate-50 p-2"><div class="text-xs text-slate-500">Attendance</div><b>{x.att ?? '—'}%</b></div>
-            <div class="rounded-lg bg-slate-50 p-2"><div class="text-xs text-slate-500">Score</div><b>{x.sc ?? '—'}%</b></div>
-            <div class="rounded-lg bg-slate-50 p-2"><div class="text-xs text-slate-500">Fee due</div><b class={feeBalance(a) > 0 ? 'text-rose-600' : 'text-emerald-700'}>{inr(feeBalance(a))}</b></div>
+            <div class="rounded-lg bg-slate-50 p-2"><div class="text-xs text-slate-500">{t('Attendance')}</div><b>{x.att ?? '—'}%</b></div>
+            <div class="rounded-lg bg-slate-50 p-2"><div class="text-xs text-slate-500">{t('Score')}</div><b>{x.sc ?? '—'}%</b></div>
+            <div class="rounded-lg bg-slate-50 p-2"><div class="text-xs text-slate-500">{t('Fee due')}</div><b class={feeBalance(a) > 0 ? 'text-rose-600' : 'text-emerald-700'}>{inr(feeBalance(a))}</b></div>
           </div>
-          {x.ins.length ? <table class="tbl mt-3 w-full"><tr><th>Due date</th><th>Amount</th><th>Status</th></tr>{x.ins.map((i: any) => <tr><td>{dmy(i.due_on)}</td><td>{inr(i.amount - i.paid)}</td><td>{i.source === 'salary_deduction' ? 'From salary' : label(i.status)}</td></tr>)}</table> : null}
-          {x.asm.length ? <details class="mt-3 text-sm"><summary class="cursor-pointer font-medium">Assessment results</summary><table class="tbl mt-1 w-full">{x.asm.map((q: any) => <tr><td>{label(q.kind)}</td><td>{q.title}</td><td>{q.marks ?? '—'}/{Number(q.max_marks)}</td></tr>)}</table></details> : null}
+          {x.ins.length ? <table class="tbl mt-3 w-full"><tr><th>{t('Due date')}</th><th>{t('Amount')}</th><th>{t('Status')}</th></tr>{x.ins.map((i: any) => <tr><td>{dmy(i.due_on)}</td><td>{inr(i.amount - i.paid)}</td><td>{i.source === 'salary_deduction' ? t('From salary') : label(i.status)}</td></tr>)}</table> : null}
+          {x.asm.length ? <details class="mt-3 text-sm"><summary class="cursor-pointer font-medium">{t('Assessment results')}</summary><table class="tbl mt-1 w-full">{x.asm.map((q: any) => <tr><td>{label(q.kind)}</td><td>{q.title}</td><td>{q.marks ?? '—'}/{Number(q.max_marks)}</td></tr>)}</table></details> : null}
         </div>
       ); })}
-      <div class="card p-4"><h2 class="mb-2 font-semibold">My certificates</h2>
+      <div class="card p-4"><h2 class="mb-2 font-semibold">{t('My certificates')}</h2>
         {certs.length ? certs.map((ct) => (
-          <div class="border-t py-2"><b>{ct.title}</b><div class="text-xs text-slate-500">{ct.certificate_no} · issued {dmy(ct.issued_on)}</div>
-            <div class="mt-1 flex gap-3 text-sm"><a class="text-teal-700 underline" href={`/portal/certificate/${ct.id}`}>Download</a><a class="text-teal-700 underline" target="_blank" href={app.verifyUrl(ct.verify_code)}>Verification page</a></div></div>
-        )) : <p class="text-sm text-slate-500">Your certificate will appear here once the academy issues it.</p>}
+          <div class="border-t py-2"><b>{ct.title}</b><div class="text-xs text-slate-500">{ct.certificate_no} · {t('issued {d}', { d: dmy(ct.issued_on) })}</div>
+            <div class="mt-1 flex gap-3 text-sm"><a class="text-teal-700 underline" href={`/portal/certificate/${ct.id}`}>{t('Download')}</a><a class="text-teal-700 underline" target="_blank" href={app.verifyUrl(ct.verify_code)}>{t('Verification page')}</a></div></div>
+        )) : <p class="text-sm text-slate-500">{t('Your certificate will appear here once the academy issues it.')}</p>}
       </div>
-      <div class="card p-4"><h2 class="mb-2 font-semibold">My documents</h2>
+      <div class="card p-4"><h2 class="mb-2 font-semibold">{t('My documents')}</h2>
         <form method="post" enctype="multipart/form-data" action="/portal/upload" class="space-y-2">
-          <select name="doc_type" class="inp">{Object.entries(DOC_TYPES).map(([k, v]) => <option value={k}>{v}</option>)}</select>
+          <select name="doc_type" class="inp">{Object.entries(DOC_TYPES).map(([k, v]) => <option value={k}>{t(v)}</option>)}</select>
           <input type="file" name="file" accept="image/*,application/pdf" required class="inp" />
-          <button class="btn btn-p w-full">Upload for verification</button>
+          <button class="btn btn-p w-full">{t('Upload for verification')}</button>
         </form>
-        <table class="tbl mt-3 w-full">{docs.map((d) => <tr><td>{DOC_TYPES[d.doc_type] ?? d.doc_type}</td><td><Badge v={d.status} /></td><td class="text-xs text-slate-500">{d.remarks}</td></tr>)}</table>
+        <table class="tbl mt-3 w-full">{docs.map((d) => <tr><td>{t(DOC_TYPES[d.doc_type] ?? d.doc_type)}</td><td><Badge v={d.status} /></td><td class="text-xs text-slate-500">{d.remarks}</td></tr>)}</table>
       </div>
     </>
   ));

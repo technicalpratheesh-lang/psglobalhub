@@ -1,3 +1,4 @@
+import { currentLang } from '../i18n';
 // Profit & loss (cash basis), monthly trend, branch comparison and academy batch profitability.
 import type { App } from '../lib/app';
 import { NON_PL_CATEGORIES } from '../lib/config';
@@ -49,7 +50,7 @@ export async function monthly(app: App, months = 6) {
   const labels: string[] = []; const inc: number[] = []; const exp: number[] = [];
   for (let i = 0; i < months; i++) {
     const m = addMonths(start, i).slice(0, 7);
-    labels.push(new Date(m + '-01T00:00:00Z').toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }));
+    labels.push(new Date(m + '-01T00:00:00Z').toLocaleDateString(({ ml: 'ml-IN', ta: 'ta-IN' } as Record<string, string>)[currentLang()] ?? 'en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }));
     inc.push(Math.round(Number(rows.find((r) => r.m === m && r.direction === 'in')?.total ?? 0)));
     exp.push(Math.round(Number(rows.find((r) => r.m === m && r.direction === 'out')?.total ?? 0)));
   }

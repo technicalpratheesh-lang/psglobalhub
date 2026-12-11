@@ -19,8 +19,8 @@ export async function accountBalance(app: App, accountId: number, upto?: string)
   if (!acc) return 0;
   const row = await app.db.first<{ i: number; o: number }>(
     `SELECT COALESCE(SUM(CASE WHEN direction='in' THEN amount END),0) AS i, COALESCE(SUM(CASE WHEN direction='out' THEN amount END),0) AS o
-     FROM transactions WHERE account_id = ? AND status = 'approved' ${upto ? 'AND date <= ?' : ''}`,
-    ...(upto ? [accountId, upto] : [accountId]),
+     FROM transactions WHERE account_id = ? AND status = 'approved' AND date >= ? ${upto ? 'AND date <= ?' : ''}`,
+    ...(upto ? [accountId, acc.opening_date || '0000-00-00', upto] : [accountId, acc.opening_date || '0000-00-00']),
   );
   return round2(Number(acc.opening_balance) + Number(row?.i ?? 0) - Number(row?.o ?? 0));
 }

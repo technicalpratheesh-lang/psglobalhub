@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 // Date, money and text helpers. Dates are 'YYYY-MM-DD' (India time); timestamps are UTC 'YYYY-MM-DD HH:MM:SS'.
 
 export const TZ = 'Asia/Kolkata';
@@ -96,7 +97,7 @@ export const round2 = (n: number) => Math.round(n * 100) / 100;
 
 export function label(v: string | null | undefined): string {
   if (v === null || v === undefined || v === '') return '—';
-  return String(v).replace(/[_-]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  return t(String(v).replace(/[_-]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()));
 }
 
 export function enumOptions(values: string[]): Record<string, string> {

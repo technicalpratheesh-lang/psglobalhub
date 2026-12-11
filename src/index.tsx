@@ -1,6 +1,7 @@
 // PSGlobalHub ERP dashboard — Cloudflare Worker entry point.
 import { Hono } from 'hono';
 import { csrf } from 'hono/csrf';
+import { contextStorage } from 'hono/context-storage';
 import { secureHeaders } from 'hono/secure-headers';
 import { HTTPException } from 'hono/http-exception';
 import { App, UserError, type Env } from './lib/app';
@@ -29,6 +30,7 @@ import api from './routes/api';
 
 const app = new Hono<HonoEnv>();
 
+app.use('*', contextStorage());
 app.use('*', secureHeaders({ contentSecurityPolicy: undefined, crossOriginEmbedderPolicy: false }));
 
 /* Request context: database, signed-in user, access rules, flash messages */

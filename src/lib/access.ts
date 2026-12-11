@@ -6,7 +6,7 @@ export type User = {
   id: number; name: string; email: string | null; phone: string | null; role: string;
   entity_id: number | null; branch_id: number | null; is_active: number;
   last_lat: number | null; last_lng: number | null; last_accuracy: number | null; last_battery: number | null;
-  last_seen_at: string | null; sharing_location: number; last_login_at: string | null;
+  last_seen_at: string | null; sharing_location: number; last_login_at: string | null; lang?: string | null;
 };
 
 export type Branch = { id: number; entity_id: number; code: string; name: string; zone: string | null; entity_code: string; entity_name: string; entity_kind: string };

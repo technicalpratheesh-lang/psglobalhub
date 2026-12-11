@@ -107,13 +107,37 @@ Open `http://127.0.0.1:8787/setup` and create an owner. Then go to Organisation 
 ```bash
 pip install requests
 python3 tests/smoke.py                                   # every screen × role (394 requests)
+DEV_STATE=../devstate python3 tests/i18n_test.py         # languages, dark mode, every screen in ml + ta
+DEV_STATE=../devstate BACKUPS=folder python3 tests/import_test.py   # real backup import on a fresh DB
 DEV_STATE=../devstate python3 tests/flows.py             # 88 business checks
 DEV_STATE=../devstate python3 tests/site_flows.py        # 51 website + CMS checks
 ```
 
 ---
 
-## 6. Daily jobs, live tracking, mobile API, import, security
+## 6. Bringing in the old data (backups)
+
+Go to **Organisation → Import** (owner only). Import the files in this order into the **Tata · Kozhikode** branch. Run **Preview** first, then **Import**.
+
+| # | File | Becomes |
+|---|---|---|
+| 1 | `nurse-review-2026-10-08.json` (V1) | Staff / nurses (571) |
+| 2 | `client-master-2026-10-09.json` (V1) | Clients (473) |
+| 3 | `duty-review-2026-10-09.json` (V1) | Duties (132; cycles that ended are marked completed). Missing clients are created by name |
+| 4 | `payment-history-2026-10-15.json` (V1) | 1,000 client receipts as approved day-book entries in their bank/cash accounts, plus 18,062 salary rows kept as read-only **history** (never due, never in payroll) |
+| 5 | `DearCare_Daybook_2026-12-07.tar.gz`, uploaded as it is | DearCare Services / Academy payments, enquiries (test entries skipped), professionals, organisation details |
+
+Every record remembers its old ID, so importing a file twice never duplicates. Later exports from the old site can be imported the same way.
+
+**After importing receipts:** in Finance → Cash & bank, set each account's **opening balance** and **opening date** to the real balance on your start date. Older entries stay in reports but no longer change today's balance.
+
+## 7. Languages, dark mode, phones
+
+- Use the language button in the top bar (and on the sign-in page) to switch between **English, മലയാളം and தமிழ்**. The choice is saved per user, so a nurse can use Tamil while the office uses English. It covers the dashboard, the field app, the student portal and the faculty pages.
+- The moon/sun button switches between **light and dark mode**.
+- On phones, lists turn into cards and a bottom bar gives quick access to Home, Duties, Live, Alerts and Menu.
+
+## 8. Daily jobs, live tracking, mobile API, security
 
 These are unchanged from before:
 

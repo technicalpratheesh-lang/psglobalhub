@@ -57,7 +57,8 @@ export async function importRows(app: App, type: 'staff' | 'clients', rows: Reco
     try {
       const m = type === 'staff' ? mapStaff(r) : mapClient(r);
       if (!m) { stats.skipped++; return; }
-      const id = (m.legacy && known.get('L:' + m.legacy)) || (m.data.phone && known.get('P:' + m.data.phone));
+      // match by old ID; phone only when the row has no old ID (different people can share a family phone)
+      const id = m.legacy ? known.get('L:' + m.legacy) : m.data.phone ? known.get('P:' + m.data.phone) : undefined;
       if (id) {
         updates.push([id, Object.fromEntries(Object.entries(m.data).filter(([, v]) => v !== null))]);
         stats.updated++;

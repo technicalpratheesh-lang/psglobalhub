@@ -19,7 +19,7 @@ npm run typecheck        # must pass — CI blocks deploy otherwise
 npm run build:css        # if you added Tailwind classes
 ```
 
-If you can run the app (see README → Local testing), also run `tests/smoke.py`, `tests/flows.py` and `tests/site_flows.py`. All must report 0 failures. When behaviour changes, add a check to `tests/flows.py`.
+If you can run the app (see README → Local testing), also run `tests/smoke.py`, `tests/flows.py`, `tests/site_flows.py` and `tests/i18n_test.py`. All must report 0 failures. When behaviour changes, add a check to `tests/flows.py`.
 
 ## Layout
 
@@ -38,7 +38,8 @@ src/views/               layout.tsx (sidebar nav, switcher), ui.tsx (Badge, Card
 src/crud/                generic module engine: list / form / show / CSV for every "resource"
   resources/*.tsx        one file per area: care, reception, finance, academy, org
   registry.ts            slug -> resource
-src/services/            business logic: ledger (maker-checker), payroll, field (GPS), academy, reports, importer, cron, demo
+src/services/            business logic: ledger (maker-checker), payroll, field (GPS), academy, reports, importer + import_v1 (old-system history), cron, demo
+src/i18n/                t(), translateHtml(); ml.ts (Malayalam) and ta.ts (Tamil) dictionaries
 src/routes/              special screens and POST actions that are not plain CRUD; api.ts = mobile JSON API
 migrations/              numbered SQL files applied by wrangler
 public/                  static files; public/vendor = vendored JS/CSS (no CDNs)
@@ -53,6 +54,20 @@ tests/                   smoke.py (every screen × role), flows.py (end-to-end b
 - Public website files are R2 keys under `site/`, created by `app.upload(folder, file, { media: 'image' | 'video' | 'any' })`, or form fields with `media:`. Every other key is private. File columns may also hold a path starting with `/` for a file that ships with the website.
 - CMS screens: `src/crud/resources/website.tsx` (module `website`) and `src/routes/website.tsx` (settings form; the keys are listed in `GROUPS`). Adding a settings key only requires adding it to `GROUPS`; the website reads every key from `site_settings`.
 - Certificate links use `app.verifyUrl(code)`, which points to `SITE_URL`.
+
+## Languages (English / Malayalam / Tamil)
+
+Every user picks a language from the top bar. It is stored in `users.lang`, plus a `ch_lang` cookie for signed-out pages.
+- Write UI text in English, wrapped in `t()` from `src/i18n`: `t('Save')`, or `t('{n} records', { n })` for text with values. Labels given to `F.*` fields, columns, resource titles, `Badge`, `Card`, `Stat` and `PostButton` are translated automatically, so pass plain English there.
+- **Add every new phrase to both `src/i18n/ml.ts` and `src/i18n/ta.ts`.** The key is the exact English text. A missing phrase simply shows in English, so nothing breaks.
+- Page HTML also goes through `translateHtml()`. Any text node or placeholder/title that exactly matches a dictionary key is translated, even when it isn't wrapped in `t()`.
+- Keep placeholders such as `{n}` identical in all three languages. Never translate data (names, addresses) or values stored in the database.
+- Use `currentLang()` when formatting dates or months for display (`ml-IN` / `ta-IN`).
+
+## Look & feel
+- The shared CSS, including dark mode, lives in `STYLE` in `src/views/layout.tsx`. Dark mode is the `dark` class on `<html>`, set from the `ch_theme` cookie. Prefer the shared classes (`card`, `btn btn-p|btn-g|btn-d`, `inp`, `tbl`, `chip`), which already have dark versions.
+- Tables with class `tbl tbl-cards` turn into stacked cards on phones. Give each `<td>` a `data-label` (the list engine does this automatically).
+- Phones get a bottom navigation bar, and the sidebar sections are collapsible.
 
 ## Hard rules
 

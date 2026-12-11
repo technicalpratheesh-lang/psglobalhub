@@ -7,6 +7,7 @@ import { verifyFileUrl } from '../lib/files';
 import { ago, dmy, label, truncate, uuid } from '../lib/util';
 import { Badge, Empty } from '../views/ui';
 import { detect, importRows, parseRows } from '../services/importer';
+import { detectHistory, flattenHistory, importHistory, jsonFromTarGz, HISTORY_LABEL, type HistoryKind } from '../services/import_v1';
 import { seedDemo } from '../services/demo';
 
 const r = router();
@@ -107,7 +108,15 @@ r.get('/import', role('owner'), async (c) => {
   return page(app, 'Data import', (
     <>
       <h1 class="mb-1 text-xl font-semibold">Import data from the old V1 system</h1>
-      <p class="mb-5 max-w-3xl text-sm text-slate-500">Upload the staff or client export from the ChatGPT-Sites V1 app (JSON snapshot or CSV with the same column names). Always run <b>Preview</b> first — nothing is saved in preview. Records are matched by old ID or phone, so running an import twice updates instead of duplicating.</p>
+      <p class="mb-3 max-w-3xl text-sm text-slate-500">Bring in the data from the old systems. Always run <b>Preview</b> first — nothing is saved in preview. Every record remembers its old ID, so importing the same file twice never duplicates.</p>
+      <ol class="mb-5 max-w-3xl list-decimal space-y-1 rounded-xl bg-slate-50 p-4 pl-8 text-sm text-slate-600 ring-1 ring-slate-200">
+        <li><b>Staff</b> — <code>nurse-review-*.json</code> (V1) into the Tata branch</li>
+        <li><b>Clients</b> — <code>client-master-*.json</code> (V1) into the Tata branch</li>
+        <li><b>Duties</b> — <code>duty-review-*.json</code> (V1). Needs staff first; clients missing by name are created.</li>
+        <li><b>Receipts + salary history</b> — <code>payment-history-*.json</code> (V1). Receipts become approved day-book entries; salaries are kept as read-only <i>history</i> (not due, not in payroll).</li>
+        <li><b>DearCare Daybook</b> — the backup <code>DearCare_Daybook_*.tar.gz</code> as it is (or its Services.json / Academy.json). Goes to DearCare Services / Academy automatically.</li>
+      </ol>
+      <p class="mb-5 max-w-3xl text-xs text-amber-700">After importing old receipts, set each bank/cash account's <b>opening balance and opening date</b> (Finance → Cash &amp; bank) to the real balance on your start date — older entries then stay in reports but don't change today's balance.</p>
       {job ? (
         <div class="card mb-5 max-w-2xl p-4" x-data={`importer(${JSON.stringify(job)}, ${JSON.stringify(c.req.query('mode') ?? 'preview')})`} x-init="run()">
           <b x-text="done ? (mode === 'preview' ? 'Preview finished (nothing saved)' : 'Import finished') : 'Working… ' + offset + ' / ' + total"></b>
@@ -116,7 +125,7 @@ r.get('/import', role('owner'), async (c) => {
         </div>
       ) : null}
       <form method="post" enctype="multipart/form-data" action="/import" class="card grid max-w-2xl gap-4 p-5 sm:grid-cols-2">
-        <div class="sm:col-span-2"><label class="mb-1 block text-sm font-medium">File (.json or .csv)</label><input type="file" name="file" required class="inp" accept=".json,.csv,application/json,text/csv" /></div>
+        <div class="sm:col-span-2"><label class="mb-1 block text-sm font-medium">File (.json, .csv or Daybook .tar.gz)</label><input type="file" name="file" required class="inp" accept=".json,.csv,.gz,.tgz,application/json,text/csv,application/gzip" /></div>
         <div><label class="mb-1 block text-sm font-medium">Type</label><select name="type" class="inp"><option value="">Detect automatically</option><option value="staff">Staff / nurses</option><option value="clients">Clients</option></select></div>
         <div><label class="mb-1 block text-sm font-medium">Into branch</label><select name="branch_id" class="inp" required>{app.access.branches.map((b) => <option value={b.id}>{b.entity_code} · {b.name}</option>)}</select></div>
         <div class="flex gap-2 sm:col-span-2"><button name="mode" value="preview" class="btn btn-g">Preview</button><button name="mode" value="import" class="btn btn-p" onclick="return confirm('Import now?')">Import</button></div>
@@ -138,13 +147,30 @@ r.post('/import', role('owner'), async (c) => {
   if (!((file as any) instanceof File) || !(file as any).size) throw new UserError('Choose a file.');
   const upload = file as unknown as File;
   if (upload.size > 20 * 1024 * 1024) throw new UserError('File is larger than 20 MB.');
-  const rows = parseRows(await upload.text());
-  const type = (String(f.get('type') ?? '') || detect(rows)) as 'staff' | 'clients' | null;
-  if (!type || !rows.length) throw new UserError('Could not recognise the file. Use the V1 staff/client export (JSON or CSV with the same headers).');
   const branch = app.access.branchById(Number(f.get('branch_id')));
   if (!branch) throw new UserError('Choose a branch.');
+  let payload: any;
+  const name = upload.name.toLowerCase();
+  if (name.endsWith('.gz') || name.endsWith('.tgz')) {
+    const files = await jsonFromTarGz(await upload.arrayBuffer());
+    const rows = files.filter((j) => detectHistory(j) === 'daybook').flatMap((j) => flattenHistory('daybook', j));
+    if (!rows.length) throw new UserError('No DearCare Daybook data found inside this archive.');
+    payload = { type: 'history', kind: 'daybook', rows };
+  } else {
+    const text = await upload.text();
+    let json: any = null;
+    try { json = JSON.parse(text.replace(/^\uFEFF/, '')); } catch { /* CSV */ }
+    const kind: HistoryKind | null = json ? detectHistory(json) : null;
+    if (kind) payload = { type: 'history', kind, rows: flattenHistory(kind, json) };
+    else {
+      const rows = parseRows(text);
+      const type = (String(f.get('type') ?? '') || detect(rows)) as 'staff' | 'clients' | null;
+      if (!type || !rows.length) throw new UserError('Could not recognise the file. Use a V1 export (staff, clients, duties, payment history) or a DearCare Daybook backup.');
+      payload = { type, rows };
+    }
+  }
   const job = uuid();
-  await app.env.FILES.put(`imports/${job}.json`, JSON.stringify({ type, branch_id: branch.id, entity_id: branch.entity_id, rows }), { httpMetadata: { contentType: 'application/json' } });
+  await app.env.FILES.put(`imports/${job}.json`, JSON.stringify({ ...payload, branch_id: branch.id, entity_id: branch.entity_id }), { httpMetadata: { contentType: 'application/json' } });
   return c.redirect(`/import?job=${job}&mode=${f.get('mode') === 'import' ? 'import' : 'preview'}`);
 });
 
@@ -154,14 +180,17 @@ r.post('/import/chunk', role('owner'), async (c) => {
   const job = String(f.get('job') ?? '').replace(/[^a-f0-9-]/g, '');
   const obj = await app.env.FILES.get(`imports/${job}.json`);
   if (!obj) throw notFound();
-  const data = await obj.json<{ type: 'staff' | 'clients'; branch_id: number; entity_id: number; rows: any[] }>();
+  const data = await obj.json<{ type: 'staff' | 'clients' | 'history'; kind?: HistoryKind; branch_id: number; entity_id: number; rows: any[] }>();
   const offset = Math.max(0, Number(f.get('offset') ?? 0));
-  const SIZE = 200;
-  const stats = await importRows(app, data.type, data.rows.slice(offset, offset + SIZE), { id: data.branch_id, entity_id: data.entity_id }, f.get('mode') !== 'import');
+  const SIZE = data.type === 'history' ? 150 : 200;
+  const dry = f.get('mode') !== 'import';
+  const slice = data.rows.slice(offset, offset + SIZE);
+  const where = { id: data.branch_id, entity_id: data.entity_id };
+  const stats = data.type === 'history' ? await importHistory(app, slice, where, dry, offset) : await importRows(app, data.type, slice, where, dry);
   stats.errors = stats.errors.map((e) => e.replace(/Row (\d+)/, (_m, n) => `Row ${Number(n) + offset}`));
   const next = offset + SIZE;
   if (next >= data.rows.length) await app.env.FILES.delete(`imports/${job}.json`);
-  return c.json({ ...stats, next, total: data.rows.length });
+  return c.json({ ...stats, next, total: data.rows.length, label: data.type === 'history' ? HISTORY_LABEL[data.kind!] : data.type });
 });
 
 /* ---------- Demo data (test copies only: ALLOW_DEMO = "true") ---------- */
