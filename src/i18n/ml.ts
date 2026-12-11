@@ -1377,5 +1377,7 @@ const ML: Record<string, string> = {
   "Create draft certificates for every student who meets attendance, marks and fee rules?": "ഹാജർ, മാർക്ക്, ഫീസ് നിബന്ധനകൾ പാലിക്കുന്ന എല്ലാ വിദ്യാർത്ഥികൾക്കും ഡ്രാഫ്റ്റ് സർട്ടിഫിക്കറ്റ് ഉണ്ടാക്കണോ?",
   "Plans ending this week: {n}": "ഈ ആഴ്ച അവസാനിക്കുന്ന പ്ലാനുകൾ: {n}",
   "Staff documents expired or expiring: {n}": "കാലാവധി കഴിഞ്ഞതോ തീരുന്നതോ ആയ സ്റ്റാഫ് രേഖകൾ: {n}",
+  "This import has finished or expired. Upload the file again.": "ഈ ഇമ്പോർട്ട് പൂർത്തിയായി അല്ലെങ്കിൽ കാലഹരണപ്പെട്ടു. ഫയൽ വീണ്ടും അപ്‌ലോഡ് ചെയ്യുക.",
+  "Resume": "തുടരുക",
 };
 export default ML;

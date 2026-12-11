@@ -1377,5 +1377,7 @@ const TA: Record<string, string> = {
   "Create draft certificates for every student who meets attendance, marks and fee rules?": "வருகை, மதிப்பெண், கட்டண விதிகளைப் பூர்த்தி செய்யும் அனைத்து மாணவர்களுக்கும் வரைவுச் சான்றிதழ் உருவாக்கவா?",
   "Plans ending this week: {n}": "இந்த வாரம் முடியும் திட்டங்கள்: {n}",
   "Staff documents expired or expiring: {n}": "காலாவதியான அல்லது காலாவதியாகும் ஊழியர் ஆவணங்கள்: {n}",
+  "This import has finished or expired. Upload the file again.": "இந்த இறக்குமதி முடிந்தது அல்லது காலாவதியானது. கோப்பை மீண்டும் பதிவேற்றவும்.",
+  "Resume": "தொடர்",
 };
 export default TA;

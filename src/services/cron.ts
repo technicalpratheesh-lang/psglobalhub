@@ -88,6 +88,14 @@ export async function prune(app: App) {
   await app.db.run('UPDATE users SET sharing_location = 0 WHERE sharing_location = 1 AND last_seen_at < ?', nowUtc(new Date(Date.now() - 2 * 3600_000)));
   await app.db.run('DELETE FROM alerts WHERE read_at IS NOT NULL AND created_at < ?', nowUtc(new Date(Date.now() - 120 * 86400_000)));
   await app.db.run('DELETE FROM sessions WHERE expires_at < ?', nowUtc());
+  // uploads of imports that were never finished (kept 2 days so they can be resumed)
+  const old = Date.now() - 2 * 86400_000;
+  let cursor: string | undefined;
+  do {
+    const l = await app.env.FILES.list({ prefix: 'imports/', cursor });
+    for (const o of l.objects) if (o.uploaded.getTime() < old) await app.env.FILES.delete(o.key);
+    cursor = l.truncated ? l.cursor : undefined;
+  } while (cursor);
   return `pruned ${r.meta.changes ?? 0} old location point(s)`;
 }
 

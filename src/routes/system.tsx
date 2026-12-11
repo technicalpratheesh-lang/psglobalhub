@@ -103,6 +103,7 @@ r.get('/files', async (c) => {
 });
 
 /* ---------- V1 data import (owner): upload once to R2, then process in chunks ---------- */
+const IMPORT_PAGE = 1000; // rows per stored piece
 r.get('/import', role('owner'), async (c) => {
   const app = c.get('app');
   const job = c.req.query('job');
@@ -120,7 +121,10 @@ r.get('/import', role('owner'), async (c) => {
       <p class="mb-5 max-w-3xl text-xs text-amber-700">After importing old receipts, set each bank/cash account's <b>opening balance and opening date</b> (Finance → Cash &amp; bank) to the real balance on your start date — older entries then stay in reports but don't change today's balance.</p>
       {job ? (
         <div class="card mb-5 max-w-2xl p-4" x-data={`importer(${JSON.stringify(job)}, ${JSON.stringify(c.req.query('mode') ?? 'preview')})`} x-init="run()">
-          <b x-text="done ? (mode === 'preview' ? 'Preview finished (nothing saved)' : 'Import finished') : 'Working… ' + offset + ' / ' + total"></b>
+          <b x-text="done ? (mode === 'preview' ? 'Preview finished (nothing saved)' : 'Import finished') : stopped ? 'Paused at ' + offset + ' / ' + total : 'Working… ' + offset + ' / ' + total + (tries ? ' (retrying…)' : '')"></b>
+          <div class="mt-2 h-2 overflow-hidden rounded-full bg-slate-100"><div class="h-full rounded-full bg-teal-600 transition-all" {...{ ':style': "'width:' + pct() + '%'" }}></div></div>
+          <button type="button" class="btn btn-p mt-3" x-show="stopped" x-cloak {...{ '@click': 'resume()' }}>Resume</button>
+          <p class="mt-2 text-xs text-slate-500" x-show="!done" x-cloak>Keep this tab open until it reaches 100%. A failed batch is retried automatically; rows already imported are skipped, never duplicated.</p>
           <div class="mt-2 text-sm"><span class="text-emerald-700" x-text="created + ' new'"></span> · <span x-text="updated + ' updated'"></span> · <span x-text="skipped + ' skipped'"></span></div>
           <ul class="mt-2 list-disc pl-5 text-xs text-rose-700"><template x-for="e in errors.slice(0,50)"><li x-text="e"></li></template></ul>
         </div>
@@ -128,15 +132,24 @@ r.get('/import', role('owner'), async (c) => {
       <form method="post" enctype="multipart/form-data" action="/import" class="card grid max-w-2xl gap-4 p-5 sm:grid-cols-2">
         <div class="sm:col-span-2"><label class="mb-1 block text-sm font-medium">File (.json, .csv or Daybook .tar.gz)</label><input type="file" name="file" required class="inp" accept=".json,.csv,.gz,.tgz,application/json,text/csv,application/gzip" /></div>
         <div><label class="mb-1 block text-sm font-medium">Type</label><select name="type" class="inp"><option value="">Detect automatically</option><option value="staff">Staff / nurses</option><option value="clients">Clients</option></select></div>
-        <div><label class="mb-1 block text-sm font-medium">Into branch</label><select name="branch_id" class="inp" required>{app.access.branches.map((b) => <option value={b.id}>{b.entity_code} · {b.name}</option>)}</select></div>
+        <div><label class="mb-1 block text-sm font-medium">Into branch</label><select name="branch_id" id="importBranch" class="inp" required>{app.access.branches.map((b) => <option value={b.id}>{b.entity_code} · {b.name}</option>)}</select></div>
         <div class="flex gap-2 sm:col-span-2"><button name="mode" value="preview" class="btn btn-g">Preview</button><button name="mode" value="import" class="btn btn-p" data-confirm={t('Import now?')}>Import</button></div>
       </form>
     </>
   ), {
     scripts: raw(`<script>
-function importer(job, mode){return{job,mode,offset:0,total:0,created:0,updated:0,skipped:0,errors:[],done:false,
-async run(){while(!this.done){const r=await fetch('/import/chunk',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({job:this.job,offset:this.offset,mode:this.mode})});
-if(!r.ok){this.errors.push('Server error '+r.status);this.done=true;break}const d=await r.json();this.total=d.total;this.offset=d.next;this.created+=d.created;this.updated+=d.updated;this.skipped+=d.skipped;this.errors.push(...d.errors);if(d.next>=d.total)this.done=true}}}}
+function importer(job, mode){return{job,mode,offset:0,total:0,created:0,updated:0,skipped:0,errors:[],done:false,stopped:false,size:100,tries:0,
+pct(){return this.total?Math.min(100,Math.round(this.offset*100/this.total)):0},
+async run(){this.stopped=false;while(!this.done&&!this.stopped){let r=null,d=null;
+try{r=await fetch('/import/chunk',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({job:this.job,offset:this.offset,mode:this.mode,size:this.size})});d=await r.json().catch(()=>null)}catch(e){}
+if(r&&r.status===410){this.errors.push((d&&d.message)||'Import expired.');this.done=true;break}
+if(!r||!r.ok||!d){this.tries++;this.size=Math.max(20,Math.floor(this.size/2));
+if(this.tries>8){this.stopped=true;this.errors.push('Stopped at row '+this.offset+' after several server errors. Press Resume to continue from here.');break}
+await new Promise(ok=>setTimeout(ok,1500*this.tries));continue}
+this.tries=0;if(this.size<100)this.size=Math.min(100,this.size+20);
+this.total=d.total;this.offset=d.next;this.created+=d.created;this.updated+=d.updated;this.skipped+=d.skipped;this.errors.push(...d.errors);if(d.next>=d.total)this.done=true}},
+resume(){this.tries=0;this.errors=this.errors.filter(e=>!e.startsWith('Stopped at row'));this.run()}}}
+document.addEventListener('DOMContentLoaded',function(){var b=document.getElementById('importBranch');if(!b)return;try{var v=localStorage.getItem('ch_import_branch');if(v&&b.querySelector('option[value="'+v+'"]'))b.value=v;b.addEventListener('change',function(){localStorage.setItem('ch_import_branch',b.value)})}catch(e){}});
 </script>`),
   });
 });
@@ -170,8 +183,13 @@ r.post('/import', role('owner'), async (c) => {
       payload = { type, rows };
     }
   }
+  // stored once, split into pages, so each chunk request reads only a small piece (big files never time out)
   const job = uuid();
-  await app.env.FILES.put(`imports/${job}.json`, JSON.stringify({ ...payload, branch_id: branch.id, entity_id: branch.entity_id }), { httpMetadata: { contentType: 'application/json' } });
+  const rows: any[] = payload.rows;
+  const pages = Math.ceil(rows.length / IMPORT_PAGE);
+  const json = { httpMetadata: { contentType: 'application/json' } };
+  for (let i = 0; i < pages; i++) await app.env.FILES.put(`imports/${job}/p${i}.json`, JSON.stringify(rows.slice(i * IMPORT_PAGE, (i + 1) * IMPORT_PAGE)), json);
+  await app.env.FILES.put(`imports/${job}/meta.json`, JSON.stringify({ type: payload.type, kind: payload.kind ?? null, branch_id: branch.id, entity_id: branch.entity_id, total: rows.length }), json);
   return c.redirect(`/import?job=${job}&mode=${f.get('mode') === 'import' ? 'import' : 'preview'}`);
 });
 
@@ -179,20 +197,29 @@ r.post('/import/chunk', role('owner'), async (c) => {
   const app = c.get('app');
   const f = await form(c);
   const job = String(f.get('job') ?? '').replace(/[^a-f0-9-]/g, '');
-  const obj = await app.env.FILES.get(`imports/${job}.json`);
-  if (!obj) throw notFound();
-  const data = await obj.json<{ type: 'staff' | 'clients' | 'history'; kind?: HistoryKind; branch_id: number; entity_id: number; rows: any[] }>();
-  const offset = Math.max(0, Number(f.get('offset') ?? 0));
-  const SIZE = data.type === 'history' ? 150 : 200;
+  const metaObj = await app.env.FILES.get(`imports/${job}/meta.json`);
+  if (!metaObj) return c.json({ gone: true, message: t('This import has finished or expired. Upload the file again.') }, 410);
+  const meta = await metaObj.json<{ type: 'staff' | 'clients' | 'history'; kind: HistoryKind | null; branch_id: number; entity_id: number; total: number }>();
+  const offset = Math.max(0, Math.min(meta.total, Number(f.get('offset') ?? 0)));
+  const want = Math.max(10, Math.min(200, Number(f.get('size') ?? 0) || (meta.type === 'history' ? 100 : 200)));
+  const pageNo = Math.floor(offset / IMPORT_PAGE);
+  const page = (await (await app.env.FILES.get(`imports/${job}/p${pageNo}.json`))?.json<any[]>()) ?? [];
+  const from = offset - pageNo * IMPORT_PAGE;
+  const slice = page.slice(from, from + want); // never crosses a page
   const dry = f.get('mode') !== 'import';
-  const slice = data.rows.slice(offset, offset + SIZE);
-  const where = { id: data.branch_id, entity_id: data.entity_id };
-  const stats = data.type === 'history' ? await importHistory(app, slice, where, dry, offset) : await importRows(app, data.type, slice, where, dry);
+  const where = { id: meta.branch_id, entity_id: meta.entity_id };
+  const stats = meta.type === 'history' ? await importHistory(app, slice, where, dry, offset) : await importRows(app, meta.type, slice, where, dry);
   stats.errors = stats.errors.map((e) => e.replace(/Row (\d+)/, (_m, n) => `Row ${Number(n) + offset}`));
-  const next = offset + SIZE;
-  if (next >= data.rows.length) await app.env.FILES.delete(`imports/${job}.json`);
-  return c.json({ ...stats, next, total: data.rows.length, label: data.type === 'history' ? HISTORY_LABEL[data.kind!] : data.type });
+  const next = offset + Math.max(1, slice.length);
+  if (next >= meta.total && !dry) await removeJob(app, job);
+  return c.json({ ...stats, next, total: meta.total, label: meta.type === 'history' ? HISTORY_LABEL[meta.kind!] : meta.type });
 });
+
+/** Delete an import's stored pieces (also run nightly for imports left unfinished) */
+export async function removeJob(app: any, job: string) {
+  const list = await app.env.FILES.list({ prefix: `imports/${job}/` });
+  for (const o of list.objects) await app.env.FILES.delete(o.key);
+}
 
 /* ---------- Demo data (test copies only: ALLOW_DEMO = "true") ---------- */
 r.post('/demo', role('owner'), async (c) => {
