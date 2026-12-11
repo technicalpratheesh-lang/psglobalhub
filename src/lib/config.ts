@@ -106,3 +106,16 @@ export const DOC_TYPES: Record<string, string> = {
   aadhaar: 'Aadhaar', sslc: 'SSLC', plus_two: 'Plus Two', degree: 'Degree', nursing_cert: 'Nursing certificate',
   photo: 'Photo', medical: 'Medical fitness', police_clearance: 'Police clearance', other: 'Other',
 };
+
+/** Nurse / staff documents: [label, required for working staff, default validity in months (null = no expiry)] */
+export const STAFF_DOC_TYPES: Record<string, [string, boolean, number | null]> = {
+  police_clearance: ['Police clearance certificate', true, 12],
+  aadhaar: ['ID proof (Aadhaar / voter ID)', true, null],
+  nursing_cert: ['Nursing / caregiver certificate', true, null],
+  medical: ['Medical fitness certificate', false, 12],
+  vaccination: ['Vaccination record', false, null],
+  council_reg: ['Nursing council registration', false, 60],
+  agreement: ['Service agreement', false, 12],
+  other: ['Other', false, null],
+};
+export const DOC_WARN_DAYS = [30, 7];

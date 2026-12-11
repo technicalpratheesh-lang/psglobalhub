@@ -66,6 +66,21 @@ r.get('/', auth, async (c) => {
   }
   const as = app.alertScope();
   const alerts = await app.db.all(`SELECT * FROM alerts a WHERE a.read_at IS NULL AND ${as.sql} ORDER BY a.id DESC LIMIT 7`, ...as.params);
+  // owner checklist: things that need a decision, each linking to its tool
+  const todo: [string, string, string, string][] = []; // [icon, text, href, tone]
+  if (app.access.can('care')) {
+    const ss = app.access.scope('s');
+    const docs = Number(await app.db.value(`SELECT COUNT(DISTINCT d.staff_member_id) FROM staff_documents d JOIN staff_members s ON s.id = d.staff_member_id WHERE d.status = 'valid' AND d.expires_on <= ? AND s.status != 'inactive' AND ${ss.sql}
+      AND NOT EXISTS (SELECT 1 FROM staff_documents n WHERE n.staff_member_id = d.staff_member_id AND n.doc_type = d.doc_type AND n.status = 'valid' AND COALESCE(n.expires_on,'9999') > d.expires_on)`, addDays(td, 30), ...ss.params) ?? 0);
+    if (docs) todo.push(['file-badge', t('{n} staff with documents expired or expiring', { n: docs }), '/staff-documents', 'amber']);
+    const ds = app.access.scope('d');
+    const stopping = Number(await app.db.value(`SELECT COUNT(*) FROM assignments d WHERE d.status = 'active' AND d.auto_renew = 0 AND d.end_date BETWEEN ? AND ? AND ${ds.sql}`, td, addDays(td, 7), ...ds.params) ?? 0);
+    if (stopping) todo.push(['calendar-x', t('{n} plans end this week', { n: stopping }), '/m/duties?status=active&auto_renew=0', 'amber']);
+  }
+  if (app.access.isOwner) {
+    const last = (await app.env.FILES.list({ prefix: 'backups/', limit: 1000 })).objects.map((o) => o.uploaded.getTime()).sort((x, y) => y - x)[0];
+    if (!last || Date.now() - last > 2 * 86400_000) todo.push(['database-backup', last ? t('Last backup is more than 2 days old') : t('No backup yet'), '/backups', 'red']);
+  }
   const ds = sc('a');
   const noAtt = await app.db.all(
     `SELECT a.id, s.name AS staff_name, c.name AS client_name FROM assignments a JOIN staff_members s ON s.id = a.staff_member_id JOIN clients c ON c.id = a.client_id
@@ -163,9 +178,16 @@ r.get('/', auth, async (c) => {
         </> : null}
         {a.can('academy') ? <>
           <Stat icon="graduation-cap" label="Students in training" value={k.students} href="/m/admissions?status=active" tone="blue" />
-          <Stat icon="hourglass" label="Fees overdue" value={inr(k.feesOverdue)} href="/m/admissions" tone={k.feesOverdue ? 'red' : 'slate'} />
+          <Stat icon="hourglass" label="Fees overdue" value={inr(k.feesOverdue)} href="/academy/fees" tone={k.feesOverdue ? 'red' : 'slate'} />
         </> : null}
       </div>
+      {todo.length ? (
+        <div class="mt-4 flex flex-wrap gap-2">
+          {todo.map(([icon, text, href, tone]) => (
+            <a href={href} class={`inline-flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium ring-1 ${tone === 'red' ? 'bg-rose-50 text-rose-700 ring-rose-200' : 'bg-amber-50 text-amber-800 ring-amber-200'}`}><i data-lucide={icon} class="h-4 w-4"></i>{text}<i data-lucide="chevron-right" class="h-3.5 w-3.5 opacity-60"></i></a>
+          ))}
+        </div>
+      ) : null}
 
       {a.can('care') ? (
         <div class="card mt-5 p-4">

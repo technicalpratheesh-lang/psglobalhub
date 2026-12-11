@@ -1,4 +1,5 @@
 // Finance: approvals, contra & inter-entity transfers, daily closing, payroll runs, salaries.
+import { raw } from 'hono/html';
 import { router, need, form, num, str, notFound } from './_shared';
 import { page } from '../lib/render';
 import { UserError } from '../lib/app';
@@ -19,57 +20,106 @@ const get = async (c: any, slug: string, id: string) => {
   return row;
 };
 
-r.get('/finance/approvals', need('finance'), async (c) => {
+/** Everything waiting for a decision, as cards that work on a phone: one tap to approve, reject with a reason */
+r.get('/finance/approvals', need('finance', 'academy'), async (c) => {
   const app = c.get('app');
-  const s = app.access.scope('t', { headOffice: true });
-  const rows = await app.db.all(
-    `SELECT t.*, a.name AS account_name, u.name AS creator_name, e.code AS entity_code, b.name AS branch_name FROM transactions t JOIN accounts a ON a.id = t.account_id
-     JOIN entities e ON e.id = t.entity_id LEFT JOIN branches b ON b.id = t.branch_id LEFT JOIN users u ON u.id = t.created_by
-     WHERE t.status = 'draft' AND ${s.sql} ORDER BY t.date, t.id LIMIT 200`, ...s.params,
-  );
-  const fs = app.access.scope('t');
-  const claims = await app.db.all(`SELECT t.*, u.name AS user_name, c.name AS client_name FROM field_visits t JOIN users u ON u.id = t.user_id LEFT JOIN clients c ON c.id = t.client_id WHERE t.status = 'submitted' AND ${fs.sql} ORDER BY t.started_at DESC LIMIT 50`, ...fs.params);
-  const sal = await app.db.all(`SELECT t.* FROM salaries t WHERE t.status = 'draft' AND ${s.sql} ORDER BY t.due_on LIMIT 50`, ...s.params);
-  const urls = new Map<number, string | null>();
-  for (const t of rows) urls.set(t.id, await app.fileUrl(t.attachment_key));
   const canApprove = app.can('finance.approve');
+  const s = app.access.scope('t', { headOffice: true });
+  const fs = app.access.scope('t');
+  const fin = app.can('finance');
+  const tx = fin ? await app.db.all(
+    `SELECT t.*, a.name AS account_name, u.name AS creator_name, e.code AS entity_code, e.color, b.name AS branch_name FROM transactions t JOIN accounts a ON a.id = t.account_id
+     JOIN entities e ON e.id = t.entity_id LEFT JOIN branches b ON b.id = t.branch_id LEFT JOIN users u ON u.id = t.created_by
+     WHERE t.status = 'draft' AND ${s.sql} ORDER BY t.date, t.id LIMIT 300`, ...s.params,
+  ) : [];
+  const sal = fin ? await app.db.all(`SELECT t.*, e.code AS entity_code, e.color, b.name AS branch_name FROM salaries t JOIN entities e ON e.id = t.entity_id LEFT JOIN branches b ON b.id = t.branch_id WHERE t.status = 'draft' AND ${s.sql} ORDER BY t.due_on LIMIT 200`, ...s.params) : [];
+  const claims = fin ? await app.db.all(`SELECT t.*, u.name AS user_name, c.name AS client_name, e.code AS entity_code, e.color FROM field_visits t JOIN users u ON u.id = t.user_id JOIN entities e ON e.id = t.entity_id LEFT JOIN clients c ON c.id = t.client_id WHERE t.status = 'submitted' AND ${fs.sql} ORDER BY t.started_at DESC LIMIT 100`, ...fs.params) : [];
+  const certs = app.can('academy') ? await app.db.all(`SELECT t.*, s.name AS student_name, e.code AS entity_code, e.color FROM certificates t JOIN students s ON s.id = t.student_id JOIN entities e ON e.id = t.entity_id WHERE t.status = 'draft' AND ${app.access.scope('t', { hasBranch: false }).sql} ORDER BY t.id LIMIT 100`, ...app.access.scope('t', { hasBranch: false }).params) : [];
+  const urls = new Map<number, string | null>();
+  for (const x of tx) urls.set(x.id, await app.fileUrl(x.attachment_key));
+  const me = app.user!.id;
+  const total = tx.length + sal.length + claims.length + certs.length;
+  const sum = (rows: any[], k: string) => rows.reduce((a, x) => a + Number(x[k] ?? 0), 0);
+
+  const Card = (p: { kind: string; color: string; icon: string; title: any; amount?: number; dir?: 'in' | 'out'; lines: any[]; approve?: string; approveText?: string; reject?: string; rejectText?: string; open: string; extra?: any; blocked?: string }) => (
+    <div class="card ap-card flex min-w-0 flex-col p-4" data-kind={p.kind} style={`border-left:4px solid ${p.color}`}>
+      <div class="flex items-start gap-3">
+        <span class="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-slate-100 text-slate-600"><i data-lucide={p.icon} class="h-4 w-4"></i></span>
+        <div class="min-w-0 flex-1">
+          <a href={p.open} class="block truncate font-semibold hover:text-teal-700">{p.title}</a>
+          {p.lines.filter(Boolean).map((l) => <div class="truncate text-xs text-slate-500">{l}</div>)}
+        </div>
+        {p.amount !== undefined ? <div class={`whitespace-nowrap text-right text-lg font-semibold ${p.dir === 'in' ? 'text-emerald-700' : p.dir === 'out' ? 'text-rose-700' : ''}`}>{p.dir === 'in' ? '+' : p.dir === 'out' ? '−' : ''}{inr(p.amount)}</div> : null}
+      </div>
+      {p.extra}
+      <div class="ap-msg mt-2 hidden text-sm"></div>
+      {p.blocked ? <div class="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">{p.blocked}</div> : (p.approve ? (
+        <div class="ap-actions mt-3 flex gap-2">
+          <form method="post" action={p.approve} class="quick flex-1"><button class="btn btn-p w-full"><i data-lucide="check"></i>{p.approveText ?? 'Approve'}</button></form>
+          {p.reject ? <button type="button" class="btn btn-g" onclick="this.closest('.ap-card').querySelector('.ap-reject').classList.toggle('hidden')"><i data-lucide="x"></i>{p.rejectText ?? 'Reject'}</button> : null}
+        </div>
+      ) : null)}
+      {p.reject && !p.blocked ? (
+        <form method="post" action={p.reject} class="quick ap-reject mt-2 hidden flex gap-2">
+          <input name="reason" class="inp flex-1" placeholder="Reason" required /><button class="btn btn-d">{p.rejectText ?? 'Reject'}</button>
+        </form>
+      ) : null}
+    </div>
+  );
+
   return page(app, 'Approvals', (
     <>
-      <h1 class="mb-1 text-xl font-semibold">Approvals</h1>
-      <p class="mb-5 text-sm text-slate-500">Maker–checker: an entry counts in balances and reports only after someone other than its maker approves it (the owner may approve anything).</p>
-      <form method="post" action="/transactions/approve-many" class="card overflow-x-auto" onsubmit="return confirm('Approve all ticked entries?')">
-        <div class="flex items-center p-4"><h2 class="font-semibold">Draft receipts &amp; payments ({rows.length})</h2>
-          {canApprove ? <button class="btn btn-p ml-auto"><i data-lucide="check-check"></i>Approve ticked</button> : null}</div>
-        <table class="tbl w-full">
-          <thead><tr><th><input type="checkbox" onchange="document.querySelectorAll('.tick').forEach(x=>x.checked=this.checked)" /></th><th>Date</th><th>Voucher</th><th>Entity · branch</th><th>Category / party</th><th>Account</th><th class="text-right">Amount</th><th>Made by</th><th></th></tr></thead>
-          <tbody>
-            {rows.length ? rows.map((t) => (
-              <tr>
-                <td>{canApprove && (t.created_by !== app.user!.id || app.access.isOwner) ? <input type="checkbox" class="tick" name="ids" value={t.id} /> : null}</td>
-                <td>{dmy(t.date)}</td><td><a class="text-teal-700" href={`/m/transactions/${t.id}`}>{t.voucher_no}</a></td>
-                <td>{t.entity_code}{t.branch_name ? ` · ${t.branch_name}` : ''}</td>
-                <td>{ALL_CATEGORIES[t.category] ?? label(t.category)}<div class="text-xs text-slate-500">{t.party_name} {t.reference ? `· ${t.reference}` : ''}</div></td>
-                <td>{t.account_name}</td>
-                <td class={`text-right font-medium ${t.direction === 'in' ? 'text-emerald-700' : 'text-rose-700'}`}>{t.direction === 'in' ? '+' : '−'}{inr(t.amount)}</td>
-                <td>{t.creator_name}</td>
-                <td>{urls.get(t.id) ? <a target="_blank" href={urls.get(t.id)!} class="text-xs underline">proof</a> : null}</td>
-              </tr>
-            )) : <Empty cols={9} text="Nothing waiting. 🎉" />}
-          </tbody>
-        </table>
-      </form>
-      <div class="mt-6 grid gap-4 xl:grid-cols-2">
-        <div class="card overflow-x-auto"><div class="p-4"><h2 class="font-semibold">Field claims to approve</h2></div>
-          <table class="tbl w-full"><tbody>
-            {claims.length ? claims.map((v) => <tr><td>{dmy(v.started_at)}</td><td>{v.user_name}</td><td>{label(v.work_type)}<div class="text-xs text-slate-500">{v.client_name ?? v.institution}</div></td><td>{inr(v.claim_amount)}</td><td class="whitespace-nowrap"><a class="text-teal-700" href={`/m/field-visits/${v.id}`}>Review →</a></td></tr>) : <Empty text="No claims waiting." />}
-          </tbody></table></div>
-        <div class="card overflow-x-auto"><div class="p-4"><h2 class="font-semibold">Draft salaries</h2></div>
-          <table class="tbl w-full"><tbody>
-            {sal.length ? sal.map((s2) => <tr><td><a class="text-teal-700" href={`/m/salaries/${s2.id}`}>{s2.payee_name}</a></td><td>{dmy(s2.period_start)} – {dmy(s2.period_end)}</td><td>{inr(s2.net)}</td><td>due {dmy(s2.due_on)}</td></tr>) : <Empty text="No draft salaries." />}
-          </tbody></table></div>
+      <div class="mb-4 flex flex-wrap items-end gap-3">
+        <div><h1 class="text-xl font-semibold">Approvals</h1>
+          <p class="text-sm text-slate-500">{total ? `${total} waiting for a decision` : 'Nothing waiting. 🎉'} · Entries count in balances only after someone other than the maker approves them (the owner may approve anything).</p></div>
+        {canApprove && tx.length ? (
+          <form method="post" action="/transactions/approve-many" class="ml-auto" onsubmit="return confirm('Approve every receipt and payment you are allowed to approve?')">
+            {tx.filter((x) => x.created_by !== me || app.access.isOwner).map((x) => <input type="hidden" name="ids" value={x.id} />)}
+            <button class="btn btn-g"><i data-lucide="check-check"></i>Approve all entries</button>
+          </form>
+        ) : null}
       </div>
+      <div class="mb-4 flex flex-wrap gap-2" id="apTabs">
+        {([['all', 'All', total], ['tx', 'Receipts & payments', tx.length], ['sal', 'Salaries', sal.length], ['claim', 'Field claims', claims.length], ['cert', 'Certificates', certs.length]] as const)
+          .filter(([k, , n]) => k === 'all' || n).map(([k, l, n], i) => <button type="button" data-tab={k} class={`chip ${i === 0 ? 'on' : ''}`}>{l} <b>{n}</b></button>)}
+      </div>
+      {tx.length ? <div class="mb-2 text-xs text-slate-500">Receipts {inr(sum(tx.filter((x) => x.direction === 'in'), 'amount'))} · Payments {inr(sum(tx.filter((x) => x.direction === 'out'), 'amount'))}{sal.length ? ` · Salaries ${inr(sum(sal, 'net'))}` : ''}</div> : null}
+      <div class="grid gap-3 md:grid-cols-2 2xl:grid-cols-3" id="apList">
+        {tx.map((x) => <Card kind="tx" color={x.color} icon={x.direction === 'in' ? 'arrow-down-left' : 'arrow-up-right'} open={`/m/transactions/${x.id}`}
+          title={x.party_name || (ALL_CATEGORIES[x.category] ?? label(x.category))} amount={Number(x.amount)} dir={x.direction}
+          lines={[`${ALL_CATEGORIES[x.category] ?? label(x.category)} · ${x.account_name}`, `${x.voucher_no} · ${dmy(x.date)} · ${x.entity_code}${x.branch_name ? ' · ' + x.branch_name : ''}`, `${x.creator_name ?? ''}${x.reference ? ' · ref ' + x.reference : ''}`]}
+          extra={urls.get(x.id) ? <a target="_blank" href={urls.get(x.id)!} class="mt-2 inline-flex items-center gap-1 text-xs text-teal-700 underline"><i data-lucide="paperclip" class="h-3 w-3"></i>Proof</a> : null}
+          approve={canApprove ? `/transactions/${x.id}/approve` : undefined} reject={canApprove ? `/transactions/${x.id}/reject` : undefined}
+          blocked={!canApprove ? 'Waiting for an approver.' : x.created_by === me && !app.access.isOwner ? 'You made this entry — someone else must approve it.' : undefined} />)}
+        {sal.map((x) => <Card kind="sal" color={x.color} icon="banknote" open={`/m/salaries/${x.id}`} title={x.payee_name} amount={Number(x.net)}
+          lines={[`Salary ${dmy(x.period_start)} – ${dmy(x.period_end)} · ${Number(x.units)} ${x.unit_label}`, `${x.entity_code}${x.branch_name ? ' · ' + x.branch_name : ''} · due ${dmy(x.due_on)}`, x.advance_deduction > 0 ? `Advance recovery ${inr(x.advance_deduction)}` : null]}
+          approve={canApprove ? `/salaries/${x.id}/approve` : undefined} reject={canApprove ? `/salaries/${x.id}/cancel` : undefined} rejectText="Cancel"
+          blocked={!canApprove ? 'Waiting for an approver.' : undefined} />)}
+        {claims.map((x) => <Card kind="claim" color={x.color} icon="route" open={`/m/field-visits/${x.id}`} title={x.user_name} amount={Number(x.claim_amount)}
+          lines={[`${label(x.work_type)} · ${x.client_name ?? x.institution ?? ''}`, `${dmy(x.started_at, true)}${x.outcome ? ' · ' + x.outcome : ''}`]}
+          approve={canApprove ? `/field-visits/${x.id}/approved` : undefined} reject={canApprove ? `/field-visits/${x.id}/rejected` : undefined}
+          blocked={!canApprove ? 'Waiting for an approver.' : x.user_id === me && !app.access.isOwner ? 'Your own claim — someone else must approve it.' : undefined} />)}
+        {certs.map((x) => <Card kind="cert" color={x.color} icon="award" open={`/m/certificates/${x.id}`} title={x.student_name}
+          lines={[x.title, `${x.certificate_no} · ${x.entity_code}`]} approve={`/certificates/${x.id}/issue`} approveText="Issue" />)}
+      </div>
+      {total ? null : <div class="card p-10 text-center text-slate-500"><i data-lucide="party-popper" class="mx-auto mb-2 h-8 w-8 text-teal-600"></i>Nothing waiting for approval.</div>}
     </>
-  ));
+  ), { scripts: raw(`<script>
+(function(){
+  var tabs=document.getElementById('apTabs');
+  if(tabs) tabs.addEventListener('click',function(e){var b=e.target.closest('[data-tab]');if(!b)return;tabs.querySelectorAll('.chip').forEach(function(x){x.classList.toggle('on',x===b)});
+    document.querySelectorAll('.ap-card').forEach(function(c){c.style.display=(b.dataset.tab==='all'||c.dataset.kind===b.dataset.tab)?'':'none'})});
+  document.querySelectorAll('form.quick').forEach(function(f){f.addEventListener('submit',function(e){
+    e.preventDefault();var card=f.closest('.ap-card'),msg=card.querySelector('.ap-msg'),btns=card.querySelectorAll('button');btns.forEach(function(b){b.disabled=true});
+    fetch(f.action,{method:'POST',body:new FormData(f),headers:{'x-quick':'1'},credentials:'same-origin'}).then(function(r){return r.json()}).then(function(j){
+      msg.textContent=j.message||'';msg.classList.remove('hidden');msg.className='ap-msg mt-2 text-sm '+(j.ok?'text-emerald-700':'text-rose-600');
+      if(j.ok){card.querySelectorAll('.ap-actions,.ap-reject').forEach(function(x){x.remove()});card.style.opacity='.55';
+        var n=document.querySelectorAll('.ap-card .ap-actions').length;document.querySelectorAll('[data-pending]').forEach(function(x){x.textContent=n;x.style.display=n?'':'none'})}
+      else btns.forEach(function(b){b.disabled=false});
+    }).catch(function(){btns.forEach(function(b){b.disabled=false});f.submit()});
+  })});
+})();
+</script>`) });
 });
 
 r.post('/transactions/:id/approve', need('finance.approve'), async (c) => {

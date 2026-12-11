@@ -14,7 +14,18 @@ async function respond(app: App, el: Child, status = 200) {
 export async function page(app: App, title: string, body: Child, opts: { head?: Child; scripts?: Child; status?: number } = {}) {
   const s = app.alertScope();
   const unread = (await app.db.value<number>(`SELECT COUNT(*) FROM alerts a WHERE a.read_at IS NULL AND ${s.sql}`, ...s.params)) ?? 0;
-  return respond(app, <Layout app={app} title={title} unread={unread} head={opts.head} scripts={opts.scripts}>{body}</Layout>, opts.status ?? 200);
+  return respond(app, <Layout app={app} title={title} unread={unread} pending={await pendingCount(app)} head={opts.head} scripts={opts.scripts}>{body}</Layout>, opts.status ?? 200);
+}
+
+/** Items waiting for this approver (shown as a badge on the approvals button) */
+export async function pendingCount(app: App): Promise<number> {
+  if (!app.can('finance.approve')) return 0;
+  const s = app.access.scope('t', { headOffice: true });
+  const f = app.access.scope('t');
+  return Number(await app.db.value(
+    `SELECT (SELECT COUNT(*) FROM transactions t WHERE t.status = 'draft' AND ${s.sql}) + (SELECT COUNT(*) FROM salaries t WHERE t.status = 'draft' AND ${s.sql}) + (SELECT COUNT(*) FROM field_visits t WHERE t.status = 'submitted' AND ${f.sql})`,
+    ...s.params, ...s.params, ...f.params,
+  ) ?? 0);
 }
 
 export function mobile(app: App, title: string, body: Child, scripts?: Child) {

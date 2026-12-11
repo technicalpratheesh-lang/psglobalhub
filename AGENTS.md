@@ -19,7 +19,7 @@ npm run typecheck        # must pass — CI blocks deploy otherwise
 npm run build:css        # if you added Tailwind classes
 ```
 
-If you can run the app (see README → Local testing), also run `tests/smoke.py`, `tests/flows.py`, `tests/site_flows.py` and `tests/i18n_test.py`. All must report 0 failures. When behaviour changes, add a check to `tests/flows.py`.
+If you can run the app (see README → Local testing), also run `tests/smoke.py`, `tests/flows.py`, `tests/site_flows.py`, `tests/i18n_test.py` and `tests/owner_tools_test.py`. All must report 0 failures. When behaviour changes, add a check to `tests/flows.py` (or `tests/owner_tools_test.py` for plans, approvals, matching, documents, backups and exports). Add new pages to `PAGES` in `tests/smoke.py`.
 
 ## Layout
 
@@ -38,7 +38,8 @@ src/views/               layout.tsx (sidebar nav, switcher), ui.tsx (Badge, Card
 src/crud/                generic module engine: list / form / show / CSV for every "resource"
   resources/*.tsx        one file per area: care, reception, finance, academy, org
   registry.ts            slug -> resource
-src/services/            business logic: ledger (maker-checker), payroll, field (GPS), academy, reports, importer + import_v1 (old-system history), cron, demo
+src/services/            business logic: ledger (maker-checker), payroll, plans (auto-renew), field (GPS), academy, reports, profit, risk, matching,
+                         documents, backup, exports, importer + import_v1 (old-system history), cron, demo
 src/i18n/                t(), translateHtml(); ml.ts (Malayalam) and ta.ts (Tamil) dictionaries
 src/routes/              special screens and POST actions that are not plain CRUD; api.ts = mobile JSON API
 migrations/              numbered SQL files applied by wrangler
@@ -104,6 +105,16 @@ Every user picks a language from the top bar. It is stored in `users.lang`, plus
 ## How to add a custom page or action
 
 Create or extend a router in `src/routes/` using the `router()`, `auth`, `need()` and `form()` helpers from `_shared.ts`, then mount it in `src/index.tsx`. Render with `page(app, 'Title', <jsx/>)`. After a POST, return `app.back('Saved')` or `c.redirect(...)`. HTML forms need nothing extra for CSRF; the Origin header is checked automatically.
+
+## Owner tools — rules to keep
+
+- **Care plans** (`src/services/plans.ts`): a duty *is* the plan. `auto_renew = 1` means it repeats every cycle until an admin stops it. The 07:30 job bills each finished cycle (client invoice + draft salary) once, tracked by `assignments.renewed_cycles`. Per-day plans wait until the cycle has attendance (and alert the office). Fixed plans (`billing_mode = 'fixed'`, `plan_amount` per cycle) bill the amount regardless of attendance. Never bill more than the 3 newest cycles in one run. Stop/resume only through `setPlan()`.
+- **Approvals inbox** (`/finance/approvals`): one-tap actions post with an `x-quick: 1` header and `app.back()` then answers JSON. Any new approve/reject route works in the inbox automatically if it ends with `app.back(...)`. The badge count is `pendingCount()` in `src/lib/render.tsx`.
+- **Nurse matching** (`src/services/matching.ts`): scores must stay explainable — every point added pushes a plain reason or warning.
+- **Staff documents**: `staff_documents`, types and validity in `STAFF_DOC_TYPES` (`src/lib/config.ts`). Never store Aadhaar numbers (the upload refuses 12-digit numbers). The newest document of a type is the one that counts.
+- **Backups** (`src/services/backup.ts`): R2 keys under `backups/` are private and owner-only. If you add a table, it is included automatically; add it to `SKIP` only if it is a log that is not needed to restore.
+- **Exports** (`src/services/exports.ts`): approved entries only. Tally receipts debit the cash/bank ledger; payments credit it.
+- **Risk checks** (`src/services/risk.ts`): each check returns `{ title, why, rows }`; keep the wording neutral — a hit is something to verify, not an accusation.
 
 ## Cron jobs
 

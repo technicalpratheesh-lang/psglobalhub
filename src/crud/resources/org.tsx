@@ -17,6 +17,8 @@ export const entities = resource({
     F.text('legal_name', 'Legal name'),
     F.select('kind', 'Business type', { home_nursing: 'Home nursing', services: 'Healthcare services (institutions)', academy: 'Academy / training' }, { required: true }),
     F.text('gstin', 'GSTIN', { maxLength: 20 }),
+    F.number('gst_rate', 'GST rate % (0 = exempt / nil)', { max: 28, default: 0, help: 'Used by the GST sales register. Ask your accountant.' }),
+    F.text('sac_code', 'SAC code', { maxLength: 10, placeholder: 'e.g. 999319 / 999293' }),
     F.tel('phone', 'Phone', { maxLength: 30 }),
     F.email('email', 'Email'),
     F.textarea('address', 'Registered address'),

@@ -111,6 +111,8 @@ DEV_STATE=../devstate python3 tests/i18n_test.py         # languages, dark mode,
 DEV_STATE=../devstate BACKUPS=folder python3 tests/import_test.py   # real backup import on a fresh DB
 DEV_STATE=../devstate python3 tests/flows.py             # 88 business checks
 DEV_STATE=../devstate python3 tests/site_flows.py        # 51 website + CMS checks
+DEV_STATE=../devstate python3 tests/owner_tools_test.py  # 70 checks: plans, approvals, matching, documents, risk, backups, exports, academy
+# start the dashboard with --test-scheduled for owner_tools_test (it triggers the daily job)
 ```
 
 ---
@@ -137,15 +139,29 @@ Every record remembers its old ID, so importing a file twice never duplicates. L
 - The moon/sun button switches between **light and dark mode**.
 - On phones, lists turn into cards and a bottom bar gives quick access to Home, Duties, Live, Alerts and Menu.
 
-## 8. Daily jobs, live tracking, mobile API, security
+## 8. Owner tools
 
-These are unchanged from before:
+| Where | What it does |
+|---|---|
+| **Duty → Plan / scheme** | A plan repeats every cycle (e.g. monthly) **until an admin stops it**. Each morning the system bills every finished cycle: the client invoice is issued and the nurse salary is drafted for approval. Per-day plans wait until that cycle's attendance is marked (the office gets an alert). Choose **Fixed amount per cycle** for packages. On the duty page: **Stop after this cycle**, **Stop today** (a reason is required) or **Resume**. |
+| **Approvals** (badge in the top bar and bottom bar) | Every receipt, payment, salary, field claim and certificate waiting for you, as cards. One tap approves; reject asks for a reason. Works on a phone. |
+| **Install app** (user menu) | Adds PSGlobalHub to the phone or computer home screen, with shortcuts to Approvals, Attendance, Find a nurse and the field app. |
+| **Care → Find a nurse** (also on clients, enquiries and duties as *Find replacement*) | Ranks available nurses by distance, service, care skills, preferred gender and language, reviews and grade, with the reasons shown. **Assign** opens a pre-filled duty. Add client and nurse map locations for distance matching. |
+| **Reports → Profit by duty** | Earnings, nurse pay and margin per duty, client, nurse, branch or service; flags duties that lose money, have thin margins, unpaid or unmarked days, or overdue invoices. |
+| **Care → Staff documents** (and a card on every staff page) | Police clearance, ID, certificates, medical fitness and more with expiry dates. Alerts 30 and 7 days before expiry; a list of working staff missing required documents. |
+| **Reports → Risk & fraud checks** | 10 checks: far-away check-ins, attendance never confirmed by GPS, two duties on one day, salary days above attendance, repeated UTR/cheque numbers, same-day duplicates, approved entries changed later, cash shortages, cash not counted for 3+ days, self-approved entries. |
+| **Organisation → Backups** (owner) | The whole database is saved every night at 02:45 IST (newest 30 kept, private). **Back up now** and **Download** any time. Restore steps are on the page. |
+| **Reports → Tally / GST export** | Tally Prime XML vouchers, a day-book CSV and a GST sales register per entity and period. Set each entity's GST rate and SAC code under Organisation → Entities. |
+| **Academy → Fees due** | Overdue and upcoming instalments with a **WhatsApp reminder** button (English + Malayalam message). Batches get **Certificates for passed students** and **Print all certificates**. Completed students get **Join Tata / DearCare Services as staff** — one click creates the staff record and copies the certificate into their documents. |
+
+## 9. Daily jobs, live tracking, mobile API, security
 
 - **Cron (IST):**
-  - 07:30 reminders
+  - 07:30 plan billing & renewals, reminders, document expiry alerts
   - 08:00 owner summary
   - 10:30 missed check-ins
   - 02:15 clean-up
+  - 02:45 database backup
 - **Live tracking:** field staff use `/field` (GPS check-in, 300 m geofence, SOS). For background tracking, a Flutter app can use the JSON API under `/api/v1`: `login`, `me`, `location` (up to 500 points per call), `check-in`, `check-out`, `visits`, `sos`.
 - **Import:** Organisation → Import accepts V1 JSON or CSV. Run Preview first. Importing the same file again updates by phone number.
 - **Security:**
@@ -155,4 +171,4 @@ These are unchanged from before:
   - per-entity and per-branch isolation
   - owner-only audit log
   - maker-checker on money
-- **Backups:** D1 Time Travel keeps 30 days. Also run `npx wrangler d1 export carehub --remote --output=backup.sql` weekly.
+- **Backups:** nightly SQL backups in R2 (Organisation → Backups) plus D1 Time Travel (30 days). Download a backup now and then and keep it off Cloudflare.

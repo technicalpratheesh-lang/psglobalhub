@@ -6,10 +6,10 @@ import { UserError, type App } from '../lib/app';
 import { REGISTRY } from '../crud/registry';
 import { findScoped } from '../crud/engine';
 import { DOC_TYPES } from '../lib/config';
-import { dmy, inr, label, today } from '../lib/util';
+import { addDays, dmy, inr, label, phone10, randomCode, today } from '../lib/util';
 import { Badge, Empty } from '../views/ui';
 import * as Ledger from '../services/ledger';
-import { attendancePercent, feeBalance, scorePercent } from '../services/academy';
+import { attendancePercent, feeBalance, placeAsStaff, scorePercent } from '../services/academy';
 
 const r = router();
 
@@ -129,33 +129,148 @@ r.get('/certificates/:id/print', need('academy'), async (c) => {
   return c.html(await certificateSheet(app, cert));
 });
 
-export async function certificateSheet(app: App, cert: any) {
+/** One certificate page (A4 landscape) — used alone or many in a row for a batch */
+async function certPage(app: App, cert: any) {
   const e = await app.db.find('entities', cert.entity_id);
   const st = await app.db.find('students', cert.student_id);
   const b = await app.db.first('SELECT b.* FROM admissions a JOIN batches b ON b.id = a.batch_id WHERE a.id = ?', cert.admission_id);
   const url = app.verifyUrl(cert.verify_code);
   return (
+    <div class="cert relative mx-auto mb-6 flex h-[210mm] w-[297mm] flex-col items-center justify-center bg-white p-16 text-center" style={`border:14px double ${e.color}`}>
+      <div class="text-sm uppercase tracking-[.4em] text-slate-500">{e.legal_name ?? e.name}</div>
+      <h1 class="mt-4 text-5xl" style={`color:${e.color}`}>Certificate</h1>
+      <div class="mt-1 text-lg tracking-widest text-slate-600">OF COMPLETION</div>
+      <p class="mt-10 text-lg">This is to certify that</p>
+      <div class="mt-2 border-b-2 px-10 pb-1 text-4xl font-semibold">{st.name}</div>
+      <p class="mt-6 max-w-3xl text-lg">has successfully completed the <b>{cert.title}</b>{b ? ` conducted from ${dmy(b.start_date)} to ${dmy(b.end_date)}` : ''}{cert.grade ? <> with grade <b>{cert.grade}</b></> : null}.</p>
+      <div class="absolute bottom-14 left-16 text-left text-sm"><div>Certificate no: <b>{cert.certificate_no}</b></div><div>Date of issue: {dmy(cert.issued_on)}</div><div class="mt-10 border-t pt-1">Course Director</div></div>
+      <div class="absolute bottom-14 right-16 text-center text-xs"><div class="qr" data-url={url}></div><div class="mt-1">Verify: {url}</div></div>
+      {cert.status !== 'issued' ? <div class="absolute inset-0 grid rotate-[-20deg] place-items-center text-8xl font-bold text-rose-500/20">{cert.status.toUpperCase()}</div> : null}
+    </div>
+  );
+}
+
+export async function certificateSheet(app: App, cert: any | any[]) {
+  const list = Array.isArray(cert) ? cert : [cert];
+  const pages: any[] = [];
+  for (const c of list) pages.push(await certPage(app, c));
+  return (
     <html lang="en">
-      <head><meta charset="utf-8" /><title>{cert.certificate_no}</title><link rel="stylesheet" href="/vendor/app.css" /><script src="/vendor/qrcode.min.js"></script>
-        {raw('<style>@page{size:A4 landscape;margin:0}@media print{.noprint{display:none}} body{font-family:Georgia,serif}</style>')}</head>
+      <head><meta charset="utf-8" /><title>{list.length === 1 ? list[0].certificate_no : `${list.length} certificates`}</title><link rel="stylesheet" href="/vendor/app.css" /><script src="/vendor/qrcode.min.js"></script>
+        {raw('<style>@page{size:A4 landscape;margin:0}@media print{.noprint{display:none}.cert{margin:0!important;page-break-after:always}} body{font-family:Georgia,serif}</style>')}</head>
       <body class="bg-slate-200">
-        <div class="noprint p-3 text-right"><button onclick="window.print()" class="rounded bg-violet-700 px-4 py-2 font-sans text-white">Print / save PDF</button></div>
-        <div class="relative mx-auto flex h-[210mm] w-[297mm] flex-col items-center justify-center bg-white p-16 text-center" style={`border:14px double ${e.color}`}>
-          <div class="text-sm uppercase tracking-[.4em] text-slate-500">{e.legal_name ?? e.name}</div>
-          <h1 class="mt-4 text-5xl" style={`color:${e.color}`}>Certificate</h1>
-          <div class="mt-1 text-lg tracking-widest text-slate-600">OF COMPLETION</div>
-          <p class="mt-10 text-lg">This is to certify that</p>
-          <div class="mt-2 border-b-2 px-10 pb-1 text-4xl font-semibold">{st.name}</div>
-          <p class="mt-6 max-w-3xl text-lg">has successfully completed the <b>{cert.title}</b>{b ? ` conducted from ${dmy(b.start_date)} to ${dmy(b.end_date)}` : ''}{cert.grade ? <> with grade <b>{cert.grade}</b></> : null}.</p>
-          <div class="absolute bottom-14 left-16 text-left text-sm"><div>Certificate no: <b>{cert.certificate_no}</b></div><div>Date of issue: {dmy(cert.issued_on)}</div><div class="mt-10 border-t pt-1">Course Director</div></div>
-          <div class="absolute bottom-14 right-16 text-center text-xs"><div id="qr"></div><div class="mt-1">Verify: {url}</div></div>
-          {cert.status !== 'issued' ? <div class="absolute inset-0 grid rotate-[-20deg] place-items-center text-8xl font-bold text-rose-500/20">{cert.status.toUpperCase()}</div> : null}
-        </div>
-        {raw(`<script>new QRCode(document.getElementById('qr'),{text:${JSON.stringify(url)},width:110,height:110});</script>`)}
+        <div class="noprint p-3 text-right"><button onclick="window.print()" class="rounded bg-violet-700 px-4 py-2 font-sans text-white">Print / save PDF{list.length > 1 ? ` (${list.length})` : ''}</button></div>
+        {pages.length ? pages : <p class="p-10 text-center font-sans">No issued certificates in this batch yet.</p>}
+        {raw(`<script>document.querySelectorAll('.qr').forEach(function(el){new QRCode(el,{text:el.dataset.url,width:110,height:110})});</script>`)}
       </body>
     </html>
   );
 }
+
+/* ---------- Batch certificates ---------- */
+r.post('/academy/batch/:id/certificates', need('academy'), async (c) => {
+  const app = c.get('app');
+  const b = await findScoped(app, REGISTRY.batches, c.req.param('id'));
+  if (!b) throw notFound();
+  const course = await app.db.find('courses', b.course_id);
+  const adm = await app.db.all(`SELECT a.*, s.name AS student_name FROM admissions a JOIN students s ON s.id = a.student_id WHERE a.batch_id = ? AND a.status IN ('active','completed')
+    AND NOT EXISTS (SELECT 1 FROM certificates x WHERE x.admission_id = a.id AND x.status != 'revoked')`, b.id);
+  let made = 0;
+  const skipped: string[] = [];
+  for (const a of adm) {
+    const att = await attendancePercent(app, a.id);
+    const sc = await scorePercent(app, a.id);
+    const why = [
+      att !== null && att < course.min_attendance ? `attendance ${att}%` : null,
+      sc === null ? 'no marks' : sc < course.pass_mark ? `score ${sc}%` : null,
+      feeBalance(a) > 0.009 && a.payment_plan !== 'salary_deduction' ? `fee due ${inr(feeBalance(a))}` : null,
+    ].filter(Boolean);
+    if (why.length) { skipped.push(`${a.student_name} (${why.join(', ')})`); continue; }
+    let code = randomCode(10);
+    while (await app.db.value('SELECT id FROM certificates WHERE verify_code = ?', code)) code = randomCode(10);
+    await app.insert('certificates', {
+      entity_id: a.entity_id, admission_id: a.id, student_id: a.student_id, certificate_no: await app.nextCode(a.entity_id, 'CERT', true), verify_code: code,
+      title: course.name, grade: sc! >= 85 ? "A" : sc! >= 70 ? "B" : "C", status: 'draft',
+    });
+    made++;
+  }
+  const msg = `${made} draft certificate(s) created — issue them from Approvals.`;
+  return app.back(skipped.length ? { warn: `${msg} Not eligible: ${skipped.slice(0, 15).join('; ')}${skipped.length > 15 ? '…' : ''}` } : { ok: msg });
+});
+
+r.get('/academy/batch/:id/certificates/print', need('academy'), async (c) => {
+  const app = c.get('app');
+  const b = await findScoped(app, REGISTRY.batches, c.req.param('id'));
+  if (!b) throw notFound();
+  const certs = await app.db.all(`SELECT x.* FROM certificates x JOIN admissions a ON a.id = x.admission_id JOIN students s ON s.id = x.student_id WHERE a.batch_id = ? AND x.status = 'issued' ORDER BY s.name`, b.id);
+  return c.html(await certificateSheet(app, certs));
+});
+
+/* ---------- Student → staff in one click ---------- */
+r.post('/students/:id/make-staff/:entity', need('academy'), async (c) => {
+  const app = c.get('app');
+  const st = await findScoped(app, REGISTRY.students, c.req.param('id'));
+  if (!st) throw notFound();
+  const e = app.access.entities.find((x) => x.id === Number(c.req.param('entity')) && x.kind !== 'academy');
+  if (!e) throw new UserError('Choose Tata Home Nursing or DearCare Services.');
+  const [, sid] = await placeAsStaff(app, st, e.id);
+  return app.back({ ok: `${st.name} is now staff in ${e.name}. Complete the pay rate and documents.` }, app.can('care') ? `/m/staff/${sid}` : `/m/students/${st.id}`);
+});
+
+/* ---------- Fees due + WhatsApp reminders ---------- */
+r.get('/academy/fees', need('academy', 'finance'), async (c) => {
+  const app = c.get('app');
+  const s = app.access.scope('a');
+  const t = today();
+  const show = c.req.query('show') === 'all' ? 'all' : 'due';
+  const rows = await app.db.all(
+    `SELECT i.*, a.admission_no, a.id AS adm_id, s.name AS student_name, s.phone, s.guardian_phone, b.batch_code, c.name AS course_name FROM fee_installments i
+     JOIN admissions a ON a.id = i.admission_id JOIN students s ON s.id = a.student_id JOIN batches b ON b.id = a.batch_id JOIN courses c ON c.id = b.course_id
+     WHERE i.status IN ('due','partly_paid') AND i.source = 'direct' AND a.status != 'dropped' ${show === 'due' ? 'AND i.due_on <= ?' : ''} AND ${s.sql} ORDER BY i.due_on LIMIT 500`,
+    ...(show === 'due' ? [addDays(t, 7)] : []), ...s.params,
+  );
+  const over = rows.filter((x) => x.due_on < t);
+  const total = (l: any[]) => l.reduce((a, x) => a + Number(x.amount) - Number(x.paid), 0);
+  return page(app, 'Fees due', (
+    <>
+      <div class="mb-5 flex flex-wrap items-end gap-3">
+        <div><h1 class="text-xl font-semibold">Fees due</h1><p class="text-sm text-slate-500">{over.length} overdue ({inr(total(over))}) · {rows.length - over.length} due within 7 days ({inr(total(rows) - total(over))})</p></div>
+        <div class="ml-auto flex gap-2"><a href="/academy/fees" class={`chip ${show === 'due' ? 'on' : ''}`}>Overdue &amp; next 7 days</a><a href="/academy/fees?show=all" class={`chip ${show === 'all' ? 'on' : ''}`}>All unpaid</a></div>
+      </div>
+      <div class="card overflow-x-auto">
+        <table class="tbl tbl-cards w-full"><thead><tr><th>Due</th><th>Student</th><th>Course · batch</th><th class="text-right">Balance</th><th>Last reminder</th><th></th></tr></thead><tbody>
+          {rows.length ? rows.map((x) => (
+            <tr>
+              <td data-label="Due"><span class={x.due_on < t ? 'font-medium text-rose-600' : ''}>{dmy(x.due_on)}</span><div class="text-xs text-slate-500">Instalment {x.seq}</div></td>
+              <td data-label="Student"><a class="text-teal-700" href={`/m/admissions/${x.adm_id}`}>{x.student_name}</a><div class="text-xs text-slate-500">{x.phone}</div></td>
+              <td data-label="Course · batch">{x.course_name}<div class="text-xs text-slate-500">{x.batch_code} · {x.admission_no}</div></td>
+              <td data-label="Balance" class="text-right font-semibold">{inr(Number(x.amount) - Number(x.paid))}</td>
+              <td data-label="Last reminder">{x.last_reminded_at ? dmy(x.last_reminded_at, true) : '—'}</td>
+              <td class="whitespace-nowrap text-right"><form method="post" action={`/fees/${x.id}/remind`} target="_blank" onsubmit="setTimeout(function(){location.reload()},1500)"><button class="btn btn-g !py-1 text-xs"><i data-lucide="message-circle"></i>WhatsApp reminder</button></form></td>
+            </tr>
+          )) : <Empty cols={6} text="No fees due. 🎉" />}
+        </tbody></table>
+      </div>
+    </>
+  ));
+});
+
+r.post('/fees/:id/remind', need('academy', 'finance'), async (c) => {
+  const app = c.get('app');
+  const ins = await app.db.find('fee_installments', Number(c.req.param('id')));
+  const adm = ins ? await findScoped(app, REGISTRY.admissions, ins.admission_id) : null;
+  if (!ins || !adm) throw notFound();
+  const st = await app.db.find('students', adm.student_id);
+  const e = await app.db.find('entities', adm.entity_id);
+  const bal = inr(Number(ins.amount) - Number(ins.paid));
+  const late = ins.due_on < today();
+  const msg = `Dear ${st.name}, your ${e.name} fee instalment ${ins.seq} of ${bal} (${adm.admission_no}) ${late ? 'was due on' : 'is due on'} ${dmy(ins.due_on)}. Please pay at the office or by UPI and share the receipt. Thank you.\n\n` +
+    `പ്രിയ ${st.name}, നിങ്ങളുടെ ഫീസ് ഗഡു ${ins.seq} — ${bal} — ${dmy(ins.due_on)} ${late ? 'ന് അടയ്ക്കേണ്ടതായിരുന്നു' : 'ന് അടയ്ക്കണം'}. ദയവായി ഓഫീസിലോ UPI വഴിയോ അടച്ച് രസീത് അയയ്ക്കുക. നന്ദി.`;
+  await app.db.run('UPDATE fee_installments SET last_reminded_at = ? WHERE id = ?', app.now(), ins.id);
+  const ph = phone10(st.phone);
+  if (!ph) throw new UserError('This student has no valid phone number.');
+  return c.redirect(`https://wa.me/91${ph}?text=${encodeURIComponent(msg)}`, 302);
+});
 
 /* ---------- Student documents ---------- */
 r.post('/students/:id/documents', need('academy'), async (c) => {

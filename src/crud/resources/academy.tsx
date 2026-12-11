@@ -8,7 +8,7 @@ import { addMonths, dmy, enumOptions, inr, label, monthEnd, monthStart, randomCo
 import { Badge, Card, Empty } from '../../views/ui';
 import { batchPl } from '../../services/reports';
 import { sessionCost } from '../../services/payroll';
-import { attendancePercent, feeBalance, netFee, scorePercent } from '../../services/academy';
+import { attendancePercent, feeBalance, netFee, placeAsStaff, scorePercent } from '../../services/academy';
 import { raw } from 'hono/html';
 import { slugify } from './website';
 
@@ -96,7 +96,11 @@ export const batches = resource({
   filters: { status: ['Status', enumOptions(['planned', 'running', 'completed', 'cancelled'])], course_id: ['Course', Opt.courses] },
   beforeSave: async (_a, d) => { if (d.end_date && d.end_date < d.start_date) throw new UserError('End date is before the start date.'); },
   display: (r) => `${r.batch_code}${r.course_name ? ' · ' + r.course_name : ''}`,
-  actions: (_a, r) => [{ label: 'Admit student', href: `/m/admissions/new?batch_id=${r.id}`, style: 'p' }],
+  actions: (_a, r) => [
+    { label: 'Admit student', href: `/m/admissions/new?batch_id=${r.id}`, style: 'p' },
+    { label: 'Certificates for passed students', href: `/academy/batch/${r.id}/certificates`, post: true, confirm: 'Create draft certificates for every student who meets attendance, marks and fee rules?' },
+    { label: 'Print all certificates', href: `/academy/batch/${r.id}/certificates/print`, blank: true },
+  ],
   panels: async (app, r) => {
     const pl = await batchPl(app, r.id);
     const adm = await app.db.all('SELECT a.*, s.name AS student_name FROM admissions a JOIN students s ON s.id = a.student_id WHERE a.batch_id = ? ORDER BY s.name', r.id);
@@ -186,6 +190,11 @@ export const students = resource({
   display: (r) => `${r.name} · ${r.student_code}`,
   actions: (_a, r) => {
     const a: any[] = [{ label: 'Admit to batch', href: `/m/admissions/new?student_id=${r.id}`, style: 'p' }, { label: 'Record placement', href: `/m/placements/new?student_id=${r.id}` }];
+    if (['completed', 'admitted'].includes(r.status)) {
+      for (const e of _a.access.entities.filter((x) => x.kind !== 'academy')) {
+        a.push({ label: `Join ${e.name} as staff`, href: `/students/${r.id}/make-staff/${e.id}`, post: true, confirm: `Create a staff record in ${e.name} for this student? Their certificate is copied to the staff documents.` });
+      }
+    }
     if (!r.user_id) a.push({ label: 'Create student login', href: `/people/student/${r.id}/login`, post: true, confirm: 'Create a student-portal login using the phone number?' });
     return a;
   },
@@ -511,14 +520,8 @@ export const placements = resource({
     const st = await app.db.find('students', d.student_id);
     await app.db.run(`UPDATE students SET status = 'placed' WHERE id = ?`, st.id);
     if (creating && d.placed_entity_id && form.get('create_staff')) {
-      const branch = await app.db.first('SELECT id FROM branches WHERE entity_id = ? ORDER BY id LIMIT 1', d.placed_entity_id);
-      const sid = await app.insert('staff_members', {
-        entity_id: Number(d.placed_entity_id), branch_id: branch?.id ?? null, staff_code: await app.nextCode(Number(d.placed_entity_id), 'ST'),
-        name: st.name, phone: st.phone, gender: st.gender, dob: st.dob, designation: d.position || 'Caregiver', employment: 'trainee',
-        address: st.address, district: st.district, joined_on: d.placed_on, student_id: st.id,
-        daily_rate: d.salary ? Math.round((d.salary / 28) * 100) / 100 : null, notes: `Placed from DearCare Academy (${st.student_code})`,
-      });
-      await app.db.update('placements', id, { staff_member_id: sid });
+      await placeAsStaff(app, st, Number(d.placed_entity_id), { position: d.position, salary: d.salary, placedOn: d.placed_on, placementId: id });
+      return;
     }
   },
   display: (r) => `Placement${r.student_name ? ' · ' + r.student_name : ''}`,

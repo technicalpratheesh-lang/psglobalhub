@@ -12,6 +12,7 @@ import { Badge } from '../views/ui';
 import { cycleFor } from '../services/payroll';
 import * as Payroll from '../services/payroll';
 import * as Ledger from '../services/ledger';
+import { setPlan } from '../services/plans';
 
 const r = router();
 const get = async (c: any, slug: string, id: string) => {
@@ -54,6 +55,18 @@ r.post('/duties/:id/close', need('care'), async (c) => {
   if (!(await app.db.value(`SELECT id FROM assignments WHERE staff_member_id = ? AND status = 'active'`, d.staff_member_id))) await app.db.run(`UPDATE staff_members SET status = 'available' WHERE id = ?`, d.staff_member_id);
   await app.alert('exit_review', `Final review due: ${d.client_name}`, { entity_id: d.entity_id, branch_id: d.branch_id, dedupe_key: `exit-${d.id}`, url: `/m/reviews/new?client_id=${d.client_id}&staff_member_id=${d.staff_member_id}&assignment_id=${d.id}&review_type=exit` });
   return app.back({ ok: 'Duty closed. Generate the last cycle salary and invoice below.' });
+});
+
+r.post('/duties/:id/plan', need('care'), async (c) => {
+  const app = c.get('app');
+  const d = await get(c, 'duties', c.req.param('id'));
+  if (d.status !== 'active') throw new UserError('This duty is no longer active.');
+  const f = await form(c);
+  const action = String(f.get('action') ?? '');
+  if (!['stop_cycle_end', 'stop_now', 'resume'].includes(action)) throw new UserError('Choose what to do with the plan.');
+  const reason = str(f.get('reason'));
+  if (action !== 'resume' && !reason) throw new UserError('Give a reason for stopping the plan.');
+  return app.back({ ok: await setPlan(app, d, action, reason) });
 });
 
 r.post('/duties/:id/attendance', need('care'), async (c) => {

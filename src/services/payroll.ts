@@ -51,10 +51,15 @@ export async function clientCycle(app: App, dutyId: number, start: string): Prom
   if (existing) return existing;
   const end = cycleEnd(duty, start);
   const days = await daysWorked(app, dutyId, start, end);
+  // Fixed plan: the agreed amount per cycle (pro-rated for a shorter last cycle), whatever the attendance
+  const fixed = duty.billing_mode === 'fixed' && Number(duty.plan_amount) > 0;
+  const covered = diffDays(start, end) + 1;
+  const amount = fixed ? round2(Number(duty.plan_amount) * Math.min(1, covered / duty.cycle_days)) : round2(days * Number(duty.client_rate));
   return app.insert('invoices', {
     entity_id: duty.entity_id, branch_id: duty.branch_id, client_id: duty.client_id, assignment_id: duty.id,
-    invoice_no: await app.nextCode(duty.entity_id, 'INV'), period_start: start, period_end: end, days, rate: duty.client_rate,
-    amount: round2(days * Number(duty.client_rate)), due_on: addDays(end, 1), status: 'issued',
+    invoice_no: await app.nextCode(duty.entity_id, 'INV'), period_start: start, period_end: end, days, rate: fixed ? Number(duty.plan_amount) : duty.client_rate,
+    amount, due_on: addDays(end, 1), status: 'issued',
+    notes: fixed ? `${duty.plan_name ? duty.plan_name + ' — ' : ''}fixed plan amount per ${duty.cycle_days}-day cycle${covered < duty.cycle_days ? ` (pro-rated for ${covered} days)` : ''}` : null,
   });
 }
 

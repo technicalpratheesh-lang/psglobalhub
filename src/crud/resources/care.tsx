@@ -9,6 +9,8 @@ import { Badge, Card, Empty } from '../../views/ui';
 import { cycleFor, daysWorked, advanceBalance } from '../../services/payroll';
 import { liveStatus } from '../../services/field';
 import { ago } from '../../lib/util';
+import { StaffDocs } from '../../views/staffdocs';
+import { t } from '../../i18n';
 
 const two = (a: any, b: any) => <>{a ?? '—'}<div class="text-xs text-slate-500">{b ?? ''}</div></>;
 
@@ -56,6 +58,7 @@ export const enquiries = resource({
   display: (r) => `${r.enquiry_code} · ${r.name}`,
   actions: (app, r) => {
     const a: any[] = [{ label: 'Call', href: `tel:${r.phone}` }, { label: 'WhatsApp', href: `https://wa.me/91${String(r.phone).replace(/\D/g, '').slice(-10)}`, blank: true }];
+    if (r.interest === 'care_service' && r.status !== 'converted' && app.can('care')) a.push({ label: 'Find a nurse', href: `/match?enquiry_id=${r.id}` });
     if (r.status !== 'converted') {
       if (r.interest === 'academy_course' && app.can('academy')) a.push({ label: 'Convert to student', href: `/enquiries/${r.id}/convert/student`, post: true, style: 'p' });
       else if (r.interest === 'staff_job') a.push({ label: 'Register as staff', href: `/enquiries/${r.id}/convert/staff`, post: true, style: 'p' });
@@ -93,6 +96,8 @@ export const clients = resource({
     F.select('patient_gender', 'Gender', enumOptions(['female', 'male', 'other'])),
     F.select('service_type', 'Service needed', SERVICE_TYPES),
     F.textarea('condition', 'Condition / care needs'),
+    F.select('pref_gender', 'Preferred nurse gender', { female: 'Female nurse', male: 'Male nurse' }, { help: 'Used by "Find a nurse".' }),
+    F.text('pref_language', 'Preferred language', { placeholder: 'e.g. Malayalam, Tamil, Hindi', maxLength: 60 }),
     F.section('Location'),
     F.textarea('address', 'Address'),
     F.text('location', 'Area / landmark'),
@@ -114,7 +119,7 @@ export const clients = resource({
   filters: { status: ['Status', enumOptions(['active', 'prospect', 'paused', 'closed'])], service_type: ['Service', SERVICE_TYPES], kind: ['Type', enumOptions(['family', 'institution'])] },
   display: (r) => `${r.name} · ${r.client_code}`,
   actions: (_app, r) => {
-    const a: any[] = [{ label: 'New duty', href: `/m/duties/new?client_id=${r.id}`, style: 'p' }, { label: 'Add review', href: `/m/reviews/new?client_id=${r.id}` }];
+    const a: any[] = [{ label: 'Find a nurse', href: `/match?client_id=${r.id}`, style: 'p' }, { label: 'New duty', href: `/m/duties/new?client_id=${r.id}` }, { label: 'Add review', href: `/m/reviews/new?client_id=${r.id}` }];
     if (r.lat && r.lng) a.push({ label: 'Map', href: `https://www.google.com/maps?q=${r.lat},${r.lng}`, blank: true });
     return a;
   },
@@ -169,6 +174,8 @@ export const staff = resource({
     F.section('Address'),
     F.textarea('address', 'Address'),
     F.text('home_area', 'Home area'),
+    F.number('home_lat', 'Home latitude', { min: -90, max: 90, help: 'Optional. Used to find the nearest nurse for a client. Copy from Google Maps (right-click → coordinates).' }),
+    F.number('home_lng', 'Home longitude', { min: -180, max: 180 }),
     F.text('district', 'District'),
     F.text('state', 'State', { default: 'Kerala' }),
     F.section('Documents & verification'),
@@ -215,8 +222,10 @@ export const staff = resource({
     const adv = await advanceBalance(app, 'staff', r.id);
     const photo = await app.fileUrl(r.photo_key);
     const tone: Record<string, string> = { present: 'bg-emerald-100 text-emerald-800', half_day: 'bg-amber-100 text-amber-800', absent: 'bg-rose-100 text-rose-800', leave: 'bg-slate-200', replacement: 'bg-sky-100' };
+    const docsCard = await StaffDocs({ app, staff: r });
     return (
       <>
+        {docsCard}
         <div class="grid gap-3 sm:grid-cols-4">
           <div class="card p-4"><div class="text-xs text-slate-500">Days worked (45 days)</div><div class="text-2xl font-semibold">{worked}</div></div>
           <div class="card p-4"><div class="text-xs text-slate-500">Average review</div><div class={`text-2xl font-semibold ${avg !== null && avg < 60 ? 'text-rose-600' : 'text-emerald-700'}`}>{avg ?? '—'}<span class="text-sm text-slate-400">/100</span></div></div>
@@ -265,10 +274,15 @@ export const duties = resource({
     F.date('start_date', 'Start date', { required: true, default: today() }),
     F.date('end_date', 'End date'),
     F.number('cycle_days', 'Billing / salary cycle (days)', { required: true, integer: true, min: 1, max: 31, default: 28 }),
-    F.number('client_rate', 'Client charge per day (₹)', { required: true }),
+    F.number('client_rate', 'Client charge per day (₹)', { help: 'Leave empty for a fixed plan: it is worked out from the plan amount.' }),
     F.number('staff_rate', 'Staff pay per day (₹)', { required: true }),
     F.select('status', 'Status', enumOptions(['active', 'completed', 'cancelled', 'replaced']), { required: true, default: 'active' }),
     F.select('replaces_id', 'Continues duty (replacement for)', Opt.duties),
+    F.section('Plan / scheme'),
+    F.text('plan_name', 'Plan name', { placeholder: 'e.g. Monthly 24-hour care', maxLength: 120 }),
+    F.bool('auto_renew', 'Repeat every cycle automatically until stopped', { default: 1, help: 'The plan continues into the next month by itself. Each finished cycle gets its invoice and a draft salary automatically. Stop it any time from the duty page.' }),
+    F.select('billing_mode', 'Client billing', { per_day: 'Per day worked (attendance × rate)', fixed: 'Fixed amount per cycle' }, { default: 'per_day' }),
+    F.number('plan_amount', 'Fixed plan amount per cycle (₹)', { help: 'Only for fixed billing.' }),
     F.textarea('scope', 'Duty scope agreed with family'),
     F.textarea('notes', 'Office notes'),
   ],
@@ -278,16 +292,21 @@ export const duties = resource({
     { key: 'staff_name', label: 'Staff', render: (r) => two(r.staff_name, r.staff_phone) },
     { key: 'start_date', label: 'Period', render: (r) => `${dmy(r.start_date)} → ${r.end_date ? dmy(r.end_date) : 'ongoing'}` },
     { key: 'rates', label: 'Rates / day', render: (r) => `${inr(r.client_rate)} / ${inr(r.staff_rate)}` },
-    { key: 'status', label: 'Status', render: (r) => <Badge v={r.status} /> },
+    { key: 'status', label: 'Status', render: (r) => <><Badge v={r.status} />{r.status === 'active' ? <div class="mt-0.5 text-[11px] text-slate-500">{r.auto_renew ? '↻ repeats' : r.end_date ? `stops ${dmy(r.end_date)}` : ''}</div> : null}</> },
     { key: 'branch_name', label: 'Branch' },
   ],
-  filters: { status: ['Status', enumOptions(['active', 'completed', 'cancelled', 'replaced'])], shift: ['Shift', enumOptions(['24h', 'day_12h', 'night_12h', 'hourly'])] },
+  filters: { status: ['Status', enumOptions(['active', 'completed', 'cancelled', 'replaced'])], auto_renew: ['Plan', { '1': 'Repeats every cycle', '0': 'Stopping' }], shift: ['Shift', enumOptions(['24h', 'day_12h', 'night_12h', 'hourly'])] },
   display: (r) => `${r.duty_code}${r.client_name ? ' · ' + r.client_name : ''}`,
   beforeSave: async (app, d, rec) => {
     const c = await app.db.find('clients', d.client_id);
     const s = await app.db.find('staff_members', d.staff_member_id);
     if (!c || !s || c.entity_id !== d.entity_id || s.entity_id !== d.entity_id) throw new UserError('Client, staff and duty must belong to the same entity.');
     if (d.end_date && d.end_date < d.start_date) throw new UserError('End date is before the start date.');
+    if (d.billing_mode === 'fixed') {
+      if (!(Number(d.plan_amount) > 0)) throw new UserError('Enter the fixed plan amount per cycle.');
+      d.client_rate ??= Math.round((Number(d.plan_amount) / Number(d.cycle_days)) * 100) / 100;
+    } else if (d.client_rate === null || d.client_rate === undefined) throw new UserError('Client charge per day is required.');
+    if (d.auto_renew && rec && !rec.auto_renew) Object.assign(d, { stop_reason: null, stopped_by: null, stopped_at: null });
     if (d.status === 'active' && d.shift === '24h') {
       const clash = await app.db.value(`SELECT id FROM assignments WHERE staff_member_id = ? AND status = 'active' AND shift = '24h' AND id != ?`, d.staff_member_id, rec?.id ?? 0);
       if (clash) throw new UserError(`${s.name} already has an active 24-hour duty. Close it or mark it replaced first.`);
@@ -312,7 +331,9 @@ export const duties = resource({
   actions: (_app, r) => {
     const a: any[] = [];
     if (r.status === 'active') {
-      a.push({ label: 'Replace staff', href: `/m/duties/new?client_id=${r.client_id}&replaces_id=${r.id}&client_rate=${r.client_rate}&staff_rate=${r.staff_rate}&shift=${r.shift}&cycle_days=${r.cycle_days}` });
+      const carry = new URLSearchParams({ client_id: String(r.client_id), replaces_id: String(r.id), client_rate: String(r.client_rate), staff_rate: String(r.staff_rate), shift: r.shift, cycle_days: String(r.cycle_days), billing_mode: r.billing_mode, auto_renew: String(r.auto_renew), ...(r.plan_name ? { plan_name: r.plan_name } : {}), ...(r.plan_amount ? { plan_amount: String(r.plan_amount) } : {}) });
+      a.push({ label: 'Find replacement', href: `/match?duty_id=${r.id}`, style: 'p' });
+      a.push({ label: 'Replace staff', href: `/m/duties/new?${carry}` });
       a.push({ label: 'Close duty', href: `/duties/${r.id}/close`, post: true, style: 'd', confirm: 'Close this duty today?' });
     }
     a.push({ label: 'Add review', href: `/m/reviews/new?client_id=${r.client_id}&staff_member_id=${r.staff_member_id}&assignment_id=${r.id}` });
@@ -368,6 +389,8 @@ export const duties = resource({
               <button class="btn btn-p">Save day</button>
             </form>
           </div>
+          <div class="space-y-4">
+          {await PlanCard({ app, r })}
           <div class="card p-4">
             <h2 class="mb-2 font-semibold">Money for this duty</h2>
             <dl class="space-y-1 text-sm">
@@ -377,6 +400,7 @@ export const duties = resource({
             </dl>
             {client?.lat ? <a target="_blank" href={`https://www.google.com/maps?q=${client.lat},${client.lng}`} class="mt-3 inline-block text-sm text-teal-700 underline">Client location</a>
               : <p class="mt-3 text-xs text-amber-700">Add the client's latitude/longitude to enable the check-in geofence.</p>}
+          </div>
           </div>
         </div>
         <Card title={`Cycles (${r.cycle_days} days · salary on day ${r.cycle_days + 1})`} cls="mt-4 overflow-x-auto">
@@ -395,6 +419,39 @@ export const duties = resource({
   },
 });
 void maxDate;
+
+/** Plan status on the duty page: repeats automatically, or stops on a date; stop / resume buttons */
+async function PlanCard({ app, r }: { app: any; r: any }) {
+  const td = today();
+  const active = r.status === 'active';
+  const [, curEnd, n] = cycleFor(r, r.start_date > td ? r.start_date : td);
+  const stopper = r.stopped_by ? await app.db.value('SELECT name FROM users WHERE id = ?', r.stopped_by) : null;
+  const canStop = active && app.can('care');
+  return (
+    <div class={`card p-4 ${active && r.auto_renew ? 'ring-1 ring-teal-200' : ''}`}>
+      <div class="mb-2 flex items-center gap-2"><i data-lucide={r.auto_renew ? 'repeat' : 'calendar-x'} class="h-4 w-4 text-teal-700"></i><h2 class="font-semibold">{r.plan_name || 'Care plan'}</h2>
+        {active ? <Badge v={r.auto_renew ? 'repeats monthly' : r.end_date ? 'stopping' : 'no auto-renew'} tone={r.auto_renew ? 'green' : 'amber'} /> : <Badge v={r.status} />}</div>
+      <dl class="space-y-1 text-sm">
+        <div class="flex justify-between"><dt class="text-slate-500">Billing</dt><dd>{r.billing_mode === 'fixed' ? t('{amount} per {n} days', { amount: inr(r.plan_amount), n: r.cycle_days }) : t('{amount} per day worked', { amount: inr(r.client_rate) })}</dd></div>
+        {active ? <div class="flex justify-between"><dt class="text-slate-500">Current cycle</dt><dd>#{n} · {t('ends {d}', { d: dmy(curEnd) })}</dd></div> : null}
+        {active ? <div class="flex justify-between"><dt class="text-slate-500">{r.auto_renew ? 'Next cycle' : 'Plan ends'}</dt><dd class="font-medium">{r.auto_renew ? t('starts {d} automatically', { d: dmy(addDays(curEnd, 1)) }) : r.end_date ? dmy(r.end_date) : 'open-ended'}</dd></div> : null}
+        {!r.auto_renew && r.stop_reason ? <div class="text-xs text-slate-500">{t('Stopped by {name}', { name: stopper ?? '—' })}: {r.stop_reason}</div> : null}
+      </dl>
+      {canStop ? (r.auto_renew ? (
+        <details class="mt-3 border-t pt-3"><summary class="cursor-pointer text-sm font-medium text-rose-700">Stop this plan</summary>
+          <form method="post" action={`/duties/${r.id}/plan`} class="mt-2 space-y-2">
+            <input name="reason" class="inp" placeholder="Reason (e.g. family moving, patient recovered)" required />
+            <div class="flex flex-wrap gap-2">
+              <button name="action" value="stop_cycle_end" class="btn btn-g">{t('Stop after this cycle ({d})', { d: dmy(curEnd) })}</button>
+              <button name="action" value="stop_now" class="btn btn-d" onclick="return confirm('Stop the plan today?')">Stop today</button>
+            </div>
+          </form></details>
+      ) : (
+        <form method="post" action={`/duties/${r.id}/plan`} class="mt-3 border-t pt-3"><button name="action" value="resume" class="btn btn-p w-full"><i data-lucide="repeat"></i>Resume — repeat every cycle</button></form>
+      )) : null}
+    </div>
+  );
+}
 
 /* ============================ INVOICES ============================ */
 export const invoices = resource({

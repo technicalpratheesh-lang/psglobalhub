@@ -196,6 +196,11 @@ export class App {
 
   /** Redirect back (or to a URL) with a message */
   back(msg: Flash, to?: string) {
+    // one-tap actions (approvals inbox) post with an x-quick header and get JSON instead of a page reload
+    if (this.c?.req.header('x-quick')) {
+      const errs = msg.errors?.map((e) => t(e)) ?? [];
+      return this.c.json({ ok: !errs.length, warn: !!msg.warn, message: errs.length ? errs.join(' ') : t(msg.ok ?? msg.warn ?? '') });
+    }
     this.setFlash(msg);
     const ref = to ?? this.c!.req.header('referer') ?? '/';
     return this.c!.redirect(ref, 302);

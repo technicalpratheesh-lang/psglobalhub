@@ -62,6 +62,11 @@ html.dark .leaflet-tile{filter:brightness(.75) contrast(1.1) saturate(.8)}
 @media (max-width:767px){html.dark .tbl-cards tr{border-color:#1f2b42}}
 </style>`);
 
+// installable app: register the service worker; "Install app" shows when the browser offers it
+const PWA_JS = raw(`<script>if('serviceWorker' in navigator){addEventListener('load',function(){navigator.serviceWorker.register('/sw.js').catch(function(){})})}
+var chInstall=null;addEventListener('beforeinstallprompt',function(e){e.preventDefault();chInstall=e;document.querySelectorAll('.ch-install').forEach(function(x){x.classList.remove('hidden')})});
+function chDoInstall(){if(chInstall){chInstall.prompt();chInstall=null;document.querySelectorAll('.ch-install').forEach(function(x){x.classList.add('hidden')})}}</script>`);
+
 const THEME_JS = raw(`<script>function chTheme(){var d=document.documentElement.classList.toggle('dark');document.cookie='ch_theme='+(d?'dark':'light')+';path=/;max-age=31536000;samesite=lax';var m=document.querySelector('meta[name=theme-color]');if(m)m.content=d?'#0b1220':'#0b2a4a'}</script>`);
 
 function Head({ title, app, head }: { title: string; app: App; head?: Child }) {
@@ -79,6 +84,7 @@ function Head({ title, app, head }: { title: string; app: App; head?: Child }) {
       <script src="/vendor/lucide.min.js"></script>
       {STYLE}
       {THEME_JS}
+      {PWA_JS}
       {head}
     </head>
   );
@@ -127,7 +133,7 @@ const ThemeToggle = ({ dark = false }: { dark?: boolean }) => (
 
 type NavItem = [href: string, icon: string, text: string];
 
-export function Layout({ app, title, children, head, scripts, unread = 0 }: { app: App; title: string; children: Child; head?: Child; scripts?: Child; unread?: number }) {
+export function Layout({ app, title, children, head, scripts, unread = 0, pending = 0 }: { app: App; title: string; children: Child; head?: Child; scripts?: Child; unread?: number; pending?: number }) {
   const u = app.user!;
   const a = app.access;
   const path = app.c?.req.path ?? '/';
@@ -144,11 +150,11 @@ export function Layout({ app, title, children, head, scripts, unread = 0 }: { ap
 
   // bottom navigation on phones: the four most used places for this role
   const bottom: NavItem[] = [['/', 'layout-dashboard', 'Home']];
+  if (a.can('finance.approve')) bottom.push(['/finance/approvals', 'badge-check', 'Approvals']);
   if (a.can('care')) bottom.push(['/m/duties', 'calendar-check', 'Duties']);
   else if (a.can('academy')) bottom.push(['/m/students', 'graduation-cap', 'Students']);
   else if (a.can('finance')) bottom.push(['/m/transactions', 'receipt-indian-rupee', 'Day book']);
-  if (a.can('live')) bottom.push(['/live', 'map-pinned', 'Live']);
-  else if (a.can('finance')) bottom.push(['/finance/approvals', 'badge-check', 'Approvals']);
+  if (bottom.length < 3 && a.can('live')) bottom.push(['/live', 'map-pinned', 'Live']);
   bottom.push(['/alerts', 'bell', 'Alerts']);
 
   return (
@@ -167,7 +173,8 @@ export function Layout({ app, title, children, head, scripts, unread = 0 }: { ap
               {link(['/alerts', 'bell', 'Alerts'])}
               {a.can('care') ? section('Care operations', [
                 ['/m/enquiries', 'inbox', 'Enquiries'], ['/m/clients', 'users', 'Clients'], ['/m/staff', 'stethoscope', 'Staff / nurses'],
-                ['/m/duties', 'calendar-check', 'Duties'], ['/attendance-board', 'clipboard-check', 'Attendance board'], ['/m/reviews', 'star', 'Reviews & complaints'],
+                ['/m/duties', 'calendar-check', 'Duties'], ['/match', 'user-search', 'Find a nurse'], ['/attendance-board', 'clipboard-check', 'Attendance board'],
+                ['/staff-documents', 'file-badge', 'Staff documents'], ['/m/reviews', 'star', 'Reviews & complaints'],
               ]) : null}
               {a.can('reception') ? section('Front office', [['/m/calls', 'phone', 'Call log'], ['/m/visitors', 'door-open', 'Visitors'], ['/m/handovers', 'repeat', 'Shift handover']]) : null}
               {a.can('field') ? link(['/m/field-visits', 'route', 'Field visits']) : null}
@@ -176,10 +183,11 @@ export function Layout({ app, title, children, head, scripts, unread = 0 }: { ap
                 ['/finance/transfer', 'arrow-left-right', 'Contra / inter-entity'], ['/m/invoices', 'file-text', 'Client invoices'], ['/m/accounts', 'landmark', 'Cash & bank'],
               ]) : null}
               {a.can('payroll') ? section('Payroll', [['/payroll', 'wallet', 'Payroll'], ['/m/salaries', 'banknote', 'Salary register'], ['/m/advances', 'hand-coins', 'Advances & loans']]) : null}
-              {a.can('reports') ? section('Reports', [['/reports/profit-loss', 'chart-column', 'Profit & loss'], ['/reports/branches', 'git-compare', 'Branch comparison']]) : null}
+              {a.can('reports') ? section('Reports', [['/reports/profit-loss', 'chart-column', 'Profit & loss'], ['/reports/profit', 'trending-up', 'Profit by duty'], ['/reports/branches', 'git-compare', 'Branch comparison'],
+                ['/risk', 'shield-alert', 'Risk & fraud checks'], ...(a.can('finance') ? [['/exports', 'file-spreadsheet', 'Tally / GST export']] as NavItem[] : [])]) : null}
               {a.can('academy') ? section('DearCare Academy', [
                 ['/m/courses', 'book-open', 'Courses'], ['/m/batches', 'layers', 'Batches'], ['/m/students', 'graduation-cap', 'Students'],
-                ['/m/admissions', 'clipboard-list', 'Admissions & fees'], ['/m/faculty', 'presentation', 'Faculty'], ['/m/certificates', 'award', 'Certificates'],
+                ['/m/admissions', 'clipboard-list', 'Admissions & fees'], ['/academy/fees', 'indian-rupee', 'Fees due'], ['/m/faculty', 'presentation', 'Faculty'], ['/m/certificates', 'award', 'Certificates'],
                 ['/m/placements', 'briefcase', 'Placements'], ['/academy/documents', 'file-check', 'Document verification'],
               ]) : null}
               {a.can('website') ? section('Academy website', [
@@ -191,7 +199,7 @@ export function Layout({ app, title, children, head, scripts, unread = 0 }: { ap
               {a.isOwner || a.can('users') ? section('Organisation', [
                 ...(a.isOwner ? [['/m/entities', 'building-2', 'Entities'], ['/m/branches', 'network', 'Branches & zones']] as NavItem[] : []),
                 ['/m/users', 'user-cog', 'Users & roles'],
-                ...(a.isOwner ? [['/m/shifts', 'clock', 'Shifts'], ['/audit', 'scroll-text', 'Audit log'], ['/import', 'upload', 'Data import']] as NavItem[] : []),
+                ...(a.isOwner ? [['/m/shifts', 'clock', 'Shifts'], ['/audit', 'scroll-text', 'Audit log'], ['/import', 'upload', 'Data import'], ['/backups', 'database-backup', 'Backups']] as NavItem[] : []),
               ]) : null}
             </nav>
             <div class="border-t border-white/10 p-3 text-[11px] text-[#7b97b7]">PSGlobalHub · {t('Centralised ERP Platform')}</div>
@@ -218,6 +226,7 @@ export function Layout({ app, title, children, head, scripts, unread = 0 }: { ap
               <div class="ml-auto flex items-center gap-1.5 sm:gap-2">
                 <LangSwitch app={app} compact />
                 <ThemeToggle />
+                {a.can('finance.approve') ? <a href="/finance/approvals" class="btn btn-g relative !p-2" aria-label={t('Approvals')} title={t('Approvals')}><i data-lucide="badge-check"></i><span data-pending class="absolute -right-1 -top-1 rounded-full bg-amber-500 px-1.5 text-[10px] font-semibold text-white" style={pending ? '' : 'display:none'}>{pending > 99 ? '99+' : pending}</span></a> : null}
                 <a href="/alerts" class="btn btn-g relative !p-2" aria-label={t('Alerts')}><i data-lucide="bell"></i>{unread ? <span class="absolute -right-1 -top-1 rounded-full bg-rose-600 px-1.5 text-[10px] font-semibold text-white">{unread > 99 ? '99+' : unread}</span> : null}</a>
                 <div x-data="{o:false}" class="relative">
                   <button {...{ '@click': 'o=!o' }} class="flex items-center gap-2 rounded-lg p-1 text-sm hover:bg-slate-50">
@@ -226,6 +235,7 @@ export function Layout({ app, title, children, head, scripts, unread = 0 }: { ap
                   </button>
                   <div x-show="o" x-cloak {...{ '@click.outside': 'o=false' }} class="card absolute right-0 z-50 mt-2 w-52 p-1 shadow-lg">
                     <div class="border-b px-3 py-2 sm:hidden"><b class="block text-sm">{u.name}</b><span class="text-xs text-slate-500">{roleName}</span></div>
+                    <button type="button" onclick="chDoInstall()" class="ch-install hidden flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-50"><i data-lucide="smartphone" class="h-4 w-4"></i>{t('Install app')}</button>
                     <a href="/password" class="flex items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-slate-50"><i data-lucide="key-round" class="h-4 w-4"></i>{t('Change password')}</a>
                     <form method="post" action="/logout"><button class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-50"><i data-lucide="log-out" class="h-4 w-4"></i>{t('Sign out')}</button></form>
                   </div>
@@ -253,6 +263,7 @@ export function Layout({ app, title, children, head, scripts, unread = 0 }: { ap
             <a href={h} class={`relative flex flex-col items-center gap-0.5 py-2 text-[11px] ${isOn(h) ? 'font-semibold text-teal-700' : 'text-slate-500'}`}>
               <i data-lucide={i} class="h-5 w-5"></i><span class="max-w-full truncate px-1">{t(l)}</span>
               {h === '/alerts' && unread ? <span class="absolute right-[28%] top-1 h-2 w-2 rounded-full bg-rose-500"></span> : null}
+              {h === '/finance/approvals' ? <span data-pending class="absolute right-[18%] top-0.5 rounded-full bg-amber-500 px-1 text-[10px] font-semibold leading-4 text-white" style={pending ? '' : 'display:none'}>{pending > 99 ? '99+' : pending}</span> : null}
             </a>
           ))}
           <button {...{ '@click': 'nav=true' }} class="flex flex-col items-center gap-0.5 py-2 text-[11px] text-slate-500"><i data-lucide="menu" class="h-5 w-5"></i>{t('Menu')}</button>
@@ -279,6 +290,7 @@ export function MobileLayout({ app, title, children, scripts }: { app: App; titl
             <div x-data="{o:false}" class="relative">
               <button type="button" {...{ '@click': 'o=!o' }} class="rounded-lg p-2 hover:bg-white/10" aria-label={t('Menu')}><i data-lucide="ellipsis-vertical" class="h-5 w-5"></i></button>
               <div x-show="o" x-cloak {...{ '@click.outside': 'o=false' }} class="card absolute right-0 z-50 mt-2 w-48 p-1 text-slate-800 shadow-lg">
+                <button type="button" onclick="chDoInstall()" class="ch-install hidden w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-50">{t('Install app')}</button>
                 <a href="/password" class="block rounded-lg px-3 py-2 text-sm hover:bg-slate-50">{t('Change password')}</a>
                 <form method="post" action="/logout"><button class="w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-50">{t('Sign out')}</button></form>
               </div>

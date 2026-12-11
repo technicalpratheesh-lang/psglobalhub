@@ -3,6 +3,9 @@ import type { App } from '../lib/app';
 import { SALARY_REMINDER_DAYS, TRACKING } from '../lib/config';
 import { addDays, diffDays, dmy, inr, nowUtc, today } from '../lib/util';
 import { cycleFor } from './payroll';
+import { runPlans } from './plans';
+import { documentAlerts } from './documents';
+import { runBackup } from './backup';
 
 /** 07:30 IST — salary-cycle, review, follow-up and fee reminders */
 export async function reminders(app: App) {
@@ -90,7 +93,8 @@ export async function prune(app: App) {
 
 export async function runCron(app: App, cron: string) {
   switch (cron) {
-    case '0 2 * * *': return reminders(app);
+    case '0 2 * * *': return [await runPlans(app), await reminders(app), await documentAlerts(app)].join(' · ');
+    case '15 21 * * *': return runBackup(app, 'nightly');
     case '30 2 * * *': return dailySummary(app);
     case '0 5 * * *': return missedCheckins(app);
     case '45 20 * * *': return prune(app);

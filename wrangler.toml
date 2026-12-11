@@ -32,9 +32,10 @@ GEOFENCE_METERS = "300"
 PING_SECONDS = "30"
 ALLOW_DEMO = "false"   # "true" only on a test copy: enables Organisation > Load demo data
 
-# Daily jobs (UTC). 02:00 UTC = 07:30 IST reminders; 05:00 UTC = 10:30 IST missed check-ins; 20:45 UTC = 02:15 IST clean-up
+# Daily jobs (UTC). 02:00 UTC = 07:30 IST plans + reminders + document expiry; 02:30 UTC = 08:00 IST summary;
+# 05:00 UTC = 10:30 IST missed check-ins; 20:45 UTC = 02:15 IST clean-up; 21:15 UTC = 02:45 IST database backup
 [triggers]
-crons = ["0 2 * * *", "30 2 * * *", "0 5 * * *", "45 20 * * *"]
+crons = ["0 2 * * *", "30 2 * * *", "0 5 * * *", "45 20 * * *", "15 21 * * *"]
 
 [observability]
 enabled = true

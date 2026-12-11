@@ -36,7 +36,7 @@ ROLEMODS = {
   "reception": {"dashboard","care","reception"},
 }
 NOCREATE = {"salaries", "site-subscribers"}
-PAGES = ["/", "/alerts", "/live", "/live/positions", "/attendance-board", "/finance/approvals", "/finance/transfer", "/payroll", "/reports/profit-loss", "/reports/branches", "/academy/documents", "/audit", "/import", "/password", "/website", "/website/settings"]
+PAGES = ["/", "/alerts", "/live", "/live/positions", "/attendance-board", "/finance/approvals", "/finance/transfer", "/payroll", "/reports/profit-loss", "/reports/branches", "/academy/documents", "/audit", "/import", "/password", "/website", "/website/settings", "/match", "/reports/profit", "/risk", "/staff-documents", "/staff-documents?tab=missing", "/backups", "/exports", "/academy/fees"]
 
 def run(role, login, pw):
     s = session(login, pw)
