@@ -1369,5 +1369,13 @@ const TA: Record<string, string> = {
   "starts {d} automatically": "{d} அன்று தானாகத் தொடங்கும்",
   "Stopped by {name}": "{name} நிறுத்தினார்",
   "Stop after this cycle ({d})": "இந்தச் சுழற்சிக்குப் பிறகு நிறுத்து ({d})",
+  "OK": "சரி",
+  "Are you sure?": "உறுதியாக உள்ளீர்களா?",
+  "Remove this document?": "இந்த ஆவணத்தை நீக்கவா?",
+  "Stop the plan today?": "திட்டத்தை இன்றே நிறுத்தவா?",
+  "Approve every receipt and payment you are allowed to approve?": "நீங்கள் அங்கீகரிக்கக்கூடிய அனைத்து வரவுகளையும் செலவுகளையும் அங்கீகரிக்கவா?",
+  "Create draft certificates for every student who meets attendance, marks and fee rules?": "வருகை, மதிப்பெண், கட்டண விதிகளைப் பூர்த்தி செய்யும் அனைத்து மாணவர்களுக்கும் வரைவுச் சான்றிதழ் உருவாக்கவா?",
+  "Plans ending this week: {n}": "இந்த வாரம் முடியும் திட்டங்கள்: {n}",
+  "Staff documents expired or expiring: {n}": "காலாவதியான அல்லது காலாவதியாகும் ஊழியர் ஆவணங்கள்: {n}",
 };
 export default TA;

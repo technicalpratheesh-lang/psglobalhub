@@ -97,7 +97,7 @@ var T=${JSON.stringify({ tap: t('Tap Start to share your location with the offic
 function field(){return{sharing:false,status:T.tap,watch:null,last:0,wake:null,battery:null,
 async init(){try{const b=await navigator.getBattery?.();if(b){this.battery=Math.round(b.level*100);b.onlevelchange=()=>this.battery=Math.round(b.level*100)}}catch(e){}
 try{if(localStorage.getItem('share')==='1')this.start()}catch(e){}
-document.querySelectorAll('.gps-form').forEach(f=>f.addEventListener('submit',e=>{e.preventDefault();if(f.dataset.confirm&&!confirm(f.dataset.confirm))return;this.withGps(f)}))},
+document.querySelectorAll('.gps-form').forEach(f=>f.addEventListener('submit',e=>{e.preventDefault();this.withGps(f)}))},
 start(){if(!navigator.geolocation){this.status=T.nogps;return}this.sharing=true;try{localStorage.setItem('share','1')}catch(e){}this.status=T.wait;
 this.watch=navigator.geolocation.watchPosition(p=>this.send(p),e=>this.status=T.gpserr+': '+e.message+'. '+T.allow,{enableHighAccuracy:true,maximumAge:15000,timeout:30000});
 navigator.wakeLock?.request('screen').then(w=>this.wake=w).catch(()=>{})},

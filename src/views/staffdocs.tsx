@@ -41,7 +41,7 @@ export async function StaffDocs({ app, staff }: { app: App; staff: any }) {
                 <td data-label={t('Issued')}>{dmy(d.issued_on)}</td><td data-label={t('Expires')}>{d.expires_on ? dmy(d.expires_on) : '—'}</td>
                 <td data-label={t('Status')}><span class={`rounded-full px-2 py-0.5 text-xs font-medium ${CLS[tone]}`}>{t(txt)}</span></td>
                 <td class="whitespace-nowrap text-right">{urls.get(d.id) ? <a target="_blank" href={urls.get(d.id)!} class="text-sm text-teal-700 underline">{t('Open')}</a> : null}
-                  {canEdit ? <form method="post" action={`/staff-documents/${d.id}/remove`} class="ml-2 inline" onsubmit="return confirm('Remove this document?')"><button class="text-xs text-rose-600">{t('Remove')}</button></form> : null}</td>
+                  {canEdit ? <form method="post" action={`/staff-documents/${d.id}/remove`} class="ml-2 inline" data-confirm={t('Remove this document?')} data-danger="1"><button class="text-xs text-rose-600">{t('Remove')}</button></form> : null}</td>
               </tr>
             );
           }) : <tr><td colspan={6} class="py-6 text-center text-sm text-slate-500">{t('No documents uploaded yet.')}</td></tr>}

@@ -1369,5 +1369,13 @@ const ML: Record<string, string> = {
   "starts {d} automatically": "{d}-ന് സ്വയം തുടങ്ങും",
   "Stopped by {name}": "{name} നിർത്തി",
   "Stop after this cycle ({d})": "ഈ സൈക്കിളിന് ശേഷം നിർത്തുക ({d})",
+  "OK": "ശരി",
+  "Are you sure?": "ഉറപ്പാണോ?",
+  "Remove this document?": "ഈ രേഖ നീക്കം ചെയ്യണോ?",
+  "Stop the plan today?": "പ്ലാൻ ഇന്ന് നിർത്തണോ?",
+  "Approve every receipt and payment you are allowed to approve?": "നിങ്ങൾക്ക് അംഗീകരിക്കാവുന്ന എല്ലാ വരവും ചെലവും അംഗീകരിക്കണോ?",
+  "Create draft certificates for every student who meets attendance, marks and fee rules?": "ഹാജർ, മാർക്ക്, ഫീസ് നിബന്ധനകൾ പാലിക്കുന്ന എല്ലാ വിദ്യാർത്ഥികൾക്കും ഡ്രാഫ്റ്റ് സർട്ടിഫിക്കറ്റ് ഉണ്ടാക്കണോ?",
+  "Plans ending this week: {n}": "ഈ ആഴ്ച അവസാനിക്കുന്ന പ്ലാനുകൾ: {n}",
+  "Staff documents expired or expiring: {n}": "കാലാവധി കഴിഞ്ഞതോ തീരുന്നതോ ആയ സ്റ്റാഫ് രേഖകൾ: {n}",
 };
 export default ML;

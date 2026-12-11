@@ -2,3 +2,5 @@ node_modules/
 .wrangler/
 .dev.vars
 public/vendor/app.css
+
+__pycache__/

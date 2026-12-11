@@ -415,10 +415,10 @@ export async function showPage(app: App, r: Resource, row: any) {
         {row.status ? <Badge v={row.status} /> : null}
         <div class="flex w-full flex-wrap gap-2 sm:ml-auto sm:w-auto">
           {actions.map((a) => a.post ? (
-            <form method="post" action={a.href} onsubmit={a.confirm ? `return confirm(${JSON.stringify(t(a.confirm))})` : undefined}><button class={`btn ${btn(a.style)}`}>{t(a.label)}</button></form>
+            <form method="post" action={a.href} data-confirm={a.confirm ? t(a.confirm) : undefined} data-danger={a.style === 'd' ? '1' : undefined}><button class={`btn ${btn(a.style)}`}>{t(a.label)}</button></form>
           ) : <a href={a.href} target={a.blank ? '_blank' : undefined} class={`btn ${btn(a.style)}`}>{t(a.label)}</a>)}
           {r.canEdit && writable(app, r) ? <a href={`/m/${r.slug}/${row.id}/edit`} class="btn btn-g"><i data-lucide="pencil"></i>{t('Edit')}</a> : null}
-          {r.canDelete && writable(app, r) ? <form method="post" action={`/m/${r.slug}/${row.id}/delete`} onsubmit={`return confirm(${JSON.stringify(t('Delete this record?'))})`}><button class="btn btn-d" aria-label={t('Delete')}><i data-lucide="trash-2"></i></button></form> : null}
+          {r.canDelete && writable(app, r) ? <form method="post" action={`/m/${r.slug}/${row.id}/delete`} data-confirm={t('Delete this record?')} data-danger="1"><button class="btn btn-d" aria-label={t('Delete')}><i data-lucide="trash-2"></i></button></form> : null}
         </div>
       </div>
       <div class="card p-5">

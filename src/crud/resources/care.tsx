@@ -10,7 +10,7 @@ import { cycleFor, daysWorked, advanceBalance } from '../../services/payroll';
 import { liveStatus } from '../../services/field';
 import { ago } from '../../lib/util';
 import { StaffDocs } from '../../views/staffdocs';
-import { t } from '../../i18n';
+import { t, t as tt } from '../../i18n';
 
 const two = (a: any, b: any) => <>{a ?? '—'}<div class="text-xs text-slate-500">{b ?? ''}</div></>;
 
@@ -368,7 +368,7 @@ export const duties = resource({
           <div class="card p-4 xl:col-span-2">
             <div class="mb-3 flex flex-wrap items-center gap-2">
               <h2 class="font-semibold">Current cycle · {dmy(curStart)} – {dmy(curEnd)}</h2>
-              <form method="post" action={`/duties/${r.id}/fill-present`} class="ml-auto" onsubmit="return confirm('Mark every unmarked day in this cycle (up to today) as present?')">
+              <form method="post" action={`/duties/${r.id}/fill-present`} class="ml-auto" data-confirm={tt('Mark every unmarked day in this cycle (up to today) as present?')}>
                 <input type="hidden" name="date" value={curStart} /><button class="btn btn-g !py-1 text-xs">Fill unmarked as present</button></form>
             </div>
             <div class="grid grid-cols-7 gap-1.5">
@@ -443,7 +443,7 @@ async function PlanCard({ app, r }: { app: any; r: any }) {
             <input name="reason" class="inp" placeholder="Reason (e.g. family moving, patient recovered)" required />
             <div class="flex flex-wrap gap-2">
               <button name="action" value="stop_cycle_end" class="btn btn-g">{t('Stop after this cycle ({d})', { d: dmy(curEnd) })}</button>
-              <button name="action" value="stop_now" class="btn btn-d" onclick="return confirm('Stop the plan today?')">Stop today</button>
+              <button name="action" value="stop_now" class="btn btn-d" data-confirm={t('Stop the plan today?')}>Stop today</button>
             </div>
           </form></details>
       ) : (

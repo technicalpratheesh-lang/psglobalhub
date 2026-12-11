@@ -1,4 +1,5 @@
 // Alerts, audit log, private file downloads, V1 data import, demo data.
+import { t } from '../i18n';
 import { raw } from 'hono/html';
 import { router, auth, role, form, forbid, notFound } from './_shared';
 import { page } from '../lib/render';
@@ -128,7 +129,7 @@ r.get('/import', role('owner'), async (c) => {
         <div class="sm:col-span-2"><label class="mb-1 block text-sm font-medium">File (.json, .csv or Daybook .tar.gz)</label><input type="file" name="file" required class="inp" accept=".json,.csv,.gz,.tgz,application/json,text/csv,application/gzip" /></div>
         <div><label class="mb-1 block text-sm font-medium">Type</label><select name="type" class="inp"><option value="">Detect automatically</option><option value="staff">Staff / nurses</option><option value="clients">Clients</option></select></div>
         <div><label class="mb-1 block text-sm font-medium">Into branch</label><select name="branch_id" class="inp" required>{app.access.branches.map((b) => <option value={b.id}>{b.entity_code} · {b.name}</option>)}</select></div>
-        <div class="flex gap-2 sm:col-span-2"><button name="mode" value="preview" class="btn btn-g">Preview</button><button name="mode" value="import" class="btn btn-p" onclick="return confirm('Import now?')">Import</button></div>
+        <div class="flex gap-2 sm:col-span-2"><button name="mode" value="preview" class="btn btn-g">Preview</button><button name="mode" value="import" class="btn btn-p" data-confirm={t('Import now?')}>Import</button></div>
       </form>
     </>
   ), {

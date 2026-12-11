@@ -32,7 +32,8 @@ import insights from './routes/insights';
 const app = new Hono<HonoEnv>();
 
 app.use('*', contextStorage());
-app.use('*', secureHeaders({ contentSecurityPolicy: undefined, crossOriginEmbedderPolicy: false }));
+// same-origin pages send their address (needed so actions return to the page they came from); other sites get only the origin
+app.use('*', secureHeaders({ contentSecurityPolicy: undefined, crossOriginEmbedderPolicy: false, referrerPolicy: 'strict-origin-when-cross-origin' }));
 
 /* Request context: database, signed-in user, access rules, flash messages */
 app.use('*', async (c, next) => {

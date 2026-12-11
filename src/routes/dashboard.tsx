@@ -72,10 +72,10 @@ r.get('/', auth, async (c) => {
     const ss = app.access.scope('s');
     const docs = Number(await app.db.value(`SELECT COUNT(DISTINCT d.staff_member_id) FROM staff_documents d JOIN staff_members s ON s.id = d.staff_member_id WHERE d.status = 'valid' AND d.expires_on <= ? AND s.status != 'inactive' AND ${ss.sql}
       AND NOT EXISTS (SELECT 1 FROM staff_documents n WHERE n.staff_member_id = d.staff_member_id AND n.doc_type = d.doc_type AND n.status = 'valid' AND COALESCE(n.expires_on,'9999') > d.expires_on)`, addDays(td, 30), ...ss.params) ?? 0);
-    if (docs) todo.push(['file-badge', t('{n} staff with documents expired or expiring', { n: docs }), '/staff-documents', 'amber']);
+    if (docs) todo.push(['file-badge', t('Staff documents expired or expiring: {n}', { n: docs }), '/staff-documents', 'amber']);
     const ds = app.access.scope('d');
     const stopping = Number(await app.db.value(`SELECT COUNT(*) FROM assignments d WHERE d.status = 'active' AND d.auto_renew = 0 AND d.end_date BETWEEN ? AND ? AND ${ds.sql}`, td, addDays(td, 7), ...ds.params) ?? 0);
-    if (stopping) todo.push(['calendar-x', t('{n} plans end this week', { n: stopping }), '/m/duties?status=active&auto_renew=0', 'amber']);
+    if (stopping) todo.push(['calendar-x', t('Plans ending this week: {n}', { n: stopping }), '/m/duties?status=active&auto_renew=0', 'amber']);
   }
   if (app.access.isOwner) {
     const last = (await app.env.FILES.list({ prefix: 'backups/', limit: 1000 })).objects.map((o) => o.uploaded.getTime()).sort((x, y) => y - x)[0];

@@ -52,7 +52,7 @@ export function Stat({ label: l, value, sub, href, tone = 'slate', icon }: { lab
 /** A form that POSTs (with confirm) rendered as a button */
 export function PostButton({ action, text, style = 'g', confirm, fields = {}, cls = '' }: { action: string; text: Child; style?: 'p' | 'g' | 'd'; confirm?: string; fields?: Record<string, any>; cls?: string }) {
   return (
-    <form method="post" action={action} class="inline" onsubmit={confirm ? `return confirm(${JSON.stringify(t(confirm))})` : undefined}>
+    <form method="post" action={action} class="inline" data-confirm={confirm ? t(confirm) : undefined} data-danger={confirm && style === 'd' ? '1' : undefined}>
       {Object.entries(fields).map(([k, v]) => <input type="hidden" name={k} value={String(v ?? '')} />)}
       <button class={`btn btn-${style} ${cls}`}>{typeof text === 'string' ? t(text) : text}</button>
     </form>

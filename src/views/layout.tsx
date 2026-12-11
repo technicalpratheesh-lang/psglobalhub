@@ -59,6 +59,9 @@ html.dark .chip{background:#16233a;color:#c3cfdf}html.dark .chip.on{background:r
 html.dark .skel{background:linear-gradient(90deg,#16233a,#1c2b45,#16233a);background-size:200% 100%}
 html.dark .bottomnav{background:rgba(17,26,43,.95)!important;border-color:#1e2a40!important}
 html.dark .leaflet-tile{filter:brightness(.75) contrast(1.1) saturate(.8)}
+.ch-swal{border-radius:1rem!important;font-family:inherit!important;padding:1.25rem!important}.ch-swal .swal2-title{font-size:1.15rem!important;font-weight:600!important;line-height:1.4}.ch-swal .swal2-html-container{font-size:.92rem!important}
+.ch-swal-actions{gap:.5rem}.ch-swal-actions .btn{min-width:6rem}.ch-toast{padding:.6rem .9rem!important;box-shadow:0 10px 30px rgba(2,6,23,.18)!important}.ch-toast .swal2-title{font-size:.9rem!important;font-weight:500!important;margin:0 .4rem!important}
+html.dark .ch-swal .btn-g{background:#1b2638;color:#e2e8f0;border-color:#2b3a52}html.dark .swal2-timer-progress-bar{background:#14a38b}
 @media (max-width:767px){html.dark .tbl-cards tr{border-color:#1f2b42}}
 </style>`);
 
@@ -85,6 +88,9 @@ function Head({ title, app, head }: { title: string; app: App; head?: Child }) {
       {STYLE}
       {THEME_JS}
       {PWA_JS}
+      {raw(`<script>window.CH_T=${JSON.stringify({ yes: t('Yes'), cancel: t('Cancel'), ok: t('OK'), sure: t('Are you sure?') }).replace(/</g, '\\u003c')}</script>`)}
+      <script defer src="/vendor/sweetalert2.min.js"></script>
+      <script defer src="/vendor/dialogs.js"></script>
       {head}
     </head>
   );
@@ -98,12 +104,14 @@ function Messages({ app }: { app: App }) {
       <button type="button" class="opacity-50 hover:opacity-100" {...{ '@click': 's=false' }} aria-label={t('Close')}><i data-lucide="x" class="h-4 w-4"></i></button>
     </div>
   );
+  const any = f.ok || f.warn || f.errors?.length;
   return (
-    <>
+    <div id="ch-flash">
+      {any ? raw(`<script>window.CH_FLASH=${JSON.stringify({ ok: f.ok ?? null, warn: f.warn ?? null, errors: f.errors ?? [] }).replace(/</g, '\\u003c')}</script>`) : null}
       {f.ok ? box('border-emerald-200 bg-emerald-50 text-emerald-800', 'circle-check', f.ok) : null}
       {f.warn ? box('border-amber-200 bg-amber-50 text-amber-800', 'triangle-alert', f.warn) : null}
       {f.errors?.length ? box('border-rose-200 bg-rose-50 text-rose-800', 'circle-alert', <ul class="list-disc pl-4">{f.errors.map((e) => <li>{e}</li>)}</ul>) : null}
-    </>
+    </div>
   );
 }
 

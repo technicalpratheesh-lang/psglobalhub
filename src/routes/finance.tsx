@@ -1,4 +1,5 @@
 // Finance: approvals, contra & inter-entity transfers, daily closing, payroll runs, salaries.
+import { t } from '../i18n';
 import { raw } from 'hono/html';
 import { router, need, form, num, str, notFound } from './_shared';
 import { page } from '../lib/render';
@@ -73,7 +74,7 @@ r.get('/finance/approvals', need('finance', 'academy'), async (c) => {
         <div><h1 class="text-xl font-semibold">Approvals</h1>
           <p class="text-sm text-slate-500">{total ? `${total} waiting for a decision` : 'Nothing waiting. 🎉'} · Entries count in balances only after someone other than the maker approves them (the owner may approve anything).</p></div>
         {canApprove && tx.length ? (
-          <form method="post" action="/transactions/approve-many" class="ml-auto" onsubmit="return confirm('Approve every receipt and payment you are allowed to approve?')">
+          <form method="post" action="/transactions/approve-many" class="ml-auto" data-confirm={t('Approve every receipt and payment you are allowed to approve?')}>
             {tx.filter((x) => x.created_by !== me || app.access.isOwner).map((x) => <input type="hidden" name="ids" value={x.id} />)}
             <button class="btn btn-g"><i data-lucide="check-check"></i>Approve all entries</button>
           </form>
@@ -113,6 +114,7 @@ r.get('/finance/approvals', need('finance', 'academy'), async (c) => {
     e.preventDefault();var card=f.closest('.ap-card'),msg=card.querySelector('.ap-msg'),btns=card.querySelectorAll('button');btns.forEach(function(b){b.disabled=true});
     fetch(f.action,{method:'POST',body:new FormData(f),headers:{'x-quick':'1'},credentials:'same-origin'}).then(function(r){return r.json()}).then(function(j){
       msg.textContent=j.message||'';msg.classList.remove('hidden');msg.className='ap-msg mt-2 text-sm '+(j.ok?'text-emerald-700':'text-rose-600');
+      if(window.chToast){if(j.ok)chToast(j.message,'success');else chAlert(j.message,'error');}
       if(j.ok){card.querySelectorAll('.ap-actions,.ap-reject').forEach(function(x){x.remove()});card.style.opacity='.55';
         var n=document.querySelectorAll('.ap-card .ap-actions').length;document.querySelectorAll('[data-pending]').forEach(function(x){x.textContent=n;x.style.display=n?'':'none'})}
       else btns.forEach(function(b){b.disabled=false});
