@@ -87,3 +87,40 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', showFlash); else showFlash();
 })();
+
+/* Navigation feedback: a thin progress bar while the next page loads; the chosen business tab lights up at once */
+(function () {
+  var bar;
+  function start() {
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'ch-progress';
+      bar.style.cssText = 'position:fixed;top:0;left:0;height:3px;width:0;z-index:9999;background:linear-gradient(90deg,#14b8a6,#3b82f6);box-shadow:0 0 8px rgba(20,184,166,.6);transition:width 8s cubic-bezier(.1,.8,.2,1),opacity .3s';
+      document.body.appendChild(bar);
+    }
+    bar.style.opacity = '1'; bar.style.width = '0';
+    void bar.offsetWidth; bar.style.width = '85%';
+  }
+  function stop() { if (bar) { bar.style.opacity = '0'; bar.style.width = '0'; } }
+  document.addEventListener('click', function (e) {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    var a = e.target.closest && e.target.closest('a[href]');
+    if (!a || a.target || a.hasAttribute('download')) return;
+    var href = a.getAttribute('href');
+    if (!href || href.charAt(0) === '#' || /^(mailto|tel|https?:\/\/wa\.me|javascript):/i.test(href)) return;
+    if (a.origin && a.origin !== location.origin) return;
+    start();
+  });
+  document.addEventListener('submit', function (e) {
+    if (e.defaultPrevented || e.target.target) return;
+    var f = e.target, b = e.submitter;
+    if (f.classList && f.classList.contains('ws-tabs') && b) {
+      // light up the chosen business immediately
+      f.querySelectorAll('.ws-tab').forEach(function (x) { x.classList.remove('on'); x.style.background = ''; x.style.color = ''; });
+      b.classList.add('on'); b.style.background = getComputedStyle(b).getPropertyValue('--ws') || '#0f766e'; b.style.color = '#fff';
+    }
+    if ((f.method || '').toLowerCase() === 'get' && f.querySelector('input[type=file]')) return;
+    start();
+  });
+  window.addEventListener('pageshow', stop);
+})();

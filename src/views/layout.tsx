@@ -4,6 +4,7 @@ import type { Child } from 'hono/jsx';
 import { raw } from 'hono/html';
 import type { App } from '../lib/app';
 import { ROLES } from '../lib/config';
+import { shows, visibleMenu } from '../lib/menu';
 import { LANGS, t, type Lang } from '../i18n';
 
 /* Shared CSS: fonts for Malayalam/Tamil, components, mobile card tables, dark mode. */
@@ -187,10 +188,10 @@ export function Layout({ app, title, children, head, scripts, unread = 0, pendin
   // bottom navigation on phones: the four most used places for this role
   const bottom: NavItem[] = [['/', 'layout-dashboard', 'Home']];
   if (a.can('finance.approve')) bottom.push(['/finance/approvals', 'badge-check', 'Approvals']);
-  if (care && a.can('care')) bottom.push(['/m/duties', 'calendar-check', 'Duties']);
-  else if (acad && a.can('academy')) bottom.push(['/m/students', 'graduation-cap', 'Students']);
-  else if (a.can('finance')) bottom.push(['/m/transactions', 'receipt-indian-rupee', 'Day book']);
-  if (bottom.length < 3 && a.can('live')) bottom.push(['/live', 'map-pinned', 'Live']);
+  if (care && shows(a, 'duties')) bottom.push(['/m/duties', 'calendar-check', 'Duties']);
+  else if (acad && shows(a, 'students')) bottom.push(['/m/students', 'graduation-cap', 'Students']);
+  else if (shows(a, 'daybook')) bottom.push(['/m/transactions', 'receipt-indian-rupee', 'Day book']);
+  if (bottom.length < 3 && shows(a, 'live')) bottom.push(['/live', 'map-pinned', 'Live']);
   bottom.push(['/alerts', 'bell', 'Alerts']);
 
   return (
@@ -211,40 +212,8 @@ export function Layout({ app, title, children, head, scripts, unread = 0, pendin
               </div>
             ) : null}
             <nav class="flex-1 space-y-0.5 overflow-y-auto p-3 pb-6">
-              {link(['/', 'layout-dashboard', 'Dashboard'])}
-              {multi && a.isOwner ? link(['/group', 'layout-grid', 'All three — side by side']) : null}
-              {a.can('live') ? link(['/live', 'map-pinned', 'Live tracking']) : null}
-              {link(['/alerts', 'bell', 'Alerts'])}
-              {care && a.can('care') ? section('Care operations', [
-                ['/m/enquiries', 'inbox', 'Enquiries'], ['/m/clients', 'users', 'Clients'], ['/m/staff', 'stethoscope', 'Staff / nurses'],
-                ['/m/duties', 'calendar-check', 'Duties'], ['/match', 'user-search', 'Find a nurse'], ['/attendance-board', 'clipboard-check', 'Attendance board'],
-                ['/staff-documents', 'file-badge', 'Staff documents'], ['/m/reviews', 'star', 'Reviews & complaints'],
-              ]) : null}
-              {a.can('reception') ? section('Front office', [['/m/calls', 'phone', 'Call log'], ['/m/visitors', 'door-open', 'Visitors'], ['/m/handovers', 'repeat', 'Shift handover']]) : null}
-              {a.can('field') ? link(['/m/field-visits', 'route', 'Field visits']) : null}
-              {a.can('finance') ? section('Finance', [
-                ['/m/transactions', 'receipt-indian-rupee', 'Day book'], ['/finance/approvals', 'badge-check', 'Approvals'],
-                ['/finance/transfer', 'arrow-left-right', 'Contra / inter-entity'], ['/m/invoices', 'file-text', 'Client invoices'], ['/m/accounts', 'landmark', 'Cash & bank'],
-              ]) : null}
-              {a.can('payroll') ? section('Payroll', [['/payroll', 'wallet', 'Payroll'], ['/m/salaries', 'banknote', 'Salary register'], ['/m/advances', 'hand-coins', 'Advances & loans']]) : null}
-              {a.can('reports') ? section('Reports', [['/reports/profit-loss', 'chart-column', 'Profit & loss'], ...(care ? [['/reports/profit', 'trending-up', 'Profit by duty']] as NavItem[] : []), ['/reports/branches', 'git-compare', 'Branch comparison'],
-                ['/risk', 'shield-alert', 'Risk & fraud checks'], ...(a.can('finance') ? [['/exports', 'file-spreadsheet', 'Tally / GST export']] as NavItem[] : [])]) : null}
-              {acad && a.can('academy') ? section('DearCare Academy', [
-                ['/m/courses', 'book-open', 'Courses'], ['/m/batches', 'layers', 'Batches'], ['/m/students', 'graduation-cap', 'Students'],
-                ['/m/admissions', 'clipboard-list', 'Admissions & fees'], ['/academy/fees', 'indian-rupee', 'Fees due'], ['/m/faculty', 'presentation', 'Faculty'], ['/m/certificates', 'award', 'Certificates'],
-                ['/m/placements', 'briefcase', 'Placements'], ['/academy/documents', 'file-check', 'Document verification'],
-              ]) : null}
-              {acad && a.can('website') ? section('Academy website', [
-                ['/website', 'globe', 'Website overview'], ['/website/settings', 'settings-2', 'Pages & contact info'],
-                ['/m/site-videos', 'clapperboard', 'Videos'], ['/m/site-posts', 'newspaper', 'News & updates'], ['/m/site-gallery', 'images', 'Gallery'],
-                ['/m/site-testimonials', 'quote', 'Testimonials'], ['/m/site-faqs', 'circle-help', 'FAQs'], ['/m/site-partners', 'handshake', 'Partner logos'],
-                ['/m/site-subscribers', 'mail', 'Subscribers'],
-              ]) : null}
-              {a.isOwner || a.can('users') ? section('Organisation', [
-                ...(a.isOwner ? [['/m/entities', 'building-2', 'Entities'], ['/m/branches', 'network', 'Branches & zones']] as NavItem[] : []),
-                ['/m/users', 'user-cog', 'Users & roles'],
-                ...(a.isOwner ? [['/m/shifts', 'clock', 'Shifts'], ['/audit', 'scroll-text', 'Audit log'], ['/import', 'upload', 'Data import'], ['/backups', 'database-backup', 'Backups']] as NavItem[] : []),
-              ]) : null}
+              {visibleMenu(a).map((sec) => sec.title ? section(sec.title, sec.items.map((x) => [x.href, x.icon, x.label] as NavItem)) : sec.items.map((x) => link([x.href, x.icon, x.label])))}
+              {a.isOwner && ws ? <a href={`/entities/${ws.id}/menu`} class="nav-a mt-2 opacity-70"><i data-lucide="sliders-horizontal"></i><span class="truncate">{t('Menu tabs for {name}', { name: ws.code })}</span></a> : null}
             </nav>
             <div class="border-t border-white/10 p-3 text-[11px] text-[#7b97b7]">PSGlobalHub · {t('Centralised ERP Platform')}</div>
           </aside>

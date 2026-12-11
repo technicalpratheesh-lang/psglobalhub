@@ -6,10 +6,11 @@ import { homePath } from '../lib/auth';
 import { addDays, ago, dmy, inr, istHour, monthStart, today } from '../lib/util';
 import { Badge, Card, Stat } from '../views/ui';
 import * as Reports from '../services/reports';
-import { accountBalance } from '../services/ledger';
+import { accountBalances } from '../services/ledger';
 import { liveStatus } from '../services/field';
 import { t } from '../i18n';
 import { ALL_CATEGORIES } from '../lib/config';
+import { shows } from '../lib/menu';
 
 const PALETTE = ['#14b8a6', '#3b82f6', '#a855f7', '#f59e0b', '#ef4444', '#10b981', '#6366f1', '#ec4899'];
 
@@ -24,89 +25,94 @@ r.get('/', auth, async (c) => {
   const ms = monthStart();
   const sc = (alias: string, opts: any = {}) => app.access.scope(alias, opts);
   const fromSql = (from: string) => (from.includes(' ') ? from : `${from} t`);
-  const count = async (from: string, where: string, ...params: any[]) => {
-    const s = sc('t');
-    return Number(await app.db.value(`SELECT COUNT(*) FROM ${fromSql(from)} WHERE ${where} AND ${s.sql}`, ...params, ...s.params));
-  };
-  const sum = async (from: string, expr: string, where: string, opts: any, ...params: any[]) => {
-    const s = sc('t', opts);
-    return Number(await app.db.value(`SELECT COALESCE(SUM(${expr}),0) FROM ${fromSql(from)} WHERE ${where} AND ${s.sql}`, ...params, ...s.params));
-  };
   const fin = app.can('finance');
   const ws = app.access.workspace;
   const care = !ws || ws.kind !== 'academy';   // Tata Home Nursing / DearCare Services
   const acad = !ws || ws.kind === 'academy';   // DearCare Academy
 
-  const k = {
-    duties: await count('assignments', `t.status = 'active'`),
-    checkedIn: await count('attendances x JOIN assignments t ON t.id = x.assignment_id', `t.status = 'active' AND x.date = ? AND x.check_in_at IS NOT NULL`, td),
-    marked: await count('attendances x JOIN assignments t ON t.id = x.assignment_id', `t.status = 'active' AND x.date = ?`, td),
-    available: await count('staff_members', `t.status = 'available'`),
-    staff: await count('staff_members', `t.status != 'inactive'`),
-    clients: await count('clients', `t.status = 'active'`),
-    enqToday: await count('enquiries', `t.is_test = 0 AND date(t.created_at) = ?`, td),
-    enqMonth: await count('enquiries', `t.is_test = 0 AND date(t.created_at) >= ?`, ms),
-    won: await count('enquiries', `t.is_test = 0 AND date(t.created_at) >= ? AND t.status = 'converted'`, ms),
-    followups: await count('enquiries', `t.is_test = 0 AND t.follow_up_on <= ? AND t.status NOT IN ('converted','lost')`, td),
-    calls: await count('call_logs', `date(t.called_at) = ?`, td),
-    missed: await count('call_logs', `date(t.called_at) = ? AND t.direction = 'missed'`, td),
-    complaints: await count('client_reviews', `t.status = 'open'`),
-    outstanding: fin ? await sum('invoices', 't.amount - t.paid_amount', `t.status IN ('issued','partly_paid')`, {}) : 0,
-    salaryDue: fin ? await sum('salaries', 't.net', `t.status IN ('draft','approved') AND t.due_on <= ?`, { headOffice: true }, addDays(td, 7)) : 0,
-    drafts: fin ? await count('transactions', `t.status = 'draft'`) : 0,
-    receiptsToday: fin ? await sum('transactions', 't.amount', `t.status = 'approved' AND t.direction = 'in' AND t.date = ?`, { headOffice: true }, td) : 0,
-    claims: await count('field_visits', `t.status = 'submitted'`),
-    students: await count('admissions', `t.status = 'active'`),
-    feesOverdue: await sum('fee_installments i JOIN admissions t ON t.id = i.admission_id', 'i.amount - i.paid', `i.status IN ('due','partly_paid') AND i.due_on < ?`, {}, td),
-    certs: Number(await (async () => { const s = sc('t', { hasBranch: false }); return app.db.value(`SELECT COUNT(*) FROM certificates t WHERE t.status = 'draft' AND ${s.sql}`, ...s.params); })()),
+  // Every headline number in ONE query (each with its own scope), then the lists below all requested together.
+  // One page = few round trips to the database, so switching business opens fast.
+  const parts: [string, string, any[]][] = [];
+  const cnt = (key: string, from: string, where: string, opts: any = {}, ...p: any[]) => {
+    const s = sc('t', opts);
+    parts.push([key, `(SELECT COUNT(*) FROM ${fromSql(from)} WHERE ${where} AND ${s.sql})`, [...p, ...s.params]]);
   };
-
-  const pl = app.can('reports') ? await Reports.pl(app, ms, td) : null;
-  const monthly = app.can('reports') ? await Reports.monthly(app, 6) : null;
-  const branchRows = app.can('reports') ? await Reports.branches(app, ms, td) : [];
-  const cash: { a: any; bal: number }[] = [];
-  if (fin) {
-    const s = sc('t', { hasBranch: false });
-    for (const a of await app.db.all(`SELECT t.*, e.code AS entity_code FROM accounts t JOIN entities e ON e.id = t.entity_id WHERE t.active = 1 AND ${s.sql} ORDER BY t.entity_id, t.name`, ...s.params)) cash.push({ a, bal: await accountBalance(app, a.id) });
+  const tot = (key: string, from: string, expr: string, where: string, opts: any = {}, ...p: any[]) => {
+    const s = sc('t', opts);
+    parts.push([key, `(SELECT COALESCE(SUM(${expr}),0) FROM ${fromSql(from)} WHERE ${where} AND ${s.sql})`, [...p, ...s.params]]);
+  };
+  cnt('enqToday', 'enquiries', `t.is_test = 0 AND date(t.created_at) = ?`, {}, td);
+  cnt('enqMonth', 'enquiries', `t.is_test = 0 AND date(t.created_at) >= ?`, {}, ms);
+  cnt('won', 'enquiries', `t.is_test = 0 AND date(t.created_at) >= ? AND t.status = 'converted'`, {}, ms);
+  cnt('followups', 'enquiries', `t.is_test = 0 AND t.follow_up_on <= ? AND t.status NOT IN ('converted','lost')`, {}, td);
+  cnt('calls', 'call_logs', `date(t.called_at) = ?`, {}, td);
+  cnt('missed', 'call_logs', `date(t.called_at) = ? AND t.direction = 'missed'`, {}, td);
+  cnt('claims', 'field_visits', `t.status = 'submitted'`);
+  if (care) {
+    cnt('duties', 'assignments', `t.status = 'active'`);
+    cnt('checkedIn', 'attendances x JOIN assignments t ON t.id = x.assignment_id', `t.status = 'active' AND x.date = ? AND x.check_in_at IS NOT NULL`, {}, td);
+    cnt('marked', 'attendances x JOIN assignments t ON t.id = x.assignment_id', `t.status = 'active' AND x.date = ?`, {}, td);
+    cnt('available', 'staff_members', `t.status = 'available'`);
+    cnt('staff', 'staff_members', `t.status != 'inactive'`);
+    cnt('complaints', 'client_reviews', `t.status = 'open'`);
+    if (app.can('care')) {
+      cnt('docs', `staff_documents d JOIN staff_members t ON t.id = d.staff_member_id`, `d.status = 'valid' AND d.expires_on <= ? AND t.status != 'inactive'
+        AND NOT EXISTS (SELECT 1 FROM staff_documents n WHERE n.staff_member_id = d.staff_member_id AND n.doc_type = d.doc_type AND n.status = 'valid' AND COALESCE(n.expires_on,'9999') > d.expires_on)`, {}, addDays(td, 30));
+      cnt('stopping', 'assignments', `t.status = 'active' AND t.auto_renew = 0 AND t.end_date BETWEEN ? AND ?`, {}, td, addDays(td, 7));
+    }
   }
+  if (fin) {
+    if (care) tot('outstanding', 'invoices', 't.amount - t.paid_amount', `t.status IN ('issued','partly_paid')`);
+    tot('salaryDue', 'salaries', 't.net', `t.status IN ('draft','approved') AND t.due_on <= ?`, { headOffice: true }, addDays(td, 7));
+    cnt('drafts', 'transactions', `t.status = 'draft'`);
+    tot('receiptsToday', 'transactions', 't.amount', `t.status = 'approved' AND t.direction = 'in' AND t.date = ?`, { headOffice: true }, td);
+  }
+  if (acad) {
+    cnt('students', 'admissions', `t.status = 'active'`);
+    cnt('admMonth', 'admissions', `date(t.created_at) >= ?`, {}, ms);
+    tot('feesOverdue', 'fee_installments i JOIN admissions t ON t.id = i.admission_id', 'i.amount - i.paid', `i.status IN ('due','partly_paid') AND i.due_on < ?`, {}, td);
+    cnt('certs', 'certificates', `t.status = 'draft'`, { hasBranch: false });
+  }
+  const kpiQ = app.db.first<Record<string, number>>(`SELECT ${parts.map(([key, sql]) => `${sql} AS ${key}`).join(', ')}`, ...parts.flatMap(([, , p]) => p));
+
+  const acS = sc('t', { hasBranch: false });
   const as = app.alertScope();
-  const alerts = await app.db.all(`SELECT * FROM alerts a WHERE a.read_at IS NULL AND ${as.sql} ORDER BY a.id DESC LIMIT 7`, ...as.params);
+  const ds = sc('a');
+  const es = sc('e');
+  const fb = app.access.fieldBranchIds();
+  const bs = sc('b');
+  const fs = sc('a');
+  const academyLists = acad && app.can('academy');
+  const [kRow, pl, monthly, branchRows, accounts, alerts, lastBackup, noAtt, fups, field, batches, feesSoon] = await Promise.all([
+    kpiQ,
+    app.can('reports') ? Reports.pl(app, ms, td) : null,
+    app.can('reports') ? Reports.monthly(app, 6) : null,
+    app.can('reports') ? Reports.branches(app, ms, td) : [],
+    fin ? app.db.all(`SELECT t.*, e.code AS entity_code FROM accounts t JOIN entities e ON e.id = t.entity_id WHERE t.active = 1 AND ${acS.sql} ORDER BY t.entity_id, t.name`, ...acS.params) : [],
+    app.db.all(`SELECT * FROM alerts a WHERE a.read_at IS NULL AND ${as.sql} ORDER BY a.id DESC LIMIT 7`, ...as.params),
+    app.access.isOwner ? app.env.FILES.list({ prefix: 'backups/', limit: 1000 }).then((l) => l.objects.map((o) => o.uploaded.getTime()).sort((x, y) => y - x)[0]).catch(() => Date.now()) : Promise.resolve(Date.now()),
+    care && app.can('care') ? app.db.all(
+      `SELECT a.id, s.name AS staff_name, c.name AS client_name FROM assignments a JOIN staff_members s ON s.id = a.staff_member_id JOIN clients c ON c.id = a.client_id
+       WHERE a.status = 'active' AND a.start_date <= ? AND NOT EXISTS (SELECT 1 FROM attendances x WHERE x.assignment_id = a.id AND x.date = ?) AND ${ds.sql} LIMIT 8`, td, td, ...ds.params) : [],
+    app.db.all(`SELECT * FROM enquiries e WHERE e.is_test = 0 AND e.follow_up_on <= ? AND e.status NOT IN ('converted','lost') AND ${es.sql} ORDER BY e.follow_up_on LIMIT 8`, td, ...es.params),
+    care && fb.length ? app.db.all(`SELECT last_seen_at FROM users WHERE role IN ('nurse','field_coordinator') AND is_active = 1 AND branch_id IN (SELECT value FROM json_each(?))`, JSON.stringify(fb)) : [],
+    academyLists ? app.db.all(
+      `SELECT b.id, b.batch_code, b.start_date, b.end_date, c.name AS course, (SELECT COUNT(*) FROM admissions x WHERE x.batch_id = b.id AND x.status = 'active') AS n
+       FROM batches b JOIN courses c ON c.id = b.course_id WHERE b.status IN ('running','planned') AND ${bs.sql} ORDER BY b.start_date LIMIT 8`, ...bs.params) : [],
+    academyLists ? app.db.all(
+      `SELECT i.*, s.name AS student, a.id AS adm FROM fee_installments i JOIN admissions a ON a.id = i.admission_id JOIN students s ON s.id = a.student_id
+       WHERE i.status IN ('due','partly_paid') AND i.due_on <= ? AND a.status != 'dropped' AND ${fs.sql} ORDER BY i.due_on LIMIT 8`, addDays(td, 7), ...fs.params) : [],
+  ]);
+  const k: Record<string, number> = new Proxy({ ...(kRow ?? {}) }, { get: (o, key: string) => Number((o as any)[key] ?? 0) });
+  const bal = fin ? await accountBalances(app, accounts.map((x: any) => x.id)) : new Map<number, number>();
+  const cash = accounts.map((a: any) => ({ a, bal: bal.get(a.id) ?? 0 }));
+  const live = field.filter((x: any) => liveStatus(x.last_seen_at) === 'live').length;
+  const admMonth = k.admMonth;
   // owner checklist: things that need a decision, each linking to its tool
   const todo: [string, string, string, string][] = []; // [icon, text, href, tone]
-  if (app.access.can('care')) {
-    const ss = app.access.scope('s');
-    const docs = Number(await app.db.value(`SELECT COUNT(DISTINCT d.staff_member_id) FROM staff_documents d JOIN staff_members s ON s.id = d.staff_member_id WHERE d.status = 'valid' AND d.expires_on <= ? AND s.status != 'inactive' AND ${ss.sql}
-      AND NOT EXISTS (SELECT 1 FROM staff_documents n WHERE n.staff_member_id = d.staff_member_id AND n.doc_type = d.doc_type AND n.status = 'valid' AND COALESCE(n.expires_on,'9999') > d.expires_on)`, addDays(td, 30), ...ss.params) ?? 0);
-    if (docs) todo.push(['file-badge', t('Staff documents expired or expiring: {n}', { n: docs }), '/staff-documents', 'amber']);
-    const ds = app.access.scope('d');
-    const stopping = Number(await app.db.value(`SELECT COUNT(*) FROM assignments d WHERE d.status = 'active' AND d.auto_renew = 0 AND d.end_date BETWEEN ? AND ? AND ${ds.sql}`, td, addDays(td, 7), ...ds.params) ?? 0);
-    if (stopping) todo.push(['calendar-x', t('Plans ending this week: {n}', { n: stopping }), '/m/duties?status=active&auto_renew=0', 'amber']);
-  }
-  if (app.access.isOwner) {
-    const last = (await app.env.FILES.list({ prefix: 'backups/', limit: 1000 })).objects.map((o) => o.uploaded.getTime()).sort((x, y) => y - x)[0];
-    if (!last || Date.now() - last > 2 * 86400_000) todo.push(['database-backup', last ? t('Last backup is more than 2 days old') : t('No backup yet'), '/backups', 'red']);
-  }
-  const ds = sc('a');
-  const noAtt = await app.db.all(
-    `SELECT a.id, s.name AS staff_name, c.name AS client_name FROM assignments a JOIN staff_members s ON s.id = a.staff_member_id JOIN clients c ON c.id = a.client_id
-     WHERE a.status = 'active' AND a.start_date <= ? AND NOT EXISTS (SELECT 1 FROM attendances x WHERE x.assignment_id = a.id AND x.date = ?) AND ${ds.sql} LIMIT 8`, td, td, ...ds.params,
-  );
-  const es = sc('e');
-  const fups = await app.db.all(`SELECT * FROM enquiries e WHERE e.is_test = 0 AND e.follow_up_on <= ? AND e.status NOT IN ('converted','lost') AND ${es.sql} ORDER BY e.follow_up_on LIMIT 8`, td, ...es.params);
-  const fb = app.access.fieldBranchIds();
-  const field = fb.length ? await app.db.all(`SELECT last_seen_at FROM users WHERE role IN ('nurse','field_coordinator') AND is_active = 1 AND branch_id IN (SELECT value FROM json_each(?))`, JSON.stringify(fb)) : [];
-  const live = field.filter((x) => liveStatus(x.last_seen_at) === 'live').length;
-
-  // academy workspace: running batches and fees falling due this week
-  const bs = sc('b');
-  const batches = acad && app.can('academy') ? await app.db.all(
-    `SELECT b.id, b.batch_code, b.start_date, b.end_date, c.name AS course, (SELECT COUNT(*) FROM admissions x WHERE x.batch_id = b.id AND x.status = 'active') AS n
-     FROM batches b JOIN courses c ON c.id = b.course_id WHERE b.status IN ('running','planned') AND ${bs.sql} ORDER BY b.start_date LIMIT 8`, ...bs.params) : [];
-  const fs = sc('a');
-  const feesSoon = acad && app.can('academy') ? await app.db.all(
-    `SELECT i.*, s.name AS student, a.id AS adm FROM fee_installments i JOIN admissions a ON a.id = i.admission_id JOIN students s ON s.id = a.student_id
-     WHERE i.status IN ('due','partly_paid') AND i.due_on <= ? AND a.status != 'dropped' AND ${fs.sql} ORDER BY i.due_on LIMIT 8`, addDays(td, 7), ...fs.params) : [];
-  const admMonth = acad && app.can('academy') ? await count('admissions', `date(t.created_at) >= ?`, ms) : 0;
+  if (k.docs) todo.push(['file-badge', t('Staff documents expired or expiring: {n}', { n: k.docs }), '/staff-documents', 'amber']);
+  if (k.stopping) todo.push(['calendar-x', t('Plans ending this week: {n}', { n: k.stopping }), '/m/duties?status=active&auto_renew=0', 'amber']);
+  if (app.access.isOwner && (!lastBackup || Date.now() - lastBackup > 2 * 86400_000)) todo.push(['database-backup', lastBackup ? t('Last backup is more than 2 days old') : t('No backup yet'), '/backups', 'red']);
 
   const a = app.access;
   const scopeName = [ws?.name, a.scopeBranchId ? a.branchById(a.scopeBranchId)?.name : a.branches.length > 1 ? t('All branches') : null].filter(Boolean).join(' · ');
@@ -116,15 +122,16 @@ r.get('/', auth, async (c) => {
   const coverage = k.duties ? Math.round((k.marked / k.duties) * 100) : 100;
   const inc = (pl?.entities[0]?.income ?? []).slice().sort((x, y) => y[1] - x[1]).slice(0, 8);
 
+  const on = (key: string) => shows(a, key);
   const quick: [string, string, string, boolean][] = [
-    ['/m/enquiries/new', 'inbox', 'New enquiry', a.can('care') || a.can('reception')],
-    ['/m/duties/new', 'calendar-plus', 'Assign duty', care && a.can('care')],
-    ['/match', 'user-search', 'Find a nurse', care && a.can('care')],
-    ['/m/students/new', 'graduation-cap', 'Add student', acad && a.can('academy')],
-    ['/m/admissions/new', 'clipboard-list', 'New admission', acad && a.can('academy')],
-    ['/m/transactions/new', 'receipt-indian-rupee', 'Record entry', fin],
-    ['/attendance-board', 'clipboard-check', 'Attendance board', care && a.can('care')],
-    ['/academy/fees', 'indian-rupee', 'Fees due', acad && (a.can('academy') || fin)],
+    ['/m/enquiries/new', 'inbox', 'New enquiry', on('enquiries') || on('enquiries_acad')],
+    ['/m/duties/new', 'calendar-plus', 'Assign duty', on('duties')],
+    ['/match', 'user-search', 'Find a nurse', on('match')],
+    ['/m/students/new', 'graduation-cap', 'Add student', on('students')],
+    ['/m/admissions/new', 'clipboard-list', 'New admission', on('admissions')],
+    ['/m/transactions/new', 'receipt-indian-rupee', 'Record entry', on('daybook')],
+    ['/attendance-board', 'clipboard-check', 'Attendance board', on('attendance')],
+    ['/academy/fees', 'indian-rupee', 'Fees due', on('fees_due')],
   ];
 
   return page(app, t('Dashboard'), (
@@ -135,7 +142,7 @@ r.get('/', auth, async (c) => {
             <p class="text-sm text-white/80">{dmy(td)} · {greet}, {u.name.split(' ')[0]}</p>
             <h1 class="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">{scopeName || t('Dashboard')}</h1>
           </div>
-          {care && app.can('live') ? (
+          {care && shows(app.access, 'live') ? (
             <a href="/live" class="ml-auto inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-sm ring-1 ring-white/20 backdrop-blur hover:bg-white/20">
               <span class="relative flex h-2.5 w-2.5"><span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-300 opacity-75"></span><span class="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400"></span></span>
               {t('{live} of {all} field staff live', { live, all: field.length })}

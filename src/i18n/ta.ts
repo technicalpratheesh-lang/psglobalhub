@@ -1396,5 +1396,14 @@ const TA: Record<string, string> = {
   "{n} admissions this month": "இந்த மாதம் {n} சேர்க்கைகள்",
   "Certificates to issue": "வழங்க வேண்டிய சான்றிதழ்கள்",
   "New admission": "புதிய சேர்க்கை",
+  "Menu tabs for {name}": "{name} — மெனு தாவல்கள்",
+  "Tick the tabs this business uses. Everyone working in it sees only these (and only what their role allows). Dashboard, Alerts, Approvals and Organisation always show.": "இந்த நிறுவனம் பயன்படுத்தும் தாவல்களைத் தேர்வு செய்யவும். இதில் பணிபுரிபவர்கள் இவற்றை மட்டுமே காண்பார்கள் (அவர்களின் பங்குக்கு அனுமதிக்கப்பட்டவை மட்டும்). டாஷ்போர்டு, எச்சரிக்கைகள், அங்கீகாரங்கள், நிறுவனம் எப்போதும் காட்டப்படும்.",
+  "General": "பொது",
+  "None": "எதுவுமில்லை",
+  "off by default": "இயல்பாக அணைக்கப்பட்டது",
+  "Reset to standard": "வழக்கமான நிலைக்கு",
+  "Go back to the standard tabs for this kind of business?": "இந்த வகை நிறுவனத்துக்கான வழக்கமான தாவல்களுக்குத் திரும்பவா?",
+  "Menu tabs saved for {name}.": "{name}-க்கான மெனு தாவல்கள் சேமிக்கப்பட்டன.",
+  "Menu tabs": "மெனு தாவல்கள்",
 };
 export default TA;

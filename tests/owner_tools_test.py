@@ -196,7 +196,28 @@ if stu:
 
 ws(owner, 1)
 
-print("\n10. Installable app")
+print("\n10. Separate businesses: menus and speed")
+nav = lambda html: html.split('<nav class="flex-1')[1].split("</nav>")[0]
+ws(owner, 1); t1 = owner.get(BASE + "/")
+ok('href="/match"' in nav(t1.text) and 'href="/m/students"' not in nav(t1.text), "Tata menu: care tabs, no academy tabs")
+ws(owner, 3); t3 = owner.get(BASE + "/")
+ok('href="/m/students"' in nav(t3.text) and 'href="/m/enquiries"' in nav(t3.text) and 'href="/m/duties"' not in nav(t3.text) and 'href="/live"' not in nav(t3.text), "Academy menu: academy tabs and enquiries, no duties or live map")
+ws(owner, 2)
+post(owner, "/entities/2/menu", {"on": ["enquiries", "clients", "staff", "duties", "attendance", "daybook", "accounts", "payroll", "salaries", "pl"]})
+t2 = owner.get(BASE + "/")
+ok('href="/m/duties"' in nav(t2.text) and 'href="/match"' not in nav(t2.text) and 'href="/m/invoices"' not in nav(t2.text) and 'href="/risk"' not in nav(t2.text), "owner switches DearCare Services tabs off: they disappear")
+ok('href="/finance/approvals"' in nav(t2.text) and 'href="/m/users"' in nav(t2.text), "Approvals and Organisation always stay")
+ok("Find a nurse" not in t2.text.split("<main")[1], "dashboard shortcut for a switched-off tab is hidden too")
+ok('href="/match"' in nav(owner.get(BASE + "/workspace/1?to=/").text), "Tata keeps its own tabs (settings are per business)")
+post(owner, "/entities/2/menu", {"reset": "1"})
+ok(val("SELECT menu FROM entities WHERE id=2") is None, "reset to standard tabs")
+for e in (1, 2, 3):
+    ws(owner, e); r = owner.get(BASE + "/")
+    nq = int(re.search(r'queries";dur=(\d+)', r.headers.get("Server-Timing", "")).group(1))
+    ok(nq <= 30, f"workspace {e} dashboard needs only {nq} database queries (free plan limit is 50)")
+ws(owner, 1)
+
+print("\n11. Installable app")
 ok(requests.get(BASE + "/sw.js").status_code == 200 and "serviceWorker" in owner.get(BASE + "/").text, "service worker registered")
 m = requests.get(BASE + "/manifest.webmanifest").json(); ok(len(m.get("shortcuts", [])) == 4 and m["display"] == "standalone", "manifest with home-screen shortcuts")
 ok(requests.get(BASE + "/offline.html").status_code == 200, "offline page")

@@ -1,6 +1,6 @@
 // PSGlobalHub service worker: makes the dashboard installable and keeps working on a weak connection.
 // Pages always come from the network (they hold live data); shared files (styles, scripts, fonts, logos) are cached.
-const CACHE = 'psg-v2';
+const CACHE = 'psg-v3';
 const SHELL = ['/vendor/app.css', '/vendor/alpine.min.js', '/vendor/lucide.min.js', '/vendor/sweetalert2.min.js', '/vendor/dialogs.js', '/brand/logo-mark.webp', '/brand/icon-192.png', '/offline.html'];
 
 self.addEventListener('install', (e) => {

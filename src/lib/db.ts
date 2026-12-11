@@ -5,9 +5,12 @@ type Param = string | number | null | boolean | undefined;
 const clean = (params: Param[]) => params.map((p) => (p === undefined ? null : typeof p === 'boolean' ? (p ? 1 : 0) : p));
 
 export class Db {
+  /** Statements prepared in this request (sent as Server-Timing so slow pages are easy to spot) */
+  count = 0;
   constructor(public d1: D1Database) {}
 
   stmt(sql: string, ...params: Param[]) {
+    this.count++;
     return this.d1.prepare(sql).bind(...clean(params));
   }
 

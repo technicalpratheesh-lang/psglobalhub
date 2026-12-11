@@ -16,7 +16,8 @@ import { BACKUP_PREFIX, listBackups, runBackup } from '../services/backup';
 import { dayBookCsv, gstCsv, tallyXml } from '../services/exports';
 import { t } from '../i18n';
 import { NON_PL_CATEGORIES } from '../lib/config';
-import { accountBalance } from '../services/ledger';
+import { MENU, kindOf, tabOn } from '../lib/menu';
+import { accountBalances } from '../services/ledger';
 
 const r = router();
 const isDate = (v?: string) => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v);
@@ -375,25 +376,28 @@ r.get('/group', role('owner'), async (c) => {
   const td = today();
   const ms = monthStart();
   const nonPl = JSON.stringify(NON_PL_CATEGORIES);
-  const cols: any[] = [];
-  for (const e of app.access.allEntities) {
-    const v = async (sql: string, ...p: any[]) => Number((await app.db.value(sql, ...p)) ?? 0);
-    const inc = await v(`SELECT COALESCE(SUM(amount),0) FROM transactions WHERE entity_id = ? AND status = 'approved' AND direction = 'in' AND date BETWEEN ? AND ? AND category NOT IN (SELECT value FROM json_each(?))`, e.id, ms, td, nonPl);
-    const exp = await v(`SELECT COALESCE(SUM(amount),0) FROM transactions WHERE entity_id = ? AND status = 'approved' AND direction = 'out' AND date BETWEEN ? AND ? AND category NOT IN (SELECT value FROM json_each(?))`, e.id, ms, td, nonPl);
-    let bank = 0;
-    for (const a of await app.db.all('SELECT id FROM accounts WHERE entity_id = ? AND active = 1', e.id)) bank += await accountBalance(app, a.id);
+  // each business in parallel, each figure in parallel (fast even with three sets of books)
+  const balances = await accountBalances(app, (await app.db.all('SELECT id FROM accounts WHERE active = 1')).map((x: any) => x.id));
+  const accByEntity = new Map<number, number>();
+  for (const a of await app.db.all('SELECT id, entity_id FROM accounts WHERE active = 1')) accByEntity.set(a.entity_id, (accByEntity.get(a.entity_id) ?? 0) + (balances.get(a.id) ?? 0));
+  const cols: any[] = await Promise.all(app.access.allEntities.map(async (e) => {
+    const v = (sql: string, ...p: any[]) => app.db.value(sql, ...p).then((x) => Number(x ?? 0));
     const academy = e.kind === 'academy';
+    const [inc, exp, o1, o2, o3, waiting, alerts] = await Promise.all([
+      v(`SELECT COALESCE(SUM(amount),0) FROM transactions WHERE entity_id = ? AND status = 'approved' AND direction = 'in' AND date BETWEEN ? AND ? AND category NOT IN (SELECT value FROM json_each(?))`, e.id, ms, td, nonPl),
+      v(`SELECT COALESCE(SUM(amount),0) FROM transactions WHERE entity_id = ? AND status = 'approved' AND direction = 'out' AND date BETWEEN ? AND ? AND category NOT IN (SELECT value FROM json_each(?))`, e.id, ms, td, nonPl),
+      academy ? v(`SELECT COUNT(*) FROM admissions WHERE entity_id = ? AND status = 'active'`, e.id) : v(`SELECT COUNT(*) FROM assignments WHERE entity_id = ? AND status = 'active'`, e.id),
+      academy ? v(`SELECT COUNT(*) FROM batches WHERE entity_id = ? AND status = 'running'`, e.id) : v(`SELECT COUNT(*) FROM staff_members WHERE entity_id = ? AND status = 'available'`, e.id),
+      academy ? v(`SELECT COALESCE(SUM(i.amount - i.paid),0) FROM fee_installments i JOIN admissions a ON a.id = i.admission_id WHERE a.entity_id = ? AND i.status IN ('due','partly_paid') AND i.due_on < ?`, e.id, td)
+        : v(`SELECT COALESCE(SUM(amount - paid_amount),0) FROM invoices WHERE entity_id = ? AND status IN ('issued','partly_paid')`, e.id),
+      v(`SELECT (SELECT COUNT(*) FROM transactions WHERE entity_id = ? AND status = 'draft') + (SELECT COUNT(*) FROM salaries WHERE entity_id = ? AND status = 'draft') + (SELECT COUNT(*) FROM field_visits WHERE entity_id = ? AND status = 'submitted')`, e.id, e.id, e.id),
+      v(`SELECT COUNT(*) FROM alerts WHERE entity_id = ? AND read_at IS NULL`, e.id),
+    ]);
     const ops: [string, string | number][] = academy
-      ? [['Students in training', await v(`SELECT COUNT(*) FROM admissions WHERE entity_id = ? AND status = 'active'`, e.id)],
-         ['Batches running', await v(`SELECT COUNT(*) FROM batches WHERE entity_id = ? AND status = 'running'`, e.id)],
-         ['Fees overdue', inr(await v(`SELECT COALESCE(SUM(i.amount - i.paid),0) FROM fee_installments i JOIN admissions a ON a.id = i.admission_id WHERE a.entity_id = ? AND i.status IN ('due','partly_paid') AND i.due_on < ?`, e.id, td))]]
-      : [['Active duties', await v(`SELECT COUNT(*) FROM assignments WHERE entity_id = ? AND status = 'active'`, e.id)],
-         ['Staff available', await v(`SELECT COUNT(*) FROM staff_members WHERE entity_id = ? AND status = 'available'`, e.id)],
-         ['Client outstanding', inr(await v(`SELECT COALESCE(SUM(amount - paid_amount),0) FROM invoices WHERE entity_id = ? AND status IN ('issued','partly_paid')`, e.id))]];
-    const waiting = await v(`SELECT (SELECT COUNT(*) FROM transactions WHERE entity_id = ? AND status = 'draft') + (SELECT COUNT(*) FROM salaries WHERE entity_id = ? AND status = 'draft') + (SELECT COUNT(*) FROM field_visits WHERE entity_id = ? AND status = 'submitted')`, e.id, e.id, e.id);
-    const alerts = await v(`SELECT COUNT(*) FROM alerts WHERE entity_id = ? AND read_at IS NULL`, e.id);
-    cols.push({ e, inc, exp, bank, ops, waiting, alerts });
-  }
+      ? [['Students in training', o1], ['Batches running', o2], ['Fees overdue', inr(o3)]]
+      : [['Active duties', o1], ['Staff available', o2], ['Client outstanding', inr(o3)]];
+    return { e, inc, exp, bank: accByEntity.get(e.id) ?? 0, ops, waiting, alerts };
+  }));
   return page(app, 'All three — side by side', (
     <>
       <div class="mb-5"><h1 class="text-xl font-semibold">All three — side by side</h1>
@@ -425,6 +429,72 @@ r.get('/group', role('owner'), async (c) => {
       </div>
     </>
   ));
+});
+
+/* ======================= Owner: which menu tabs each business shows ======================= */
+r.get('/entities/:id/menu', role('owner'), async (c) => {
+  const app = c.get('app');
+  const e = await app.db.find('entities', Number(c.req.param('id')));
+  if (!e) throw notFound();
+  const kind = kindOf(e.kind);
+  const sections = MENU.map((sec) => ({ ...sec, items: sec.items.filter((i) => !i.fixed) })).filter((sec) => sec.items.length);
+  return page(app, 'Menu tabs', (
+    <>
+      <div class="mb-5 flex flex-wrap items-end gap-3">
+        <div><h1 class="text-xl font-semibold">{t('Menu tabs for {name}', { name: e.name })}</h1>
+          <p class="text-sm text-slate-500">{t('Tick the tabs this business uses. Everyone working in it sees only these (and only what their role allows). Dashboard, Alerts, Approvals and Organisation always show.')}</p></div>
+      </div>
+      <form method="post" action={`/entities/${e.id}/menu`}>
+        <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {sections.map((sec) => (
+            <div class="card p-4" x-data>
+              <div class="mb-2 flex items-center gap-2"><h2 class="font-semibold">{t(sec.title ?? 'General')}</h2>
+                <button type="button" class="ml-auto text-xs text-teal-700" onclick="this.closest('.card').querySelectorAll('input[type=checkbox]').forEach(function(x){x.checked=true})">{t('All')}</button>
+                <button type="button" class="text-xs text-slate-500" onclick="this.closest('.card').querySelectorAll('input[type=checkbox]').forEach(function(x){x.checked=false})">{t('None')}</button></div>
+              <div class="space-y-1.5">
+                {sec.items.map((i) => {
+                  const def = !i.kinds || i.kinds.includes(kind);
+                  return (
+                    <label class="flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm hover:bg-slate-50">
+                      <input type="checkbox" name="on" value={i.key} checked={tabOn(i, e)} class="h-4 w-4 accent-teal-600" />
+                      <i data-lucide={i.icon} class="h-4 w-4 text-slate-400"></i><span>{t(i.label)}</span>
+                      {!def ? <span class="ml-auto text-[10px] uppercase tracking-wide text-slate-400">{t('off by default')}</span> : null}
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+        <div class="sticky bottom-0 mt-4 flex gap-2 border-t border-slate-200 bg-slate-50/95 py-3 max-md:bottom-[60px]">
+          <button class="btn btn-p"><i data-lucide="check"></i>{t('Save')}</button>
+          <button name="reset" value="1" class="btn btn-g" data-confirm={t('Go back to the standard tabs for this kind of business?')}>{t('Reset to standard')}</button>
+          <a href={`/workspace/${e.id}?to=/`} class="btn btn-g ml-auto">{t('Open workspace')}</a>
+        </div>
+      </form>
+    </>
+  ));
+});
+
+r.post('/entities/:id/menu', role('owner'), async (c) => {
+  const app = c.get('app');
+  const e = await app.db.find('entities', Number(c.req.param('id')));
+  if (!e) throw notFound();
+  const f = await form(c);
+  let menu: string | null = null;
+  if (!f.get('reset')) {
+    const on = new Set(f.getAll('on').map(String));
+    const kind = kindOf(e.kind);
+    const o: Record<string, boolean> = {};
+    for (const i of MENU.flatMap((s) => s.items)) {
+      if (i.fixed) continue;
+      const def = !i.kinds || i.kinds.includes(kind);
+      if (on.has(i.key) !== def) o[i.key] = on.has(i.key); // store only the changes from the standard
+    }
+    menu = Object.keys(o).length ? JSON.stringify(o) : null;
+  }
+  await app.patch('entities', e.id, { menu }, e);
+  return app.back({ ok: t('Menu tabs saved for {name}.', { name: e.name }) });
 });
 
 export default r;

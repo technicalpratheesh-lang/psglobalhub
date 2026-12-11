@@ -25,6 +25,17 @@ export async function accountBalance(app: App, accountId: number, upto?: string)
   return round2(Number(acc.opening_balance) + Number(row?.i ?? 0) - Number(row?.o ?? 0));
 }
 
+/** Balances of many accounts in one query (each counted from its own opening date) */
+export async function accountBalances(app: App, accountIds: number[]): Promise<Map<number, number>> {
+  if (!accountIds.length) return new Map();
+  const rows = await app.db.all<{ id: number; bal: number }>(
+    `SELECT a.id, a.opening_balance + COALESCE(SUM(CASE WHEN t.direction = 'in' THEN t.amount WHEN t.direction = 'out' THEN -t.amount END), 0) AS bal
+     FROM accounts a LEFT JOIN transactions t ON t.account_id = a.id AND t.status = 'approved' AND t.date >= COALESCE(NULLIF(a.opening_date, ''), '0000-00-00')
+     WHERE a.id IN (SELECT value FROM json_each(?)) GROUP BY a.id`, JSON.stringify(accountIds),
+  );
+  return new Map(rows.map((r) => [r.id, round2(Number(r.bal))]));
+}
+
 export async function findDuplicate(app: App, d: Partial<TxInput> & { entity_id: number }, ignoreId = 0) {
   const ors: string[] = [];
   const params: any[] = [];

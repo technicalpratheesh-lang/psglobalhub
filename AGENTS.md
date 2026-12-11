@@ -113,6 +113,8 @@ Tata Home Nursing, DearCare Services and DearCare Academy keep **separate books,
 - `app.access.allEntities` / `allBranches` are for the switcher and deliberate cross-entity work only: inter-entity transfers (money leaves the open workspace), placing an academy student into Tata/Services, converting an enquiry into a student, and user access. When such an action creates a record in another entity, redirect via `/workspace/{id}?to=/path` so it opens in that entity's books.
 - `app.access.isAcademy` decides which menus and dashboard tiles show (academy vs care).
 - The owner's `/group` page puts the three side by side without adding them together.
+- **Menu tabs** are defined once in `src/lib/menu.ts` (key, link, icon, label, permission, default `kinds`). Each business shows only its tabs; the owner overrides them per business at `/entities/:id/menu` (stored as JSON in `entities.menu`). Add every new page there, and use `shows(access, key)` for shortcuts and buttons that lead to a tab.
+- **Speed:** a page is a few round trips to D1, not dozens. Fetch independent data with `Promise.all`, use grouped queries instead of a query per row (see `Reports.branches`, `accountBalances`), and keep every page under 50 queries (Cloudflare free plan limit). The `Server-Timing` response header shows the query count.
 - Field staff, faculty and students (`NO_WORKSPACE` in `src/lib/access.ts`) are not narrowed to a workspace.
 
 ## Owner tools — rules to keep

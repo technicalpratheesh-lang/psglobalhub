@@ -1396,5 +1396,14 @@ const ML: Record<string, string> = {
   "{n} admissions this month": "ഈ മാസം {n} പ്രവേശനം",
   "Certificates to issue": "നൽകാനുള്ള സർട്ടിഫിക്കറ്റുകൾ",
   "New admission": "പുതിയ പ്രവേശനം",
+  "Menu tabs for {name}": "{name} — മെനു ടാബുകൾ",
+  "Tick the tabs this business uses. Everyone working in it sees only these (and only what their role allows). Dashboard, Alerts, Approvals and Organisation always show.": "ഈ സ്ഥാപനം ഉപയോഗിക്കുന്ന ടാബുകൾ ടിക്ക് ചെയ്യുക. ഇതിൽ ജോലി ചെയ്യുന്നവർ ഇവ മാത്രം കാണും (അവരുടെ റോളിന് അനുവദിച്ചവ മാത്രം). ഡാഷ്ബോർഡ്, അറിയിപ്പുകൾ, അംഗീകാരങ്ങൾ, ഓർഗനൈസേഷൻ എപ്പോഴും കാണും.",
+  "General": "പൊതുവായവ",
+  "None": "ഒന്നുമില്ല",
+  "off by default": "സാധാരണ ഓഫ്",
+  "Reset to standard": "സാധാരണ നിലയിലേക്ക്",
+  "Go back to the standard tabs for this kind of business?": "ഈ തരം സ്ഥാപനത്തിനുള്ള സാധാരണ ടാബുകളിലേക്ക് തിരികെ പോകണോ?",
+  "Menu tabs saved for {name}.": "{name}-ന്റെ മെനു ടാബുകൾ സേവ് ചെയ്തു.",
+  "Menu tabs": "മെനു ടാബുകൾ",
 };
 export default ML;

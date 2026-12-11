@@ -46,7 +46,9 @@ app.use('*', async (c, next) => {
   ctx.sessionId = s?.session.id ?? null;
   if (!isApi && c.req.method === 'GET') ctx.readFlash();
   c.set('app', ctx);
+  const t0 = Date.now();
   await next();
+  c.res.headers.set('Server-Timing', `db;desc="queries";dur=${db.count}, app;dur=${Date.now() - t0}`);
 });
 
 /* Forms must come from this site (the mobile API uses bearer tokens instead) */

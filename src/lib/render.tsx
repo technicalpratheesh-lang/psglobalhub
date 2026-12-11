@@ -13,8 +13,12 @@ async function respond(app: App, el: Child, status = 200) {
 
 export async function page(app: App, title: string, body: Child, opts: { head?: Child; scripts?: Child; status?: number } = {}) {
   const s = app.alertScope();
-  const unread = (await app.db.value<number>(`SELECT COUNT(*) FROM alerts a WHERE a.read_at IS NULL AND ${s.sql}`, ...s.params)) ?? 0;
-  return respond(app, <Layout app={app} title={title} unread={unread} pending={await pendingCount(app)} pendingBy={await pendingByEntity(app)} head={opts.head} scripts={opts.scripts}>{body}</Layout>, opts.status ?? 200);
+  // the counts in the top bar, fetched together
+  const [unread, pending, pendingBy] = await Promise.all([
+    app.db.value<number>(`SELECT COUNT(*) FROM alerts a WHERE a.read_at IS NULL AND ${s.sql}`, ...s.params).then((n) => Number(n ?? 0)),
+    pendingCount(app), pendingByEntity(app),
+  ]);
+  return respond(app, <Layout app={app} title={title} unread={unread} pending={pending} pendingBy={pendingBy} head={opts.head} scripts={opts.scripts}>{body}</Layout>, opts.status ?? 200);
 }
 
 /** Waiting approvals per entity, shown on the workspace switcher so nothing is missed in the other books */

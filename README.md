@@ -139,6 +139,7 @@ Tata Home Nursing, DearCare Services and DearCare Academy each have their **own 
 - Switch with the coloured buttons in the top bar (on phones, the coloured box under it). The last workspace you used opens next time. An amber number on a button means approvals are waiting in that business.
 - The colour strip, the sidebar card and the dashboard banner always show which business's books are open.
 - Owners also get **All three — side by side** in the menu: each business in its own column, never added together.
+- **Menu tabs per business:** Tata and DearCare Services show care tabs, DearCare Academy shows academy tabs. To fine-tune, open **Menu tabs for …** at the bottom of the menu (or Organisation → Entities → Menu tabs), tick what that business uses and save. Dashboard, Alerts, Approvals and Organisation always stay.
 - Money between businesses still goes through **Contra / inter-entity**, and each side keeps its own entry.
 
 ## 7a. Languages, dark mode, phones

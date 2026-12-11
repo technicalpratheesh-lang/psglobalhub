@@ -34,9 +34,11 @@ export async function pl(app: App, from: string, to: string) {
   const total = { income: out.reduce((x, e) => x + e.incomeTotal, 0), expense: out.reduce((x, e) => x + e.expenseTotal, 0), net: 0 };
   total.net = total.income - total.expense;
   const ps = app.access.scope('t', { headOffice: true });
-  const pendingSalaries = Number(await app.db.value(`SELECT COALESCE(SUM(t.net),0) FROM salaries t WHERE t.status IN ('draft','approved') AND ${ps.sql}`, ...ps.params));
   const is = app.access.scope('t');
-  const outstanding = Number(await app.db.value(`SELECT COALESCE(SUM(t.amount - t.paid_amount),0) FROM invoices t WHERE t.status IN ('issued','partly_paid') AND ${is.sql}`, ...is.params));
+  const [pendingSalaries, outstanding] = await Promise.all([
+    app.db.value(`SELECT COALESCE(SUM(t.net),0) FROM salaries t WHERE t.status IN ('draft','approved') AND ${ps.sql}`, ...ps.params).then(Number),
+    app.db.value(`SELECT COALESCE(SUM(t.amount - t.paid_amount),0) FROM invoices t WHERE t.status IN ('issued','partly_paid') AND ${is.sql}`, ...is.params).then(Number),
+  ]);
   return { entities: out, total, pendingSalaries, outstanding };
 }
 
@@ -61,24 +63,24 @@ export async function branches(app: App, from: string, to: string) {
   const ids = app.access.entityIds();
   const bIds = app.access.branchIds();
   const list = app.access.branches.filter((b) => ids.includes(b.entity_id) && (bIds === null || bIds.includes(b.id)));
-  const out: any[] = [];
-  for (const b of list) {
-    const m = await app.db.first<{ i: number; o: number }>(
-      `SELECT COALESCE(SUM(CASE WHEN direction='in' THEN amount END),0) AS i, COALESCE(SUM(CASE WHEN direction='out' THEN amount END),0) AS o
-       FROM transactions WHERE branch_id = ? AND status='approved' AND date BETWEEN ? AND ? AND category NOT IN (${NON_PL})`, b.id, from, to,
-    );
-    const e = await app.db.first<{ n: number; won: number }>(
-      `SELECT COUNT(*) AS n, COALESCE(SUM(status='converted'),0) AS won FROM enquiries WHERE branch_id = ? AND is_test = 0 AND date(created_at) BETWEEN ? AND ?`, b.id, from, to,
-    );
-    out.push({
-      branch: b, income: Number(m?.i ?? 0), expense: Number(m?.o ?? 0), net: Number(m?.i ?? 0) - Number(m?.o ?? 0),
-      activeDuties: Number(await app.db.value(`SELECT COUNT(*) FROM assignments WHERE branch_id = ? AND status = 'active'`, b.id)),
-      enquiries: Number(e?.n ?? 0), converted: Number(e?.won ?? 0),
-      admissions: Number(await app.db.value('SELECT COUNT(*) FROM admissions WHERE branch_id = ? AND admitted_on BETWEEN ? AND ?', b.id, from, to)),
-      outstanding: Number(await app.db.value(`SELECT COALESCE(SUM(amount - paid_amount),0) FROM invoices WHERE branch_id = ? AND status IN ('issued','partly_paid')`, b.id)),
-    });
-  }
-  return out;
+  if (!list.length) return [];
+  // one grouped query per figure (not one per branch), all sent together
+  const inList = JSON.stringify(list.map((b) => b.id));
+  const by = async (sql: string, ...p: any[]) => new Map((await app.db.all<any>(sql, ...p)).map((r) => [r.b, r]));
+  const [money, enq, duties, adm, out] = await Promise.all([
+    by(`SELECT branch_id AS b, COALESCE(SUM(CASE WHEN direction='in' THEN amount END),0) AS i, COALESCE(SUM(CASE WHEN direction='out' THEN amount END),0) AS o
+        FROM transactions WHERE branch_id IN (SELECT value FROM json_each(?)) AND status='approved' AND date BETWEEN ? AND ? AND category NOT IN (${NON_PL}) GROUP BY branch_id`, inList, from, to),
+    by(`SELECT branch_id AS b, COUNT(*) AS n, COALESCE(SUM(status='converted'),0) AS won FROM enquiries WHERE branch_id IN (SELECT value FROM json_each(?)) AND is_test = 0 AND date(created_at) BETWEEN ? AND ? GROUP BY branch_id`, inList, from, to),
+    by(`SELECT branch_id AS b, COUNT(*) AS n FROM assignments WHERE branch_id IN (SELECT value FROM json_each(?)) AND status = 'active' GROUP BY branch_id`, inList),
+    by(`SELECT branch_id AS b, COUNT(*) AS n FROM admissions WHERE branch_id IN (SELECT value FROM json_each(?)) AND admitted_on BETWEEN ? AND ? GROUP BY branch_id`, inList, from, to),
+    by(`SELECT branch_id AS b, COALESCE(SUM(amount - paid_amount),0) AS n FROM invoices WHERE branch_id IN (SELECT value FROM json_each(?)) AND status IN ('issued','partly_paid') GROUP BY branch_id`, inList),
+  ]);
+  return list.map((b) => {
+    const m = money.get(b.id); const e = enq.get(b.id);
+    const i = Number(m?.i ?? 0), o = Number(m?.o ?? 0);
+    return { branch: b, income: i, expense: o, net: i - o, activeDuties: Number(duties.get(b.id)?.n ?? 0), enquiries: Number(e?.n ?? 0), converted: Number(e?.won ?? 0),
+      admissions: Number(adm.get(b.id)?.n ?? 0), outstanding: Number(out.get(b.id)?.n ?? 0) };
+  });
 }
 
 /** Fees collected − faculty cost − direct batch expenses */

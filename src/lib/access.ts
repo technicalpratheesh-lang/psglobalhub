@@ -10,7 +10,7 @@ export type User = {
 };
 
 export type Branch = { id: number; entity_id: number; code: string; name: string; zone: string | null; entity_code: string; entity_name: string; entity_kind: string };
-export type Entity = { id: number; code: string; name: string; kind: string; color: string; legal_name: string | null };
+export type Entity = { id: number; code: string; name: string; kind: string; color: string; legal_name: string | null; menu?: string | null };
 
 export type ScopeOpts = {
   hasBranch?: boolean;      // table has branch_id
@@ -42,8 +42,7 @@ export class Access {
     const base = `SELECT b.id, b.entity_id, b.code, b.name, b.zone, e.code AS entity_code, e.name AS entity_name, e.kind AS entity_kind
                   FROM branches b JOIN entities e ON e.id = b.entity_id`;
     if (user.role === 'owner') {
-      a.branches = await db.all<Branch>(`${base} ORDER BY b.entity_id, b.name`);
-      a.entities = await db.all<Entity>('SELECT * FROM entities ORDER BY id');
+      [a.branches, a.entities] = await Promise.all([db.all<Branch>(`${base} ORDER BY b.entity_id, b.name`), db.all<Entity>('SELECT * FROM entities ORDER BY id')]);
     } else if (user.role === 'entity_admin') {
       a.branches = await db.all<Branch>(`${base} WHERE b.entity_id = ? ORDER BY b.name`, user.entity_id);
     } else {
