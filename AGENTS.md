@@ -1,0 +1,93 @@
+# AGENTS.md — rules for AI coding agents (ChatGPT / Codex / Claude) editing this repo
+
+CareHub ERP runs Tata Home Nursing, DearCare Services and DearCare Academy, each with multiple branches. It is one Cloudflare Worker:
+
+- Hono 4 with server-rendered `hono/jsx`, in TypeScript
+- D1 (SQLite) for the database
+- R2 for uploaded files
+- Cron Triggers for scheduled jobs
+
+There is **no React and no client build step**. Pages are rendered on the server. Small interactive parts use Alpine.js, which is vendored in `public/vendor`.
+
+Every push to `main` deploys to production through `.github/workflows/deploy.yml`. **Work on a branch and open a pull request.** Never push directly to `main` unless the owner asks.
+
+## Before you finish any change
+
+```bash
+npm ci
+npm run typecheck        # must pass — CI blocks deploy otherwise
+npm run build:css        # if you added Tailwind classes
+```
+
+If you can run the app (`npm run db:migrate:local && npm run dev`), also run `python3 tests/smoke.py` and `python3 tests/flows.py`. Both must report 0 failures. When behaviour changes, add a check to `tests/flows.py`.
+
+## Layout
+
+```
+src/index.tsx            app entry: middleware, route mounting, /m/:slug CRUD routes, error pages, cron handler
+src/lib/
+  app.ts                 App context: db, user, access, insert/patch/remove (audited), nextCode, alert, upload, flash
+  db.ts                  thin D1 wrapper: all / first / value / run / batch / insert / update
+  access.ts              who can see what: Access.can(module), scope(alias) -> SQL for entity/branch isolation
+  auth.ts                PBKDF2 passwords, sessions, login lockout
+  config.ts              roles, role->module map (MODULES), categories, rates, enums
+  files.ts               R2 upload + signed /files links
+  util.ts                dates (IST), money (inr), labels, crypto helpers
+  render.tsx             page() / mobile() wrappers
+src/views/               layout.tsx (sidebar nav, switcher), ui.tsx (Badge, Card, Stat, PostButton…)
+src/crud/                generic module engine: list / form / show / CSV for every "resource"
+  resources/*.tsx        one file per area: care, reception, finance, academy, org
+  registry.ts            slug -> resource
+src/services/            business logic: ledger (maker-checker), payroll, field (GPS), academy, reports, importer, cron, demo
+src/routes/              special screens and POST actions that are not plain CRUD; api.ts = mobile JSON API
+migrations/              numbered SQL files applied by wrangler
+public/                  static files; public/vendor = vendored JS/CSS (no CDNs)
+tests/                   smoke.py (every screen × role), flows.py (end-to-end business checks)
+```
+
+## Hard rules
+
+1. **Database changes go in a new migration only.** Add `migrations/000N_short_name.sql`, numbered after the last one. Never edit a migration that is already in the repo; production has already applied it. Use SQLite syntax. Use `ALTER TABLE … ADD COLUMN` for new columns. Never drop or rename columns that hold live data without the owner's approval.
+2. **Always scope queries.** Every list or lookup of branch data must include `app.access.scope('t')` (or the resource's default scoping). This is what stops a Malappuram manager from seeing Kozhikode data, and Tata staff from seeing Academy students. Never write `SELECT … FROM clients` without a scope in a user-facing route.
+3. **Write through `app.insert / app.patch / app.remove`.** They record the audit log. Use raw `db.run` only for noisy tables such as location_pings and sessions.
+4. **Money flows through `src/services/ledger.ts`.** Never set `invoices.paid_amount`, `fee_installments.paid` or `salaries.status='paid'` directly. Record a transaction (always `draft`) and let `approve()` apply it. Approved transactions are immutable: correct them by voiding with `reject()`. Maker-checker means the user who created an entry cannot approve it.
+5. **D1 has no interactive transactions.** When several writes must succeed together, build statements with `db.insertStmt / db.updateStmt / db.stmt` and run them in one `db.batch([...])`. Keep each request under about 900 queries: loop in chunks, not row by row, for big jobs.
+6. **Dates:** store timestamps as UTC `YYYY-MM-DD HH:MM:SS` using `nowUtc()`. Store business dates as `YYYY-MM-DD` in IST using `today()`. In SQL, "today" means `date('now','+330 minutes')`, not `date('now')`. Show dates with `dmy()` and money with `inr()`.
+7. **Files are private.** Upload with `app.upload(file, folder)`, store only the returned key, and link with `app.fileUrl(key)`. Never make the R2 bucket public, and never put Aadhaar or other documents in `public/`.
+8. **No secrets in code.** Secrets are set with `wrangler secret put` and read from `app.env`. Do not commit `.dev.vars`.
+9. **No external CDNs.** Put new browser libraries in `public/vendor/` and reference them locally.
+10. **Keep roles intact.** Permissions live in `MODULES` in `src/lib/config.ts`. Check them with the guards `need('module')` and `role(...)` from `src/routes/_shared.ts`. `OWNER_ONLY` items must stay owner-only.
+11. Use only fictitious names and `9000000xxx` phone numbers in tests and demo data. Never real client or staff data.
+
+## How to add a normal module screen (list + form + detail + CSV)
+
+1. If you need a new table, add a migration (rule 1). Include `id INTEGER PRIMARY KEY AUTOINCREMENT`, `entity_id`, `branch_id`, `created_at` and `updated_at`.
+2. In the right file under `src/crud/resources/`, add:
+   ```ts
+   export const things = resource({
+     slug: 'things', table: 'things', title: 'Things', singular: 'Thing', module: 'care',
+     search: ['t.name'],
+     fields: () => [F.text('name', 'Name', { required: true }), F.select('status', 'Status', enumOptions(['open','closed']), { default: 'open' })],
+     columns: [{ key: 'name', label: 'Name' }, { key: 'status', label: 'Status', render: (r) => <Badge v={r.status} /> }],
+     display: (r) => r.name,
+   });
+   ```
+   Optional hooks are `beforeSave(app, data, existing)` and `afterSave(app, id, data, existing)`. Throw `new UserError(['message'])` to show a validation error. Other options are `filters`, `actions`, `panel` (extra content on the detail page), `where`, `hasBranch:false` (entity-level) and `headOffice:true`.
+3. Register it in `src/crud/registry.ts`.
+4. Add a sidebar link in `src/views/layout.tsx`, gated by `can('<module>')`.
+5. The screens are now at `/m/things`. Add the slug to `tests/smoke.py` if that file lists slugs.
+
+## How to add a custom page or action
+
+Create or extend a router in `src/routes/` using the `router()`, `auth`, `need()` and `form()` helpers from `_shared.ts`, then mount it in `src/index.tsx`. Render with `page(app, 'Title', <jsx/>)`. After a POST, return `app.back('Saved')` or `c.redirect(...)`. HTML forms need nothing extra for CSRF; the Origin header is checked automatically.
+
+## Cron jobs
+
+The schedules are in `wrangler.toml` under `[triggers]` and are in UTC. The handlers are in `src/services/cron.ts` under `runCron`, keyed by the cron string. Raise notifications with `app.alert({ type, level, title, body, link, entity_id, branch_id, dedupe_key })`. The `dedupe_key` stops the same alert from repeating each day.
+
+## Style
+
+- Use TypeScript, two-space indentation and single quotes.
+- Keep business logic in `services/`, not in JSX.
+- Use Tailwind utility classes plus the shared classes `.inp`, `.btn`, `.card` and `.tbl`.
+- Keep the UI text in plain English. Use Indian formats: ₹, DD/MM/YYYY and 10-digit mobile numbers.

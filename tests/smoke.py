@@ -1,0 +1,68 @@
+"""Smoke test for the Cloudflare build: every screen, as every role, over HTTP."""
+import re, sys, requests
+
+BASE = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8787"
+H = {"Origin": BASE}
+fails = 0
+count = 0
+
+def session(login, pw):
+    s = requests.Session()
+    r = s.post(BASE + "/login", data={"login": login, "password": pw}, headers=H, allow_redirects=False)
+    assert r.status_code == 302, f"login failed for {login}: {r.status_code} {r.text[:200]}"
+    return s
+
+def hit(s, url, expect=(200,), who=""):
+    global fails, count
+    count += 1
+    r = s.get(BASE + url, allow_redirects=False)
+    ok = r.status_code in expect
+    if r.status_code == 500 or not ok:
+        fails += 1
+        print(f"FAIL [{who}] GET {url} -> {r.status_code} {r.text[:300]!r}")
+    return r
+
+SLUGS = ["enquiries","clients","staff","duties","invoices","reviews","calls","visitors","handovers","field-visits","accounts","transactions","salaries","advances",
+         "courses","batches","students","admissions","faculty","certificates","placements","entities","branches","users","shifts"]
+MODULE = {"enquiries":"care","clients":"care","staff":"care","duties":"care","invoices":"finance","reviews":"care","calls":"reception","visitors":"reception","handovers":"reception",
+          "field-visits":"field","accounts":"finance","transactions":"finance","salaries":"payroll","advances":"payroll","courses":"academy","batches":"academy","students":"academy",
+          "admissions":"academy","faculty":"academy","certificates":"academy","placements":"academy","entities":"entities","branches":"entities","users":"users","shifts":"entities"}
+ROLEMODS = {
+  "owner": None,
+  "branch_manager": {"dashboard","live","care","reception","field","finance","finance.approve","payroll","reports","academy","users"},
+  "finance": {"dashboard","finance","finance.approve","payroll","reports"},
+  "reception": {"dashboard","care","reception"},
+}
+NOCREATE = {"salaries"}
+PAGES = ["/", "/alerts", "/live", "/live/positions", "/attendance-board", "/finance/approvals", "/finance/transfer", "/payroll", "/reports/profit-loss", "/reports/branches", "/academy/documents", "/audit", "/import", "/password", "/verify"]
+
+def run(role, login, pw):
+    s = session(login, pw)
+    mods = ROLEMODS[role]
+    for p in PAGES:
+        hit(s, p, (200,) if role == "owner" else (200, 302, 403), role)
+    for slug in SLUGS:
+        allowed = mods is None or MODULE[slug] in mods
+        if not allowed:
+            hit(s, f"/m/{slug}", (403,), role)
+            continue
+        r = hit(s, f"/m/{slug}", (200,), role)
+        hit(s, f"/m/{slug}?export=csv", (200,), role)
+        if slug not in NOCREATE and slug != "advances" or mods is None:
+            hit(s, f"/m/{slug}/new", (200, 403, 404), role)
+        ids = re.findall(rf'href="/m/{slug}/(\d+)"', r.text)
+        if ids:
+            hit(s, f"/m/{slug}/{ids[0]}", (200,), role)
+            hit(s, f"/m/{slug}/{ids[0]}/edit", (200, 403, 404), role)
+
+if __name__ == "__main__":
+    run("owner", "owner@demo.test", "OwnerPass@123")
+    for role, login in [("branch_manager", "manager@demo.test"), ("finance", "finance@demo.test"), ("reception", "reception@demo.test")]:
+        run(role, login, "Demo@1234")
+    # field roles: field app works, office screens blocked
+    for login in ["field@demo.test", "9000000104"]:
+        s = session(login, "Demo@1234")
+        hit(s, "/field", (200,), login)
+        hit(s, "/m/clients", (403,), login)
+        hit(s, "/", (302,), login)
+    print(f"\n{count} requests, {fails} failures")

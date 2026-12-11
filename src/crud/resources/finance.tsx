@@ -1,0 +1,225 @@
+// Finance: day book, cash & bank accounts, salary register, advances & loans.
+import { F } from '../fields';
+import { Opt } from '../options';
+import { resource } from '../types';
+import { UserError } from '../../lib/app';
+import { ALL_CATEGORIES, INCOME_CATEGORIES } from '../../lib/config';
+import { dmy, enumOptions, inr, label, round2, today } from '../../lib/util';
+import { Badge, Card, Empty } from '../../views/ui';
+import { accountBalance, dupMessage, findDuplicate, record, voucherNo } from '../../services/ledger';
+
+const two = (a: any, b: any) => <>{a ?? '—'}<div class="text-xs text-slate-500">{b ?? ''}</div></>;
+
+export const accounts = resource({
+  slug: 'accounts', table: 'accounts', title: 'Cash & bank accounts', singular: 'Account', module: 'finance', writeModule: 'finance.approve',
+  hasBranch: false, orderBy: 't.entity_id, t.name', select: ', e.code AS entity_code', joins: 'JOIN entities e ON e.id = t.entity_id',
+  fields: () => [
+    F.text('name', 'Account name', { required: true, placeholder: 'South Indian Bank — current a/c' }),
+    F.select('type', 'Type', { cash: 'Cash', bank: 'Bank', upi: 'UPI', wallet: 'Wallet / petty cash' }, { required: true, default: 'bank' }),
+    F.text('account_no_last4', 'Last 4 digits', { maxLength: 4 }),
+    F.number('opening_balance', 'Opening balance (₹)', { min: undefined, default: 0 }),
+    F.date('opening_date', 'Opening balance as of'),
+    F.bool('active', 'Active', { default: 1 }),
+  ],
+  columns: [
+    { key: 'entity_code', label: 'Entity' },
+    { key: 'name', label: 'Account', render: (r) => <>{r.name}{r.account_no_last4 ? <span class="text-xs text-slate-500"> ••{r.account_no_last4}</span> : null}</> },
+    { key: 'type', label: 'Type', render: (r) => label(r.type) },
+    { key: 'balance', label: 'Balance (approved)', render: async (r, app) => <b>{inr(await accountBalance(app, r.id))}</b> },
+    { key: 'active', label: 'Active', render: (r) => (r.active ? 'Yes' : 'No') },
+  ],
+  display: (r) => r.name,
+  panels: async (app, r) => {
+    const rows = await app.db.all(`SELECT * FROM transactions WHERE account_id = ? AND status = 'approved' ORDER BY date DESC, id DESC LIMIT 60`, r.id);
+    const closings = await app.db.all('SELECT * FROM daily_closings WHERE account_id = ? ORDER BY date DESC LIMIT 15', r.id);
+    const bal = await accountBalance(app, r.id);
+    return (
+      <div class="grid gap-4 xl:grid-cols-3">
+        <Card title="Statement (approved, latest 60)" right={<span class="text-sm">Balance <b>{inr(bal)}</b></span>} cls="overflow-x-auto xl:col-span-2">
+          <table class="tbl w-full"><thead><tr><th>Date</th><th>Voucher</th><th>Particulars</th><th class="text-right">In</th><th class="text-right">Out</th></tr></thead><tbody>
+            {rows.length ? rows.map((t) => (
+              <tr><td>{dmy(t.date)}</td><td><a class="text-teal-700" href={`/m/transactions/${t.id}`}>{t.voucher_no}</a></td><td>{two(ALL_CATEGORIES[t.category] ?? label(t.category), t.party_name)}</td>
+                <td class="text-right text-emerald-700">{t.direction === 'in' ? inr(t.amount) : ''}</td><td class="text-right text-rose-700">{t.direction === 'out' ? inr(t.amount) : ''}</td></tr>
+            )) : <Empty cols={5} text="No approved entries." />}
+          </tbody></table>
+        </Card>
+        <div class="space-y-4">
+          {app.can('finance.approve') ? (
+            <form method="post" enctype="multipart/form-data" action={`/accounts/${r.id}/close-day`} class="card space-y-3 p-4">
+              <h2 class="font-semibold">Daily closing / reconciliation</h2>
+              <p class="text-xs text-slate-500">Enter the cash counted or the bank statement balance. Any difference alerts the owner.</p>
+              <div><label class="text-xs text-slate-500">Date</label><input type="date" name="date" value={today()} class="inp" /></div>
+              <div><label class="text-xs text-slate-500">Actual balance (₹)</label><input type="number" step="0.01" name="actual_balance" class="inp" required /></div>
+              <div><label class="text-xs text-slate-500">Statement / photo</label><input type="file" name="evidence" class="inp" /></div>
+              <input name="notes" class="inp" placeholder="Notes" />
+              <button class="btn btn-p">Close day</button>
+            </form>
+          ) : null}
+          <Card title="Recent closings">
+            <div class="px-4 pb-4">{closings.length ? closings.map((c) => <div class="flex justify-between border-t py-1 text-sm"><span>{dmy(c.date)}</span><span class={Math.abs(c.difference) >= 1 ? 'font-medium text-rose-600' : 'text-emerald-700'}>{Math.abs(c.difference) >= 1 ? `Diff ${inr(c.difference)}` : 'Matched'}</span></div>) : <p class="text-sm text-slate-500">No closings yet.</p>}</div>
+          </Card>
+        </div>
+      </div>
+    );
+  },
+});
+
+export const transactions = resource({
+  slug: 'transactions', table: 'transactions', title: 'Day book (receipts & payments)', singular: 'Entry', module: 'finance', headOffice: true,
+  search: ['t.voucher_no', 't.reference', 't.party_name', 't.description'], orderBy: 't.date DESC, t.id DESC',
+  select: ', a.name AS account_name, u.name AS creator_name', joins: 'JOIN accounts a ON a.id = t.account_id LEFT JOIN users u ON u.id = t.created_by',
+  fields: () => [
+    F.date('date', 'Date', { required: true, default: today() }),
+    F.select('direction', 'Type', { in: 'Receipt (money in)', out: 'Payment (money out)' }, { required: true }),
+    F.select('category', 'Category', ALL_CATEGORIES, { required: true }),
+    F.number('amount', 'Amount (₹)', { required: true, min: 1, max: 10000000 }),
+    F.select('account_id', 'Cash / bank account', Opt.accounts, { required: true }),
+    F.select('mode', 'Mode', { cash: 'Cash', upi: 'UPI / GPay', neft: 'NEFT / IMPS', cheque: 'Cheque', card: 'Card' }),
+    F.text('reference', 'Reference / UTR'),
+    F.text('party_name', 'Received from / paid to'),
+    F.select('party_type', 'Party type', enumOptions(['client', 'staff', 'student', 'faculty', 'vendor', 'other'])),
+    F.select('batch_id', 'Academy batch (for batch P&L)', Opt.batches),
+    F.textarea('description', 'Narration'),
+    F.file('attachment_key', 'Bill / proof'),
+    F.bool('allow_duplicate', 'This is not a duplicate (override the duplicate check)', { virtual: true }),
+  ],
+  columns: [
+    { key: 'date', label: 'Date', render: (r) => two(dmy(r.date), <span class="font-mono">{r.voucher_no}</span>) },
+    { key: 'category', label: 'Category', render: (r) => two(ALL_CATEGORIES[r.category] ?? label(r.category), r.party_name) },
+    { key: 'account_name', label: 'Account' },
+    { key: 'in', label: 'Receipt', render: (r) => (r.direction === 'in' ? <span class="font-medium text-emerald-700">{inr(r.amount)}</span> : '') },
+    { key: 'out', label: 'Payment', render: (r) => (r.direction === 'out' ? <span class="font-medium text-rose-700">{inr(r.amount)}</span> : '') },
+    { key: 'status', label: 'Status', render: (r) => <Badge v={r.status} /> },
+    { key: 'creator_name', label: 'By' },
+  ],
+  filters: {
+    direction: ['Type', { in: 'Receipts', out: 'Payments' }],
+    status: ['Status', enumOptions(['draft', 'approved', 'rejected', 'void'])],
+    category: ['Category', ALL_CATEGORIES],
+    account_id: ['Account', Opt.accounts],
+  },
+  where: (_a, q) => {
+    const parts: string[] = []; const params: any[] = [];
+    if (q.get('from')) { parts.push('t.date >= ?'); params.push(q.get('from')); }
+    if (q.get('to')) { parts.push('t.date <= ?'); params.push(q.get('to')); }
+    return parts.length ? { sql: parts.join(' AND '), params } : null;
+  },
+  beforeSave: async (app, d, rec, form) => {
+    if (rec && rec.status !== 'draft') throw new UserError('Approved entries are locked. Reject/void it and record a correct entry.');
+    const acc = await app.db.find('accounts', d.account_id);
+    if (!acc || acc.entity_id !== d.entity_id) throw new UserError('This account belongs to a different entity. Pick an account of the same entity as the branch.');
+    if ((d.category in INCOME_CATEGORIES) !== (d.direction === 'in')) throw new UserError('Category does not match receipt/payment type.');
+    d.amount = round2(d.amount);
+    if (!form.get('allow_duplicate')) {
+      const dup = await findDuplicate(app, { ...(d as any), link_type: rec?.link_type, link_id: rec?.link_id }, rec?.id ?? 0);
+      if (dup) throw new UserError(dupMessage(dup));
+    }
+    if (!rec) { d.voucher_no = await voucherNo(app, d.entity_id, d.direction); d.status = 'draft'; d.created_by = app.user!.id; }
+  },
+  actions: (app, r) => {
+    const a: any[] = [{ label: 'Print voucher', href: `/transactions/${r.id}/print`, blank: true }];
+    if (app.can('finance.approve')) {
+      if (r.status === 'draft') a.push({ label: 'Approve', href: `/transactions/${r.id}/approve`, post: true, style: 'p' });
+      if (['draft', 'approved'].includes(r.status)) a.push({ label: r.status === 'draft' ? 'Reject' : 'Void', href: `/transactions/${r.id}/reject`, post: true, style: 'd', confirm: 'This reverses any linked invoice/fee/salary update. Continue?' });
+    }
+    return a;
+  },
+  display: (r) => `${r.voucher_no} · ${inr(r.amount)}`,
+});
+
+export const salaries = resource({
+  slug: 'salaries', table: 'salaries', title: 'Salary register', singular: 'Salary', module: 'payroll', headOffice: true, canCreate: false, hasEntity: false, hasBranch: false, // owner fields stay as generated
+  search: ['t.payee_name'], orderBy: 't.period_end DESC',
+  fields: () => [
+    F.text('payee_name', 'Payee', { readonly: true }),
+    F.number('units', 'Days / sessions / hours', { readonly: true }),
+    F.number('rate', 'Rate (₹)', { readonly: true }),
+    F.number('gross', 'Gross (₹)', { readonly: true }),
+    F.number('allowances', 'Allowances / incentive (₹)'),
+    F.number('advance_deduction', 'Advance recovery (₹)'),
+    F.number('other_deduction', 'Other deduction (₹)'),
+    F.textarea('breakdown', 'Breakdown / notes'),
+  ],
+  columns: [
+    { key: 'payee_name', label: 'Payee', render: (r) => two(r.payee_name, label(r.payee_type)) },
+    { key: 'period', label: 'Period', render: (r) => `${dmy(r.period_start)} – ${dmy(r.period_end)}` },
+    { key: 'units', label: 'Worked', render: (r) => `${Number(r.units)} ${r.unit_label}` },
+    { key: 'gross', label: 'Gross', render: (r) => inr(r.gross) },
+    { key: 'net', label: 'Net', render: (r) => <b>{inr(r.net)}</b> },
+    { key: 'due_on', label: 'Due', render: (r) => dmy(r.due_on) },
+    { key: 'status', label: 'Status', render: (r) => <Badge v={r.status} /> },
+  ],
+  filters: { status: ['Status', enumOptions(['draft', 'approved', 'paid', 'cancelled'])], payee_type: ['Payee', { staff: 'Staff / nurses', faculty: 'Faculty' }] },
+  scopeSql: (app) => app.access.scope('t', { headOffice: true }),
+  beforeSave: async (_app, d, rec) => {
+    if (!rec || rec.status !== 'draft') throw new UserError('Only draft salaries can be edited.');
+    d.net = round2(Number(rec.gross) + Number(d.allowances ?? 0) - Number(d.advance_deduction ?? 0) - Number(d.other_deduction ?? 0));
+    if (d.net < 0) throw new UserError('Deductions exceed the salary.');
+  },
+  actions: (app, r) => {
+    const a: any[] = [{ label: 'Payslip', href: `/salaries/${r.id}/slip`, blank: true }];
+    if (r.status === 'draft' && app.can('finance.approve')) {
+      a.push({ label: 'Approve', href: `/salaries/${r.id}/approve`, post: true, style: 'p' });
+      a.push({ label: 'Cancel', href: `/salaries/${r.id}/cancel`, post: true, style: 'd', confirm: 'Cancel this salary?' });
+    }
+    return a;
+  },
+  panels: async (app, r) => {
+    if (r.status !== 'approved' || !app.can('finance.approve')) return null;
+    const acc = await Opt.accounts(app);
+    return (
+      <form method="post" action={`/salaries/${r.id}/pay`} class="card max-w-xl space-y-3 p-4">
+        <h2 class="font-semibold">Pay {inr(r.net)} to {r.payee_name}</h2>
+        <div class="grid grid-cols-2 gap-3">
+          <div><label class="text-xs text-slate-500">From account</label><select name="account_id" class="inp" required>{Object.entries(acc).map(([k, v]) => <option value={k}>{v}</option>)}</select></div>
+          <div><label class="text-xs text-slate-500">Date</label><input type="date" name="date" value={today()} class="inp" /></div>
+          <div><label class="text-xs text-slate-500">Mode</label><select name="mode" class="inp"><option value="upi">UPI</option><option value="neft">NEFT</option><option value="cash">Cash</option></select></div>
+          <div><label class="text-xs text-slate-500">Reference / UTR</label><input name="reference" class="inp" /></div>
+        </div>
+        <button class="btn btn-p">Record payment</button>
+      </form>
+    );
+  },
+  display: (r) => `${r.payee_name} · ${dmy(r.period_end)}`,
+});
+
+export const advances = resource({
+  slug: 'advances', table: 'advances', title: 'Advances & staff loans', singular: 'Advance', module: 'payroll', headOffice: true, canEdit: false,
+  search: ['t.payee_name'], orderBy: 't.date DESC',
+  fields: () => [
+    F.select('payee', 'Paid to', async (app) => {
+      const s = await Opt.staff(app);
+      const f = await Opt.faculty(app);
+      return { ...Object.fromEntries(Object.entries(s).map(([k, v]) => [`staff:${k}`, `Staff · ${v}`])), ...Object.fromEntries(Object.entries(f).map(([k, v]) => [`faculty:${k}`, `Faculty · ${v}`])) };
+    }, { required: true, virtual: true }),
+    F.select('kind', 'Kind', { advance: 'Salary advance (recover from next salary)', loan: 'Loan (recover in instalments)' }, { required: true, default: 'advance' }),
+    F.date('date', 'Date', { required: true, default: today() }),
+    F.number('amount', 'Amount (₹)', { required: true, min: 1 }),
+    F.select('account_id', 'Paid from account', Opt.accounts, { required: true, virtual: true }),
+    F.textarea('notes', 'Notes'),
+  ],
+  columns: [
+    { key: 'date', label: 'Date', render: (r) => dmy(r.date) },
+    { key: 'payee_name', label: 'Payee', render: (r) => two(r.payee_name, label(r.payee_type)) },
+    { key: 'kind', label: 'Kind', render: (r) => label(r.kind) },
+    { key: 'amount', label: 'Amount', render: (r) => inr(r.amount) },
+    { key: 'recovered', label: 'Recovered', render: (r) => inr(r.recovered) },
+    { key: 'balance', label: 'Balance', render: (r) => <b class={r.amount - r.recovered > 0 ? 'text-rose-600' : ''}>{inr(r.amount - r.recovered)}</b> },
+  ],
+  beforeSave: async (app, d, _rec, form) => {
+    const [type, id] = String(form.get('payee')).split(':');
+    const p = await app.db.find(type === 'staff' ? 'staff_members' : 'faculties', Number(id));
+    if (!p) throw new UserError('Choose who received the advance.');
+    Object.assign(d, { payee_type: type, payee_id: p.id, payee_name: p.name });
+    const acc = await app.db.find('accounts', Number(form.get('account_id')));
+    if (!acc || acc.entity_id !== d.entity_id) throw new UserError('Pay from an account of the same entity as the branch.');
+  },
+  afterSave: async (app, id, d, _c, form) => {
+    const tx = await record(app, {
+      entity_id: d.entity_id, branch_id: d.branch_id, account_id: Number(form.get('account_id')), date: d.date, direction: 'out', category: 'staff_advance',
+      amount: d.amount, party_name: d.payee_name, party_type: d.payee_type, party_id: d.payee_id, link_type: 'advance', link_id: id, description: `${label(d.kind)} — ${d.notes ?? ''}`,
+    });
+    await app.db.update('advances', id, { transaction_id: tx });
+  },
+  display: (r) => `${r.payee_name} · ${inr(r.amount)}`,
+});

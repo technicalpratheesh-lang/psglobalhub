@@ -1,0 +1,36 @@
+# CareHub ERP — Cloudflare Worker configuration
+# 1. npx wrangler d1 create carehub          -> paste database_id below
+# 2. npx wrangler r2 bucket create carehub-files
+# 3. npx wrangler secret put SESSION_SECRET  (any long random string)
+name = "carehub"
+main = "src/index.tsx"
+compatibility_date = "2024-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "carehub"
+database_id = "10858d66-7cf9-4efe-a6d3-143866bc2692" # <- replace with your D1 id
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "carehub-files"
+
+[vars]
+APP_NAME = "CareHub ERP"
+TIMEZONE = "Asia/Kolkata"
+GEOFENCE_METERS = "300"
+PING_SECONDS = "30"
+ALLOW_DEMO = "false"   # "true" only on a test copy: enables Organisation > Load demo data
+
+# Daily jobs (UTC). 02:00 UTC = 07:30 IST reminders; 05:00 UTC = 10:30 IST missed check-ins; 20:45 UTC = 02:15 IST clean-up
+[triggers]
+crons = ["0 2 * * *", "30 2 * * *", "0 5 * * *", "45 20 * * *"]
+
+[observability]
+enabled = true

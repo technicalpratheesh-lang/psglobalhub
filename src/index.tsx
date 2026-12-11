@@ -1,0 +1,162 @@
+// CareHub ERP — Cloudflare Worker entry point.
+import { Hono } from 'hono';
+import { csrf } from 'hono/csrf';
+import { secureHeaders } from 'hono/secure-headers';
+import { HTTPException } from 'hono/http-exception';
+import { App, UserError, type Env } from './lib/app';
+import { Db } from './lib/db';
+import { Access } from './lib/access';
+import { loadSession } from './lib/auth';
+import { page } from './lib/render';
+import { BarePage } from './views/layout';
+import { REGISTRY } from './crud/registry';
+import { findScoped, formPage, listPage, save, showPage } from './crud/engine';
+import { runCron } from './services/cron';
+import type { HonoEnv } from './routes/_shared';
+import { need } from './routes/_shared';
+import authRoutes from './routes/auth';
+import dashboard from './routes/dashboard';
+import live from './routes/live';
+import field from './routes/field';
+import ops from './routes/ops';
+import finance from './routes/finance';
+import reports from './routes/reports';
+import academy from './routes/academy';
+import portal from './routes/portal';
+import system from './routes/system';
+import api from './routes/api';
+
+const app = new Hono<HonoEnv>();
+
+app.use('*', secureHeaders({ contentSecurityPolicy: undefined, crossOriginEmbedderPolicy: false }));
+
+/* Request context: database, signed-in user, access rules, flash messages */
+app.use('*', async (c, next) => {
+  const db = new Db(c.env.DB);
+  const isApi = c.req.path.startsWith('/api/');
+  const s = isApi ? null : await loadSession(c, db);
+  const access = await Access.load(db, s?.user ?? null, s?.session.scope_entity_id ?? null, s?.session.scope_branch_id ?? null);
+  const ctx = new App(c.env, db, access, c);
+  ctx.sessionId = s?.session.id ?? null;
+  if (!isApi && c.req.method === 'GET') ctx.readFlash();
+  c.set('app', ctx);
+  await next();
+});
+
+/* Forms must come from this site (the mobile API uses bearer tokens instead) */
+app.use('*', async (c, next) => (c.req.path.startsWith('/api/') ? next() : csrf()(c, next)));
+
+app.route('/api/v1', api);
+for (const r of [authRoutes, dashboard, live, field, ops, finance, reports, academy, portal, system]) app.route('/', r);
+
+/* ---------- Generic module screens: /m/<slug> ---------- */
+const res = (slug: string) => {
+  const r = REGISTRY[slug];
+  if (!r) throw new HTTPException(404, { message: 'Not found.' });
+  return r;
+};
+const canWrite = (c: any, r: any) => {
+  if (!c.get('app').can(r.writeModule ?? r.module)) throw new HTTPException(403, { message: 'You can view but not change this.' });
+};
+const mustOpen = (c: any, slug: string) => {
+  const r = res(slug);
+  if (!c.get('app').user) throw new HTTPException(401);
+  if (!c.get('app').can(r.module)) throw new HTTPException(403, { message: 'You do not have access to this section.' });
+  return r;
+};
+
+app.get('/m/:slug', async (c) => listPage(c.get('app'), mustOpen(c, c.req.param('slug'))));
+
+app.get('/m/:slug/new', async (c) => {
+  const r = mustOpen(c, c.req.param('slug'));
+  canWrite(c, r);
+  if (!r.canCreate) throw new HTTPException(404);
+  return formPage(c.get('app'), r, null);
+});
+
+app.post('/m/:slug', async (c) => {
+  const a = c.get('app');
+  const r = mustOpen(c, c.req.param('slug'));
+  canWrite(c, r);
+  if (!r.canCreate) throw new HTTPException(404);
+  const f = await c.req.formData();
+  const out = await save(a, r, null, f);
+  if (!out.ok) return formPage(a, r, null, out.values, out.errors, 422);
+  return a.back({ ok: `${r.singular} saved.`, ...(out.warn ? { warn: out.warn } : {}) }, `/m/${r.slug}/${out.id}`);
+});
+
+app.get('/m/:slug/:id{[0-9]+}', async (c) => {
+  const a = c.get('app');
+  const r = mustOpen(c, c.req.param('slug'));
+  const row = await findScoped(a, r, c.req.param('id'));
+  if (!row) throw new HTTPException(404, { message: 'Not found, or not in your branches.' });
+  return showPage(a, r, row);
+});
+
+app.get('/m/:slug/:id{[0-9]+}/edit', async (c) => {
+  const a = c.get('app');
+  const r = mustOpen(c, c.req.param('slug'));
+  canWrite(c, r);
+  if (!r.canEdit) throw new HTTPException(404);
+  const row = await findScoped(a, r, c.req.param('id'));
+  if (!row) throw new HTTPException(404);
+  return formPage(a, r, row);
+});
+
+app.post('/m/:slug/:id{[0-9]+}', async (c) => {
+  const a = c.get('app');
+  const r = mustOpen(c, c.req.param('slug'));
+  canWrite(c, r);
+  if (!r.canEdit) throw new HTTPException(404);
+  const row = await findScoped(a, r, c.req.param('id'));
+  if (!row) throw new HTTPException(404);
+  const out = await save(a, r, row, await c.req.formData());
+  if (!out.ok) return formPage(a, r, row, out.values, out.errors, 422);
+  return a.back({ ok: 'Changes saved.' }, `/m/${r.slug}/${row.id}`);
+});
+
+app.post('/m/:slug/:id{[0-9]+}/delete', async (c) => {
+  const a = c.get('app');
+  const r = mustOpen(c, c.req.param('slug'));
+  canWrite(c, r);
+  if (!r.canDelete) throw new HTTPException(404);
+  const row = await findScoped(a, r, c.req.param('id'));
+  if (!row) throw new HTTPException(404);
+  await a.remove(r.table, row.id);
+  return a.back({ ok: `${r.singular} deleted.` }, `/m/${r.slug}`);
+});
+void need;
+
+/* ---------- Errors ---------- */
+app.onError(async (err, c) => {
+  const a = c.get('app');
+  if (err instanceof UserError) {
+    if (c.req.method === 'POST' && a) return a.back({ errors: err.list });
+    return c.text(err.message, 422);
+  }
+  if (err instanceof HTTPException) {
+    if (err.status === 401) return c.redirect('/login');
+    if (err.status === 403 && c.req.path.startsWith('/m/') === false && c.req.header('accept')?.includes('application/json')) return c.json({ message: err.message }, 403);
+    const msg = err.message || (err.status === 404 ? 'Page not found.' : 'Not allowed.');
+    if (a?.user) return page(a, `Error ${err.status}`, <div class="card mx-auto mt-10 max-w-lg p-8 text-center"><div class="text-4xl font-bold text-slate-300">{err.status}</div><p class="mt-2 text-slate-600">{msg}</p><a href="/" class="btn btn-g mt-4">Back to dashboard</a></div>, { status: err.status });
+    return c.html(<BarePage title={`Error ${err.status}`} appName={c.env.APP_NAME}><div class="p-10 text-center"><h1 class="text-xl">{err.status}</h1><p>{msg}</p><a href="/login" class="underline">Sign in</a></div></BarePage>, err.status);
+  }
+  console.error(err);
+  return c.text('Something went wrong. Please try again; if it continues, contact the administrator.', 500);
+});
+
+app.notFound((c) => {
+  const a = c.get('app');
+  if (a?.user) return page(a, 'Not found', <div class="card mx-auto mt-10 max-w-lg p-8 text-center"><div class="text-4xl font-bold text-slate-300">404</div><p class="mt-2 text-slate-600">Page not found.</p><a href="/" class="btn btn-g mt-4">Back to dashboard</a></div>, { status: 404 });
+  return c.redirect('/login');
+});
+
+export default {
+  fetch: app.fetch,
+  /** Cloudflare Cron Triggers (wrangler.toml [triggers]) */
+  async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    const db = new Db(env.DB);
+    const a = new App(env, db, await Access.load(db, null));
+    ctx.waitUntil(runCron(a, event.cron).then((m) => console.log(`cron ${event.cron}: ${m}`)));
+  },
+};

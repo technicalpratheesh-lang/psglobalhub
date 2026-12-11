@@ -1,0 +1,483 @@
+// Care operations: enquiries, clients, staff, duties, invoices, reviews.
+import { F } from '../fields';
+import { Opt } from '../options';
+import { resource } from '../types';
+import { UserError } from '../../lib/app';
+import { ENQUIRY_SOURCES, SERVICE_TYPES } from '../../lib/config';
+import { addDays, dmy, enumOptions, inr, label, minDate, maxDate, timeIst, today, truncate } from '../../lib/util';
+import { Badge, Card, Empty } from '../../views/ui';
+import { cycleFor, daysWorked, advanceBalance } from '../../services/payroll';
+import { liveStatus } from '../../services/field';
+import { ago } from '../../lib/util';
+
+const two = (a: any, b: any) => <>{a ?? '—'}<div class="text-xs text-slate-500">{b ?? ''}</div></>;
+
+/* ============================ ENQUIRIES ============================ */
+export const enquiries = resource({
+  slug: 'enquiries', table: 'enquiries', title: 'Enquiries', singular: 'Enquiry', module: 'care',
+  search: ['t.name', 't.phone', 't.enquiry_code', 't.location'], codeField: 'enquiry_code', codeType: 'EQ', hasCreatedBy: true,
+  select: ', b.name AS branch_name', joins: 'LEFT JOIN branches b ON b.id = t.branch_id',
+  fields: () => [
+    F.text('name', 'Name', { required: true }),
+    F.tel('phone', 'Phone', { required: true }),
+    F.text('location', 'Location / area'),
+    F.select('interest', 'Interested in', enumOptions(['care_service', 'staff_job', 'academy_course', 'other']), { required: true, default: 'care_service' }),
+    F.select('service_type', 'Service', SERVICE_TYPES),
+    F.select('source', 'Source', ENQUIRY_SOURCES),
+    F.text('campaign', 'Campaign / ad'),
+    F.select('status', 'Status', enumOptions(['new', 'contacted', 'follow_up', 'converted', 'lost']), { required: true, default: 'new' }),
+    F.date('follow_up_on', 'Next follow-up'),
+    F.select('assigned_to', 'Assigned to', (app) => Opt.users(app, ['reception', 'care_coordinator', 'branch_manager', 'entity_admin', 'owner'])),
+    F.bool('is_test', 'Test entry — exclude from reports'),
+    F.textarea('notes', 'Notes'),
+  ],
+  columns: [
+    { key: 'enquiry_code', label: 'Code' },
+    { key: 'created_at', label: 'Received', render: (r) => dmy(r.created_at, true) },
+    { key: 'name', label: 'Name', render: (r) => two(r.name, r.phone) },
+    { key: 'interest', label: 'Interest', render: (r) => two(label(r.interest), SERVICE_TYPES[r.service_type] ?? '') },
+    { key: 'source', label: 'Source', render: (r) => ENQUIRY_SOURCES[r.source] ?? label(r.source) },
+    { key: 'status', label: 'Status', render: (r) => <><Badge v={r.status} />{r.is_test ? <> <Badge v="test" tone="slate" /></> : null}</> },
+    { key: 'follow_up_on', label: 'Follow-up', render: (r) => r.follow_up_on ? <span class={r.follow_up_on < today() && !['converted', 'lost'].includes(r.status) ? 'font-medium text-rose-600' : ''}>{dmy(r.follow_up_on)}</span> : '—' },
+    { key: 'branch_name', label: 'Branch' },
+  ],
+  filters: {
+    status: ['Status', enumOptions(['new', 'contacted', 'follow_up', 'converted', 'lost'])],
+    interest: ['Interest', enumOptions(['care_service', 'staff_job', 'academy_course', 'other'])],
+    source: ['Source', ENQUIRY_SOURCES],
+  },
+  where: (_app, q) => {
+    const parts: string[] = [];
+    const params: any[] = [];
+    if (q.get('due') === '1') { parts.push(`t.follow_up_on <= ? AND t.status NOT IN ('converted','lost')`); params.push(today()); }
+    if (q.get('tests') !== '1') parts.push('t.is_test = 0');
+    return parts.length ? { sql: parts.join(' AND '), params } : null;
+  },
+  display: (r) => `${r.enquiry_code} · ${r.name}`,
+  actions: (app, r) => {
+    const a: any[] = [{ label: 'Call', href: `tel:${r.phone}` }, { label: 'WhatsApp', href: `https://wa.me/91${String(r.phone).replace(/\D/g, '').slice(-10)}`, blank: true }];
+    if (r.status !== 'converted') {
+      if (r.interest === 'academy_course' && app.can('academy')) a.push({ label: 'Convert to student', href: `/enquiries/${r.id}/convert/student`, post: true, style: 'p' });
+      else if (r.interest === 'staff_job') a.push({ label: 'Register as staff', href: `/enquiries/${r.id}/convert/staff`, post: true, style: 'p' });
+      else a.push({ label: 'Convert to client', href: `/enquiries/${r.id}/convert/client`, post: true, style: 'p' });
+    }
+    return a;
+  },
+  panels: async (app, r) => {
+    const calls = await app.db.all('SELECT c.*, u.name AS user_name FROM call_logs c LEFT JOIN users u ON u.id = c.user_id WHERE c.phone = ? ORDER BY c.called_at DESC LIMIT 20', r.phone);
+    return (
+      <Card title="Calls with this number" right={app.can('reception') ? <a class="text-sm text-teal-700" href={`/m/calls/new?phone=${encodeURIComponent(r.phone)}&caller_name=${encodeURIComponent(r.name)}&enquiry_id=${r.id}&direction=outgoing&purpose=follow_up`}>+ Log a call</a> : null}>
+        <table class="tbl w-full"><tbody>
+          {calls.length ? calls.map((c) => <tr><td>{dmy(c.called_at, true)}</td><td>{label(c.direction)}</td><td>{c.user_name}</td><td>{c.notes}</td></tr>) : <Empty text="No calls logged yet." />}
+        </tbody></table>
+      </Card>
+    );
+  },
+});
+
+/* ============================ CLIENTS ============================ */
+export const clients = resource({
+  slug: 'clients', table: 'clients', title: 'Clients', singular: 'Client', module: 'care',
+  search: ['t.name', 't.phone', 't.alt_phone', 't.client_code', 't.legacy_id', 't.patient_name', 't.location'], codeField: 'client_code', codeType: 'CL',
+  select: ', b.name AS branch_name', joins: 'LEFT JOIN branches b ON b.id = t.branch_id',
+  fields: () => [
+    F.text('name', 'Client / payer name', { required: true }),
+    F.tel('phone', 'Phone', { required: true }),
+    F.tel('alt_phone', 'Alternate phone'),
+    F.email('email', 'Email'),
+    F.select('kind', 'Client type', { family: 'Family / individual', institution: 'Hospital / institution (DearCare Services)' }, { required: true, default: 'family' }),
+    F.select('status', 'Status', enumOptions(['active', 'prospect', 'paused', 'closed']), { required: true, default: 'active' }),
+    F.section('Patient'),
+    F.text('patient_name', 'Patient name'),
+    F.number('patient_age', 'Age', { integer: true, max: 120 }),
+    F.select('patient_gender', 'Gender', enumOptions(['female', 'male', 'other'])),
+    F.select('service_type', 'Service needed', SERVICE_TYPES),
+    F.textarea('condition', 'Condition / care needs'),
+    F.section('Location'),
+    F.textarea('address', 'Address'),
+    F.text('location', 'Area / landmark'),
+    F.number('lat', 'Latitude', { min: -90, max: 90, help: 'Used for the check-in geofence. Long-press the house in Google Maps and copy the numbers.' }),
+    F.number('lng', 'Longitude', { min: -180, max: 180 }),
+    F.text('source', 'Source'),
+    F.text('legacy_id', 'Old register number', { maxLength: 40 }),
+    F.textarea('notes', 'Notes'),
+  ],
+  columns: [
+    { key: 'client_code', label: 'Code', render: (r) => two(r.client_code, r.legacy_id ? `Old #${r.legacy_id}` : '') },
+    { key: 'name', label: 'Client', render: (r) => two(r.name, r.phone) },
+    { key: 'patient_name', label: 'Patient' },
+    { key: 'service_type', label: 'Service', render: (r) => SERVICE_TYPES[r.service_type] ?? label(r.service_type) },
+    { key: 'location', label: 'Area' },
+    { key: 'status', label: 'Status', render: (r) => <Badge v={r.status} /> },
+    { key: 'branch_name', label: 'Branch' },
+  ],
+  filters: { status: ['Status', enumOptions(['active', 'prospect', 'paused', 'closed'])], service_type: ['Service', SERVICE_TYPES], kind: ['Type', enumOptions(['family', 'institution'])] },
+  display: (r) => `${r.name} · ${r.client_code}`,
+  actions: (_app, r) => {
+    const a: any[] = [{ label: 'New duty', href: `/m/duties/new?client_id=${r.id}`, style: 'p' }, { label: 'Add review', href: `/m/reviews/new?client_id=${r.id}` }];
+    if (r.lat && r.lng) a.push({ label: 'Map', href: `https://www.google.com/maps?q=${r.lat},${r.lng}`, blank: true });
+    return a;
+  },
+  panels: async (app, r) => {
+    const duties = await app.db.all('SELECT a.*, s.name AS staff_name FROM assignments a JOIN staff_members s ON s.id = a.staff_member_id WHERE a.client_id = ? ORDER BY a.start_date DESC', r.id);
+    const invoices = await app.db.all('SELECT * FROM invoices WHERE client_id = ? ORDER BY id DESC LIMIT 20', r.id);
+    const reviews = await app.db.all('SELECT v.*, s.name AS staff_name FROM client_reviews v LEFT JOIN staff_members s ON s.id = v.staff_member_id WHERE v.client_id = ? ORDER BY v.reviewed_on DESC LIMIT 20', r.id);
+    const outstanding = Number(await app.db.value(`SELECT COALESCE(SUM(amount - paid_amount),0) FROM invoices WHERE client_id = ? AND status IN ('issued','partly_paid')`, r.id));
+    return (
+      <div class="grid gap-4 xl:grid-cols-2">
+        <Card title="Duties" right={<a href={`/m/duties/new?client_id=${r.id}`} class="text-sm text-teal-700">+ New duty</a>} cls="overflow-x-auto">
+          <table class="tbl w-full"><thead><tr><th>Duty</th><th>Staff</th><th>Period</th><th>Rate/day</th><th>Status</th></tr></thead><tbody>
+            {duties.length ? duties.map((d) => <tr><td><a class="text-teal-700" href={`/m/duties/${d.id}`}>{d.duty_code}</a></td><td>{d.staff_name}</td><td>{dmy(d.start_date)} → {d.end_date ? dmy(d.end_date) : 'now'}</td><td>{inr(d.client_rate)}</td><td><Badge v={d.status} /></td></tr>) : <Empty cols={5} text="No duties yet." />}
+          </tbody></table>
+        </Card>
+        <Card title="Invoices" right={<span class="text-sm">Outstanding <b class="text-rose-600">{inr(outstanding)}</b></span>} cls="overflow-x-auto">
+          <table class="tbl w-full"><thead><tr><th>Invoice</th><th>Period</th><th>Amount</th><th>Balance</th><th>Status</th></tr></thead><tbody>
+            {invoices.length ? invoices.map((i) => <tr><td><a class="text-teal-700" href={`/m/invoices/${i.id}`}>{i.invoice_no}</a></td><td>{i.period_start ? `${dmy(i.period_start)} – ${dmy(i.period_end)}` : '—'}</td><td>{inr(i.amount)}</td><td>{inr(i.amount - i.paid_amount)}</td><td><Badge v={i.status} /></td></tr>) : <Empty cols={5} text="No invoices." />}
+          </tbody></table>
+        </Card>
+        <Card title="Reviews & complaints" cls="overflow-x-auto xl:col-span-2">
+          <table class="tbl w-full"><thead><tr><th>Date</th><th>Type</th><th>Staff</th><th>Score</th><th>Comments</th></tr></thead><tbody>
+            {reviews.length ? reviews.map((v) => <tr><td>{dmy(v.reviewed_on)}</td><td>{label(v.review_type)}</td><td>{v.staff_name}</td><td>{v.client_score == null ? '—' : Number(v.client_score) + Number(v.office_score ?? 0)}</td><td>{truncate(v.comments, 140)}</td></tr>) : <Empty cols={5} text="No reviews yet." />}
+          </tbody></table>
+        </Card>
+      </div>
+    );
+  },
+});
+
+/* ============================ STAFF ============================ */
+export const staff = resource({
+  slug: 'staff', table: 'staff_members', title: 'Staff / nurses', singular: 'Staff member', module: 'care',
+  search: ['t.name', 't.phone', 't.staff_code', 't.legacy_id', 't.home_area', 't.district'], codeField: 'staff_code', codeType: 'ST',
+  select: `, b.name AS branch_name, (SELECT c.name FROM assignments a JOIN clients c ON c.id = a.client_id WHERE a.staff_member_id = t.id AND a.status = 'active' ORDER BY a.start_date DESC LIMIT 1) AS duty_client`,
+  joins: 'LEFT JOIN branches b ON b.id = t.branch_id',
+  fields: () => [
+    F.text('name', 'Full name', { required: true }),
+    F.tel('phone', 'Phone', { required: true }),
+    F.tel('alt_phone', 'Family / alternate phone'),
+    F.select('gender', 'Gender', enumOptions(['female', 'male', 'other'])),
+    F.date('dob', 'Date of birth'),
+    F.text('designation', 'Designation', { default: 'Home Nurse', maxLength: 100 }),
+    F.select('service_type', 'Main service', SERVICE_TYPES),
+    F.select('grade', 'Grade', { A: 'A', B: 'B', 'C+': 'C+', C: 'C' }),
+    F.select('employment', 'Employment', enumOptions(['permanent', 'temporary', 'trainee', 'part_time']), { required: true, default: 'temporary' }),
+    F.select('status', 'Status', enumOptions(['available', 'on_duty', 'leave', 'inactive']), { required: true, default: 'available' }),
+    F.number('daily_rate', 'Default pay per day (₹)'),
+    F.number('experience_years', 'Experience (years)', { integer: true, max: 60 }),
+    F.text('languages', 'Languages'),
+    F.textarea('skills', 'Skills (e.g. catheter care, Ryles tube, bed-sore care)'),
+    F.section('Address'),
+    F.textarea('address', 'Address'),
+    F.text('home_area', 'Home area'),
+    F.text('district', 'District'),
+    F.text('state', 'State', { default: 'Kerala' }),
+    F.section('Documents & verification'),
+    F.file('photo_key', 'Photo', { imageOnly: true }),
+    F.file('aadhaar_key', 'Aadhaar (front & back, PDF/photo)'),
+    F.select('verification', 'Verification', enumOptions(['pending', 'verified', 'rejected']), { required: true, default: 'pending' }),
+    F.text('bank_details', 'Bank / UPI for salary'),
+    F.date('joined_on', 'Joined on'),
+    F.text('legacy_id', 'Old register number', { maxLength: 40 }),
+    F.textarea('notes', 'Notes'),
+  ],
+  columns: [
+    { key: 'staff_code', label: 'Code', render: (r) => two(r.staff_code, r.legacy_id ? `Old #${r.legacy_id}` : '') },
+    { key: 'name', label: 'Name', render: (r) => two(r.name, r.phone) },
+    { key: 'designation', label: 'Role', render: (r) => `${r.designation}${r.grade ? ' · ' + r.grade : ''}` },
+    { key: 'employment', label: 'Type', render: (r) => label(r.employment) },
+    { key: 'status', label: 'Status', render: (r) => <><Badge v={r.status} />{r.verification !== 'verified' ? <> <Badge v="unverified" tone="amber" /></> : null}</> },
+    { key: 'duty_client', label: 'Current duty' },
+    { key: 'district', label: 'District' },
+    { key: 'branch_name', label: 'Branch' },
+  ],
+  filters: {
+    status: ['Status', enumOptions(['available', 'on_duty', 'leave', 'inactive'])],
+    employment: ['Type', enumOptions(['permanent', 'temporary', 'trainee', 'part_time'])],
+    service_type: ['Service', SERVICE_TYPES],
+    verification: ['Verification', enumOptions(['pending', 'verified', 'rejected'])],
+  },
+  display: (r) => `${r.name} · ${r.staff_code}`,
+  actions: (app, r) => {
+    const a: any[] = [{ label: 'Assign duty', href: `/m/duties/new?staff_member_id=${r.id}`, style: 'p' }];
+    if (!r.user_id && (app.can('users') || app.can('care'))) a.push({ label: 'Create field-app login', href: `/people/staff/${r.id}/login`, post: true, confirm: 'Create a login for this staff member using their phone number?' });
+    return a;
+  },
+  panels: async (app, r) => {
+    const since = addDays(today(), -45);
+    const duties = await app.db.all('SELECT a.*, c.name AS client_name FROM assignments a JOIN clients c ON c.id = a.client_id WHERE a.staff_member_id = ? ORDER BY a.start_date DESC LIMIT 30', r.id);
+    const att = await app.db.all('SELECT * FROM attendances WHERE staff_member_id = ? AND date >= ? ORDER BY date DESC', r.id, since);
+    const reviews = await app.db.all('SELECT v.*, c.name AS client_name FROM client_reviews v JOIN clients c ON c.id = v.client_id WHERE v.staff_member_id = ? ORDER BY v.reviewed_on DESC LIMIT 10', r.id);
+    const salaries = await app.db.all(`SELECT * FROM salaries WHERE payee_type = 'staff' AND payee_id = ? ORDER BY period_end DESC LIMIT 12`, r.id);
+    const login = r.user_id ? await app.db.find('users', r.user_id) : null;
+    const worked = att.reduce((s, a) => s + (a.status === 'present' ? 1 : a.status === 'half_day' ? 0.5 : 0), 0);
+    const scored = reviews.filter((v) => v.client_score != null);
+    const avg = scored.length ? Math.round(scored.reduce((s, v) => s + Number(v.client_score) + Number(v.office_score ?? 0), 0) / scored.length * 10) / 10 : null;
+    const adv = await advanceBalance(app, 'staff', r.id);
+    const photo = await app.fileUrl(r.photo_key);
+    const tone: Record<string, string> = { present: 'bg-emerald-100 text-emerald-800', half_day: 'bg-amber-100 text-amber-800', absent: 'bg-rose-100 text-rose-800', leave: 'bg-slate-200', replacement: 'bg-sky-100' };
+    return (
+      <>
+        <div class="grid gap-3 sm:grid-cols-4">
+          <div class="card p-4"><div class="text-xs text-slate-500">Days worked (45 days)</div><div class="text-2xl font-semibold">{worked}</div></div>
+          <div class="card p-4"><div class="text-xs text-slate-500">Average review</div><div class={`text-2xl font-semibold ${avg !== null && avg < 60 ? 'text-rose-600' : 'text-emerald-700'}`}>{avg ?? '—'}<span class="text-sm text-slate-400">/100</span></div></div>
+          <div class="card p-4"><div class="text-xs text-slate-500">Advance balance</div><div class={`text-2xl font-semibold ${adv > 0 ? 'text-rose-600' : ''}`}>{inr(adv)}</div></div>
+          <div class="card p-4"><div class="text-xs text-slate-500">Field-app login</div><div class="mt-1 text-sm">{login ? <>{login.phone} · <Badge v={liveStatus(login.last_seen_at)} /><div class="text-xs text-slate-500">seen {ago(login.last_seen_at)}</div></> : <span class="text-slate-500">Not created</span>}</div></div>
+        </div>
+        {photo ? <div class="card mt-4 inline-block p-2"><img src={photo} class="h-40 rounded-lg object-cover" alt="Photo" /></div> : null}
+        <div class="mt-4 grid gap-4 xl:grid-cols-2">
+          <Card title="Duty history" cls="overflow-x-auto">
+            <table class="tbl w-full"><thead><tr><th>Duty</th><th>Client</th><th>Period</th><th>Pay/day</th><th>Status</th></tr></thead><tbody>
+              {duties.length ? duties.map((d) => <tr><td><a class="text-teal-700" href={`/m/duties/${d.id}`}>{d.duty_code}</a></td><td>{d.client_name}</td><td>{dmy(d.start_date)} → {d.end_date ? dmy(d.end_date) : 'now'}</td><td>{inr(d.staff_rate)}</td><td><Badge v={d.status} /></td></tr>) : <Empty cols={5} text="No duties." />}
+            </tbody></table>
+          </Card>
+          <Card title="Salaries" cls="overflow-x-auto">
+            <table class="tbl w-full"><thead><tr><th>Period</th><th>Days</th><th>Net</th><th>Status</th></tr></thead><tbody>
+              {salaries.length ? salaries.map((s) => <tr><td><a class="text-teal-700" href={`/m/salaries/${s.id}`}>{dmy(s.period_start)} – {dmy(s.period_end)}</a></td><td>{s.units}</td><td>{inr(s.net)}</td><td><Badge v={s.status} /></td></tr>) : <Empty cols={4} text="No salaries yet." />}
+            </tbody></table>
+          </Card>
+          <Card title="Attendance — last 45 days">
+            <div class="flex flex-wrap gap-1 p-4 pt-0">
+              {att.length ? att.map((a) => <span title={`${dmy(a.date)} · ${label(a.status)}${a.geo_flag ? ' · outside geofence' : ''}`} class={`grid h-8 w-8 place-items-center rounded text-[10px] ${tone[a.status] ?? ''} ${a.geo_flag ? 'ring-2 ring-rose-400' : ''}`}>{a.date.slice(8)}</span>) : <span class="text-sm text-slate-500">No attendance recorded.</span>}
+            </div>
+          </Card>
+          <Card title="Reviews" cls="overflow-x-auto">
+            <table class="tbl w-full"><tbody>
+              {reviews.length ? reviews.map((v) => <tr><td>{dmy(v.reviewed_on)}</td><td>{label(v.review_type)}</td><td>{v.client_name}</td><td><b>{v.client_score == null ? '—' : Number(v.client_score) + Number(v.office_score ?? 0)}</b></td></tr>) : <Empty text="No reviews." />}
+            </tbody></table>
+          </Card>
+        </div>
+      </>
+    );
+  },
+});
+
+/* ============================ DUTIES ============================ */
+export const duties = resource({
+  slug: 'duties', table: 'assignments', title: 'Duties', singular: 'Duty', module: 'care',
+  search: ['t.duty_code', 'c.name', 's.name'], codeField: 'duty_code', codeType: 'DT', orderBy: 't.start_date DESC', hasCreatedBy: true,
+  select: ', c.name AS client_name, c.location AS client_location, s.name AS staff_name, s.phone AS staff_phone, b.name AS branch_name',
+  joins: 'JOIN clients c ON c.id = t.client_id JOIN staff_members s ON s.id = t.staff_member_id LEFT JOIN branches b ON b.id = t.branch_id',
+  fields: () => [
+    F.select('client_id', 'Client', Opt.clients, { required: true }),
+    F.select('staff_member_id', 'Staff member', Opt.staff, { required: true }),
+    F.select('service_type', 'Service', SERVICE_TYPES),
+    F.select('shift', 'Shift', { '24h': '24 hours (live-in)', day_12h: 'Day 12 hours', night_12h: 'Night 12 hours', hourly: 'Hourly / visits' }, { required: true, default: '24h' }),
+    F.date('start_date', 'Start date', { required: true, default: today() }),
+    F.date('end_date', 'End date'),
+    F.number('cycle_days', 'Billing / salary cycle (days)', { required: true, integer: true, min: 1, max: 31, default: 28 }),
+    F.number('client_rate', 'Client charge per day (₹)', { required: true }),
+    F.number('staff_rate', 'Staff pay per day (₹)', { required: true }),
+    F.select('status', 'Status', enumOptions(['active', 'completed', 'cancelled', 'replaced']), { required: true, default: 'active' }),
+    F.select('replaces_id', 'Continues duty (replacement for)', Opt.duties),
+    F.textarea('scope', 'Duty scope agreed with family'),
+    F.textarea('notes', 'Office notes'),
+  ],
+  columns: [
+    { key: 'duty_code', label: 'Duty' },
+    { key: 'client_name', label: 'Client', render: (r) => two(r.client_name, r.client_location) },
+    { key: 'staff_name', label: 'Staff', render: (r) => two(r.staff_name, r.staff_phone) },
+    { key: 'start_date', label: 'Period', render: (r) => `${dmy(r.start_date)} → ${r.end_date ? dmy(r.end_date) : 'ongoing'}` },
+    { key: 'rates', label: 'Rates / day', render: (r) => `${inr(r.client_rate)} / ${inr(r.staff_rate)}` },
+    { key: 'status', label: 'Status', render: (r) => <Badge v={r.status} /> },
+    { key: 'branch_name', label: 'Branch' },
+  ],
+  filters: { status: ['Status', enumOptions(['active', 'completed', 'cancelled', 'replaced'])], shift: ['Shift', enumOptions(['24h', 'day_12h', 'night_12h', 'hourly'])] },
+  display: (r) => `${r.duty_code}${r.client_name ? ' · ' + r.client_name : ''}`,
+  beforeSave: async (app, d, rec) => {
+    const c = await app.db.find('clients', d.client_id);
+    const s = await app.db.find('staff_members', d.staff_member_id);
+    if (!c || !s || c.entity_id !== d.entity_id || s.entity_id !== d.entity_id) throw new UserError('Client, staff and duty must belong to the same entity.');
+    if (d.end_date && d.end_date < d.start_date) throw new UserError('End date is before the start date.');
+    if (d.status === 'active' && d.shift === '24h') {
+      const clash = await app.db.value(`SELECT id FROM assignments WHERE staff_member_id = ? AND status = 'active' AND shift = '24h' AND id != ?`, d.staff_member_id, rec?.id ?? 0);
+      if (clash) throw new UserError(`${s.name} already has an active 24-hour duty. Close it or mark it replaced first.`);
+    }
+    d.service_type ??= c.service_type;
+  },
+  afterSave: async (app, id, d, creating) => {
+    const s = await app.db.find('staff_members', d.staff_member_id);
+    if (d.status === 'active') {
+      await app.patch('staff_members', s.id, { status: 'on_duty' }, s);
+      const c = await app.db.find('clients', d.client_id);
+      if (c.status !== 'active') await app.patch('clients', c.id, { status: 'active' }, c);
+    } else if (!(await app.db.value(`SELECT id FROM assignments WHERE staff_member_id = ? AND status = 'active'`, s.id))) {
+      await app.patch('staff_members', s.id, { status: 'available' }, s);
+    }
+    if (creating && d.replaces_id) {
+      const old = await app.db.find('assignments', d.replaces_id);
+      if (old?.status === 'active') await app.patch('assignments', old.id, { status: 'replaced', end_date: addDays(d.start_date, -1) }, old);
+    }
+    void id;
+  },
+  actions: (_app, r) => {
+    const a: any[] = [];
+    if (r.status === 'active') {
+      a.push({ label: 'Replace staff', href: `/m/duties/new?client_id=${r.client_id}&replaces_id=${r.id}&client_rate=${r.client_rate}&staff_rate=${r.staff_rate}&shift=${r.shift}&cycle_days=${r.cycle_days}` });
+      a.push({ label: 'Close duty', href: `/duties/${r.id}/close`, post: true, style: 'd', confirm: 'Close this duty today?' });
+    }
+    a.push({ label: 'Add review', href: `/m/reviews/new?client_id=${r.client_id}&staff_member_id=${r.staff_member_id}&assignment_id=${r.id}` });
+    return a;
+  },
+  panels: async (app, r) => {
+    const t = today();
+    const end = r.end_date && r.end_date < t ? r.end_date : t;
+    const cycles: any[] = [];
+    let cs = r.start_date;
+    for (let n = 1; cs <= end && n <= 60; n++) {
+      const ce = addDays(cs, r.cycle_days - 1);
+      cycles.push({
+        n, start: cs, end: ce, days: await daysWorked(app, r.id, cs, ce),
+        invoice: await app.db.first(`SELECT * FROM invoices WHERE assignment_id = ? AND period_start = ? AND status != 'cancelled'`, r.id, cs),
+        salary: await app.db.first(`SELECT * FROM salaries WHERE assignment_id = ? AND period_start = ? AND status != 'cancelled'`, r.id, cs),
+      });
+      cs = addDays(ce, 1);
+    }
+    cycles.reverse();
+    const [curStart, curEnd] = cycleFor(r, minDate(t, end));
+    const att = new Map((await app.db.all('SELECT * FROM attendances WHERE assignment_id = ? AND date BETWEEN ? AND ?', r.id, curStart, curEnd)).map((a) => [a.date, a]));
+    const client = await app.db.find('clients', r.client_id);
+    const canPay = app.can('payroll') || app.can('finance');
+    const days: string[] = [];
+    for (let d = curStart; d <= curEnd; d = addDays(d, 1)) days.push(d);
+    const tone: Record<string, string> = { present: 'bg-emerald-50 border-emerald-200', half_day: 'bg-amber-50 border-amber-200', absent: 'bg-rose-50 border-rose-200', leave: 'bg-slate-100', replacement: 'bg-sky-50' };
+    const gen = (what: string, start: string, text: string) => <form method="post" action={`/duties/${r.id}/generate/${what}`}><input type="hidden" name="start" value={start} /><button class="text-sm text-teal-700 underline">{text}</button></form>;
+    return (
+      <>
+        <div class="grid gap-4 xl:grid-cols-3">
+          <div class="card p-4 xl:col-span-2">
+            <div class="mb-3 flex flex-wrap items-center gap-2">
+              <h2 class="font-semibold">Current cycle · {dmy(curStart)} – {dmy(curEnd)}</h2>
+              <form method="post" action={`/duties/${r.id}/fill-present`} class="ml-auto" onsubmit="return confirm('Mark every unmarked day in this cycle (up to today) as present?')">
+                <input type="hidden" name="date" value={curStart} /><button class="btn btn-g !py-1 text-xs">Fill unmarked as present</button></form>
+            </div>
+            <div class="grid grid-cols-7 gap-1.5">
+              {days.map((d) => {
+                const a = att.get(d);
+                return (
+                  <div class={`rounded-lg border p-1.5 text-center text-xs ${d > t ? 'opacity-40' : ''} ${a ? tone[a.status] ?? '' : ''} ${a?.geo_flag ? 'ring-2 ring-rose-400' : ''}`}>
+                    <div class="font-medium">{dmy(d).slice(0, 5)}</div><div>{a ? label(a.status) : '—'}</div>
+                    {a?.check_in_at ? <div class="text-[10px] text-slate-500">{timeIst(a.check_in_at)}{a.check_in_distance != null ? ` · ${a.check_in_distance}m` : ''}</div> : null}
+                  </div>
+                );
+              })}
+            </div>
+            <form method="post" action={`/duties/${r.id}/attendance`} class="mt-4 flex flex-wrap items-end gap-2 border-t pt-4">
+              <div><label class="text-xs text-slate-500">Date</label><input type="date" name="date" value={t} max={t} class="inp" /></div>
+              <div><label class="text-xs text-slate-500">Status</label><select name="status" class="inp">{['present', 'half_day', 'absent', 'leave', 'replacement'].map((s) => <option value={s}>{label(s)}</option>)}</select></div>
+              <div class="flex-1"><label class="text-xs text-slate-500">Leave reason / note</label><input name="leave_reason" class="inp" placeholder="optional" /></div>
+              <button class="btn btn-p">Save day</button>
+            </form>
+          </div>
+          <div class="card p-4">
+            <h2 class="mb-2 font-semibold">Money for this duty</h2>
+            <dl class="space-y-1 text-sm">
+              <div class="flex justify-between"><dt class="text-slate-500">Client / day</dt><dd>{inr(r.client_rate)}</dd></div>
+              <div class="flex justify-between"><dt class="text-slate-500">Staff / day</dt><dd>{inr(r.staff_rate)}</dd></div>
+              <div class="flex justify-between border-t pt-1"><dt class="text-slate-500">Margin / day</dt><dd class="font-semibold">{inr(r.client_rate - r.staff_rate)}</dd></div>
+            </dl>
+            {client?.lat ? <a target="_blank" href={`https://www.google.com/maps?q=${client.lat},${client.lng}`} class="mt-3 inline-block text-sm text-teal-700 underline">Client location</a>
+              : <p class="mt-3 text-xs text-amber-700">Add the client's latitude/longitude to enable the check-in geofence.</p>}
+          </div>
+        </div>
+        <Card title={`Cycles (${r.cycle_days} days · salary on day ${r.cycle_days + 1})`} cls="mt-4 overflow-x-auto">
+          <table class="tbl w-full"><thead><tr><th>#</th><th>Period</th><th>Days worked</th><th>Client invoice</th><th>Staff salary</th></tr></thead><tbody>
+            {cycles.map((c) => (
+              <tr>
+                <td>{c.n}</td><td>{dmy(c.start)} – {dmy(c.end)} {c.start <= t && c.end >= t ? <span class="text-xs text-teal-700">(current)</span> : null}</td><td>{c.days}</td>
+                <td>{c.invoice ? <><a class="text-teal-700" href={`/m/invoices/${c.invoice.id}`}>{c.invoice.invoice_no}</a> <Badge v={c.invoice.status} /></> : canPay ? gen('invoice', c.start, 'Create invoice') : '—'}</td>
+                <td>{c.salary ? <><a class="text-teal-700" href={`/m/salaries/${c.salary.id}`}>{inr(c.salary.net)}</a> <Badge v={c.salary.status} /></> : canPay ? gen('salary', c.start, 'Prepare salary') : '—'}</td>
+              </tr>
+            ))}
+          </tbody></table>
+        </Card>
+      </>
+    );
+  },
+});
+void maxDate;
+
+/* ============================ INVOICES ============================ */
+export const invoices = resource({
+  slug: 'invoices', table: 'invoices', title: 'Client invoices', singular: 'Invoice', module: 'finance',
+  search: ['t.invoice_no', 'c.name'], codeField: 'invoice_no', codeType: 'INV',
+  select: ', c.name AS client_name, c.kind AS client_kind', joins: 'JOIN clients c ON c.id = t.client_id',
+  fields: () => [
+    F.select('client_id', 'Client', Opt.clients, { required: true }),
+    F.date('period_start', 'Period from'),
+    F.date('period_end', 'Period to'),
+    F.number('days', 'Days'),
+    F.number('rate', 'Rate per day (₹)'),
+    F.number('amount', 'Amount (₹)', { required: true }),
+    F.date('due_on', 'Due on'),
+    F.select('status', 'Status', enumOptions(['draft', 'issued', 'partly_paid', 'paid', 'cancelled']), { required: true, default: 'issued' }),
+    F.textarea('notes', 'Notes'),
+  ],
+  columns: [
+    { key: 'invoice_no', label: 'Invoice' },
+    { key: 'client_name', label: 'Client' },
+    { key: 'period', label: 'Period', render: (r) => r.period_start ? `${dmy(r.period_start)} – ${dmy(r.period_end)}` : '—' },
+    { key: 'amount', label: 'Amount', render: (r) => inr(r.amount) },
+    { key: 'balance', label: 'Balance', render: (r) => <span class={r.amount - r.paid_amount > 0 ? 'font-medium text-rose-600' : ''}>{inr(r.amount - r.paid_amount)}</span> },
+    { key: 'due_on', label: 'Due', render: (r) => dmy(r.due_on) },
+    { key: 'status', label: 'Status', render: (r) => <Badge v={r.status} /> },
+  ],
+  filters: { status: ['Status', enumOptions(['draft', 'issued', 'partly_paid', 'paid', 'cancelled'])] },
+  where: (_a, q) => q.get('outstanding') ? { sql: `t.status IN ('issued','partly_paid')`, params: [] } : null,
+  display: (r) => `${r.invoice_no}${r.client_name ? ' · ' + r.client_name : ''}`,
+  actions: (_a, r) => [{ label: 'Print', href: `/invoices/${r.id}/print`, blank: true }],
+  panels: async (app, r) => {
+    const payments = await app.db.all(`SELECT * FROM transactions WHERE link_type = 'invoice' AND link_id = ? ORDER BY date DESC`, r.id);
+    const accounts = await Opt.accounts(app);
+    const bal = r.amount - r.paid_amount;
+    return (
+      <div class="grid gap-4 lg:grid-cols-2">
+        {bal > 0 && !['cancelled', 'draft'].includes(r.status) ? (
+          <form method="post" action={`/invoices/${r.id}/receive`} class="card space-y-3 p-4">
+            <h2 class="font-semibold">Record payment received</h2>
+            <div class="grid grid-cols-2 gap-3">
+              <div><label class="text-xs text-slate-500">Amount</label><input type="number" step="0.01" name="amount" value={bal} class="inp" required /></div>
+              <div><label class="text-xs text-slate-500">Date</label><input type="date" name="date" value={today()} class="inp" required /></div>
+              <div><label class="text-xs text-slate-500">Into account</label><select name="account_id" class="inp" required>{Object.entries(accounts).map(([k, v]) => <option value={k}>{v}</option>)}</select></div>
+              <div><label class="text-xs text-slate-500">Mode</label><select name="mode" class="inp"><option value="upi">UPI</option><option value="neft">NEFT</option><option value="cash">Cash</option><option value="cheque">Cheque</option></select></div>
+              <div class="col-span-2"><label class="text-xs text-slate-500">Reference / UTR</label><input name="reference" class="inp" /></div>
+            </div>
+            <label class="flex items-center gap-2 text-xs text-slate-600"><input type="checkbox" name="allow_duplicate" value="1" /> Not a duplicate (override check)</label>
+            <button class="btn btn-p">Save receipt (draft for approval)</button>
+          </form>
+        ) : null}
+        <Card title="Payments against this invoice" cls="overflow-x-auto">
+          <table class="tbl w-full"><tbody>
+            {payments.length ? payments.map((p) => <tr><td><a class="text-teal-700" href={`/m/transactions/${p.id}`}>{p.voucher_no}</a></td><td>{dmy(p.date)}</td><td>{inr(p.amount)}</td><td><Badge v={p.status} /></td></tr>) : <Empty text="No payments recorded." />}
+          </tbody></table>
+        </Card>
+      </div>
+    );
+  },
+});
+
+/* ============================ REVIEWS ============================ */
+export const reviews = resource({
+  slug: 'reviews', table: 'client_reviews', title: 'Reviews & complaints', singular: 'Review', module: 'care', orderBy: 't.reviewed_on DESC', hasCreatedBy: true,
+  select: ', c.name AS client_name, s.name AS staff_name', joins: 'JOIN clients c ON c.id = t.client_id LEFT JOIN staff_members s ON s.id = t.staff_member_id',
+  fields: () => [
+    F.select('client_id', 'Client', Opt.clients, { required: true }),
+    F.select('staff_member_id', 'Staff reviewed', Opt.allStaff),
+    F.select('assignment_id', 'Duty', Opt.duties),
+    F.select('review_type', 'Type', { monthly: 'Monthly review', six_month: 'Six-month assessment', exit: 'Final review after exit', complaint: 'Complaint' }, { required: true, default: 'monthly' }),
+    F.date('reviewed_on', 'Date', { required: true, default: today() }),
+    F.number('client_score', 'Client score (out of 80)', { integer: true, max: 80 }),
+    F.number('office_score', 'Office score (out of 20)', { integer: true, max: 20 }),
+    F.select('status', 'Status', { closed: 'Closed', open: 'Open — action needed' }, { required: true, default: 'closed' }),
+    F.textarea('comments', 'Comments / complaint details'),
+  ],
+  columns: [
+    { key: 'reviewed_on', label: 'Date', render: (r) => dmy(r.reviewed_on) },
+    { key: 'review_type', label: 'Type', render: (r) => label(r.review_type) },
+    { key: 'client_name', label: 'Client' },
+    { key: 'staff_name', label: 'Staff' },
+    { key: 'total', label: 'Score /100', render: (r) => { if (r.client_score == null) return '—'; const t = Number(r.client_score) + Number(r.office_score ?? 0); return <b class={t < 60 ? 'text-rose-600' : 'text-emerald-700'}>{t}</b>; } },
+    { key: 'status', label: 'Status', render: (r) => <Badge v={r.status} /> },
+  ],
+  filters: { review_type: ['Type', enumOptions(['monthly', 'six_month', 'exit', 'complaint'])], status: ['Status', enumOptions(['open', 'closed'])] },
+  display: (r) => `${label(r.review_type)}${r.client_name ? ' · ' + r.client_name : ''}`,
+});
