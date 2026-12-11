@@ -211,10 +211,11 @@ r.post('/students/:id/make-staff/:entity', need('academy'), async (c) => {
   const app = c.get('app');
   const st = await findScoped(app, REGISTRY.students, c.req.param('id'));
   if (!st) throw notFound();
-  const e = app.access.entities.find((x) => x.id === Number(c.req.param('entity')) && x.kind !== 'academy');
+  const e = app.access.allEntities.find((x) => x.id === Number(c.req.param('entity')) && x.kind !== 'academy');
   if (!e) throw new UserError('Choose Tata Home Nursing or DearCare Services.');
   const [, sid] = await placeAsStaff(app, st, e.id);
-  return app.back({ ok: `${st.name} is now staff in ${e.name}. Complete the pay rate and documents.` }, app.can('care') ? `/m/staff/${sid}` : `/m/students/${st.id}`);
+  // the staff record lives in the other entity's books: open it in that workspace
+  return app.back({ ok: `${st.name} is now staff in ${e.name}. Complete the pay rate and documents.` }, app.can('care') ? `/workspace/${e.id}?to=/m/staff/${sid}` : `/m/students/${st.id}`);
 });
 
 /* ---------- Fees due + WhatsApp reminders ---------- */

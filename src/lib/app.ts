@@ -142,10 +142,13 @@ export class App {
     const u = this.user!;
     const parts = ['(a.user_id IS NULL OR a.user_id = ?)'];
     const params: any[] = [u.id];
-    if (!this.access.isOwner) {
+    if (!this.access.isOwner || this.access.workspace) {
+      // only this workspace's alerts (alerts with no entity, like backups, show everywhere)
       const e = this.access.entityIds();
       parts.push(`(a.entity_id IS NULL OR a.entity_id IN (${e.map(() => '?').join(',') || 'NULL'}))`);
       params.push(...e);
+    }
+    if (!this.access.isOwner) {
       const b = this.access.branchIds();
       if (b !== null) {
         parts.push(`(a.branch_id IS NULL OR a.branch_id IN (${b.map(() => '?').join(',') || 'NULL'}))`);

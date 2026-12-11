@@ -36,6 +36,9 @@ def flash(s):
     r = s.get(BASE + "/alerts")
     m = re.findall(r'(?:bg-emerald-50|bg-amber-50|bg-rose-50)[^>]*>(.*?)</div>', r.text, re.S)
     return " ".join(re.sub("<[^>]+>", " ", x) for x in m)
+def ws(s, entity_id):
+    """Open an entity's workspace (Tata = 1, DearCare Services = 2, DearCare Academy = 3), as the top-bar switcher does"""
+    s.post(BASE + "/scope", data={"entity_id": str(entity_id), "branch_id": ""}, headers=H, allow_redirects=False)
 def today():
     return val("SELECT date('now','+330 minutes')")
 
@@ -165,6 +168,7 @@ ctx = one("SELECT * FROM transactions WHERE category='field_allowance'")
 ok(ctx and ctx["amount"] == 550, "allowance payment = ₹250 visit + ₹300 day")
 
 print("\n8. Academy: student → admission → fees → certificate")
+ws(owner, 3)
 r = post(owner, "/m/students", {"branch_id": ACAD, "name": "Flow Student", "phone": "9000009010", "eligibility": "eligible", "status": "registered"})
 stu = loc_id(r); ok(stu > 0, "student registered")
 batch = val("SELECT id FROM batches LIMIT 1")
@@ -223,6 +227,7 @@ post(teacher, f"/academy/batch/{batch}/session", {"faculty_id": "999", "date": T
 ok(val("SELECT faculty_id FROM faculty_sessions WHERE topic='xyz-topic'") == fac["id"], "faculty can only log sessions as themselves")
 
 print("\n10. Branch & entity isolation")
+ws(owner, 1)
 mlp_client = val("SELECT id FROM clients WHERE branch_id=? LIMIT 1", MLP)
 ok(mgr.get(BASE + f"/m/clients/{mlp_client}").status_code == 404, "Kozhikode manager cannot open a Malappuram client")
 r = post(mgr, "/m/clients", {"branch_id": MLP, "name": "Sneaky", "phone": "9000009099", "kind": "family", "status": "active"})
@@ -232,10 +237,14 @@ con = sqlite3.connect(DBF); con.execute("INSERT INTO branch_user (branch_id, use
 ok(mgr.get(BASE + f"/m/clients/{mlp_client}").status_code == 200, "after adding Malappuram as an extra branch, the manager can see it")
 con = sqlite3.connect(DBF); con.execute("DELETE FROM branch_user WHERE user_id=?", (mgr_id,)); con.commit(); con.close()
 ok("Flow Student" not in mgr.get(BASE + "/m/students").text, "Tata manager cannot see Academy students")
-post(owner, "/scope", {"entity_id": "3", "branch_id": ""})
-ok("Flow Test Family" not in owner.get(BASE + "/m/clients").text, "owner switcher filtered to the Academy hides Tata clients")
+ws(owner, 3)
+ok("Flow Test Family" not in owner.get(BASE + "/m/clients").text, "owner in the Academy workspace does not see Tata clients")
+ok(owner.get(BASE + f"/m/students/{stu}").status_code == 200, "owner in the Academy workspace opens the student")
+ws(owner, 1)
+ok("Flow Test Family" in owner.get(BASE + "/m/clients").text, "owner in the Tata workspace sees Tata clients")
+ok(owner.get(BASE + f"/m/students/{stu}").status_code == 404, "an Academy student is not reachable from the Tata workspace")
 post(owner, "/scope", {"entity_id": "", "branch_id": ""})
-ok("Flow Test Family" in owner.get(BASE + "/m/clients").text, "switcher back to all entities")
+ok("Flow Test Family" in owner.get(BASE + "/m/clients").text, "there is no combined view: an empty switch keeps the open workspace")
 ok(mgr.get(BASE + "/audit", allow_redirects=False).status_code == 403, "audit log is owner-only")
 r = post(mgr, "/m/users", {"name": "Bad", "email": "bad@demo.test", "password": "Password123", "role": "owner", "branch_id": KKD, "is_active": "1"})
 ok(not val("SELECT id FROM users WHERE email='bad@demo.test'"), "manager cannot create an owner account")
@@ -254,11 +263,14 @@ ok(requests.get(BASE + "/api/v1/me", headers={"Authorization": "Bearer bad"}).st
 
 print("\n12. Reports, prints, files, audit, import")
 r = owner.get(BASE + "/reports/profit-loss")
-ok(r.status_code == 200 and "DearCare Academy" in r.text and "Tata Home Nursing" in r.text, "P&L shows every entity")
+ok(r.status_code == 200 and "Tata Home Nursing" in r.text and "DearCare Academy" not in r.text.split("<main")[1].split("Workspace")[0], "Tata P&L shows only Tata books")
+ok(owner.get(BASE + "/group").status_code == 200, "owner can still see all three side by side")
 ok(owner.get(BASE + "/reports/branches").status_code == 200, "branch comparison renders")
 ok(val("SELECT COUNT(*) FROM audit_logs WHERE subject_type='transactions' AND action='updated'") > 0, "audit trail records approvals")
-for u in [f"/invoices/{inv['id']}/print", f"/transactions/{tx['id']}/print", f"/salaries/{sal['id']}/slip", f"/certificates/{cert['id']}/print"]:
+for u in [f"/invoices/{inv['id']}/print", f"/transactions/{tx['id']}/print", f"/salaries/{sal['id']}/slip"]:
     ok(owner.get(BASE + u).status_code == 200, "print " + u)
+ws(owner, 3)
+ok(owner.get(BASE + f"/certificates/{cert['id']}/print").status_code == 200, "print certificate (Academy workspace)")
 r = owner.get(BASE + f"/m/students/{stu}")
 links = re.findall(r'href="(/files\?[^"]+)"', r.text)
 ok(links, "private file link is signed")
@@ -266,6 +278,7 @@ if links:
     link = links[0].replace("&amp;", "&")
     ok(requests.get(BASE + link).status_code == 200, "signed file link opens (from R2)")
     ok(requests.get(BASE + re.sub(r"s=[0-9a-f]+", "s=bad", link)).status_code == 403, "tampered file link refused")
+ws(owner, 1)
 staff_json = open(os.environ["STAFF_JSON"], "rb").read() if os.environ.get("STAFF_JSON") else None
 if staff_json:
     r = post(owner, "/import", {"type": "", "branch_id": KKD, "mode": "preview"}, files={"file": ("staff.json", io.BytesIO(staff_json), "application/json")})

@@ -133,7 +133,15 @@ Every record remembers its old ID, so importing a file twice never duplicates. L
 
 **After importing receipts:** in Finance → Cash & bank, set each account's **opening balance** and **opening date** to the real balance on your start date. Older entries stay in reports but no longer change today's balance.
 
-## 7. Languages, dark mode, phones
+## 7. Three separate businesses
+
+Tata Home Nursing, DearCare Services and DearCare Academy each have their **own dashboard, menus, entries, approvals, alerts and reports**. Nothing is combined.
+- Switch with the coloured buttons in the top bar (on phones, the coloured box under it). The last workspace you used opens next time. An amber number on a button means approvals are waiting in that business.
+- The colour strip, the sidebar card and the dashboard banner always show which business's books are open.
+- Owners also get **All three — side by side** in the menu: each business in its own column, never added together.
+- Money between businesses still goes through **Contra / inter-entity**, and each side keeps its own entry.
+
+## 7a. Languages, dark mode, phones
 
 - Use the language button in the top bar (and on the sign-in page) to switch between **English, മലയാളം and தமிழ்**. The choice is saved per user, so a nurse can use Tamil while the office uses English. It covers the dashboard, the field app, the student portal and the faculty pages.
 - The moon/sun button switches between **light and dark mode**.

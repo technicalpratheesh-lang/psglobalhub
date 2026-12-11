@@ -171,6 +171,8 @@ ok(g.status_code == 200 and "18%" in g.text and lines[-1].startswith("TOTAL"), "
 tot = lines[-1].split(","); ok(abs(float(tot[5]) + float(tot[7]) + float(tot[8]) - float(tot[9])) < 0.05, "taxable + CGST + SGST = total")
 
 print("\n9. Academy")
+ws = lambda sess, e: sess.post(BASE + "/scope", data={"entity_id": str(e), "branch_id": ""}, headers=H, allow_redirects=False)
+ws(owner, 3)
 r = owner.get(BASE + "/academy/fees?show=all"); ok(r.status_code == 200, "fees due page")
 ins = val("SELECT i.id FROM fee_installments i WHERE i.status IN ('due','partly_paid') AND i.source='direct' LIMIT 1")
 if ins:
@@ -184,10 +186,15 @@ stu = one("SELECT * FROM students WHERE status IN ('completed','admitted') AND i
 if stu:
     r = post(owner, f"/students/{stu['id']}/make-staff/1")
     sid = val("SELECT id FROM staff_members WHERE student_id=? AND entity_id=1", stu["id"])
-    ok(sid and r.headers["location"] == f"/m/staff/{sid}", "student becomes Tata staff in one click")
+    ok(sid and r.headers["location"] == f"/workspace/1?to=/m/staff/{sid}", "student becomes Tata staff in one click (opens in the Tata workspace)")
+    r2 = owner.get(BASE + r.headers["location"], allow_redirects=True)
+    ok(r2.status_code == 200 and "Tata Home Nursing" in r2.text and stu["name"] in r2.text, "the new staff record opens in Tata's books")
+    ws(owner, 3)
     ok(val("SELECT status FROM students WHERE id=?", stu["id"]) == "placed" and val("SELECT staff_member_id FROM placements WHERE student_id=?", stu["id"]) == sid, "placement recorded and linked")
     post(owner, f"/students/{stu['id']}/make-staff/1")
     ok(val("SELECT COUNT(*) FROM staff_members WHERE student_id=? AND entity_id=1", stu["id"]) == 1, "clicking twice does not duplicate the staff record")
+
+ws(owner, 1)
 
 print("\n10. Installable app")
 ok(requests.get(BASE + "/sw.js").status_code == 200 and "serviceWorker" in owner.get(BASE + "/").text, "service worker registered")

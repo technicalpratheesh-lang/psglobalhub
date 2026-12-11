@@ -42,4 +42,6 @@ export const Opt = {
 
   branches: async (app: App): Promise<Options> => Object.fromEntries(app.access.branches.map((b) => [String(b.id), `${b.entity_code} · ${b.name}`])),
   entities: async (app: App): Promise<Options> => Object.fromEntries(app.access.entities.map((e) => [String(e.id), e.name])),
+  /** Every branch of every entity this person reaches (user access across entities) */
+  allBranches: async (app: App): Promise<Options> => Object.fromEntries((app.access.allBranches.length ? app.access.allBranches : app.access.branches).map((b) => [String(b.id), `${b.entity_code} · ${b.name}`])),
 };

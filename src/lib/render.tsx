@@ -14,7 +14,25 @@ async function respond(app: App, el: Child, status = 200) {
 export async function page(app: App, title: string, body: Child, opts: { head?: Child; scripts?: Child; status?: number } = {}) {
   const s = app.alertScope();
   const unread = (await app.db.value<number>(`SELECT COUNT(*) FROM alerts a WHERE a.read_at IS NULL AND ${s.sql}`, ...s.params)) ?? 0;
-  return respond(app, <Layout app={app} title={title} unread={unread} pending={await pendingCount(app)} head={opts.head} scripts={opts.scripts}>{body}</Layout>, opts.status ?? 200);
+  return respond(app, <Layout app={app} title={title} unread={unread} pending={await pendingCount(app)} pendingBy={await pendingByEntity(app)} head={opts.head} scripts={opts.scripts}>{body}</Layout>, opts.status ?? 200);
+}
+
+/** Waiting approvals per entity, shown on the workspace switcher so nothing is missed in the other books */
+export async function pendingByEntity(app: App): Promise<Record<number, number>> {
+  const a = app.access;
+  if (a.allEntities.length < 2 || !a.can('finance.approve')) return {};
+  const ents = JSON.stringify(a.allEntities.map((e) => e.id));
+  const br = JSON.stringify(a.allBranches.map((b) => b.id));
+  const own = a.isOwner ? '1=1' : `(t.branch_id IS NULL OR t.branch_id IN (SELECT value FROM json_each(?)))`;
+  const p = a.isOwner ? [] : [br];
+  const rows = await app.db.all(
+    `SELECT entity_id, COUNT(*) AS n FROM (
+       SELECT t.entity_id FROM transactions t WHERE t.status = 'draft' AND t.entity_id IN (SELECT value FROM json_each(?)) AND ${own}
+       UNION ALL SELECT t.entity_id FROM salaries t WHERE t.status = 'draft' AND t.entity_id IN (SELECT value FROM json_each(?)) AND ${own}
+       UNION ALL SELECT t.entity_id FROM field_visits t WHERE t.status = 'submitted' AND t.entity_id IN (SELECT value FROM json_each(?)) AND ${own}
+     ) GROUP BY entity_id`, ents, ...p, ents, ...p, ents, ...p,
+  );
+  return Object.fromEntries(rows.map((r) => [r.entity_id, Number(r.n)]));
 }
 
 /** Items waiting for this approver (shown as a badge on the approvals button) */

@@ -37,14 +37,18 @@ r.post('/enquiries/:id/convert/:to', need('care'), async (c) => {
     await app.patch('enquiries', e.id, { status: 'converted' }, e);
     target = ['staff', id];
   } else if (to === 'student') {
-    const academy = app.access.entities.find((x) => x.kind === 'academy');
+    const academy = app.access.allEntities.find((x) => x.kind === 'academy');
     if (!academy || !app.can('academy')) throw forbid('No access to the academy.');
-    const branch = app.access.branches.find((b) => b.entity_id === academy.id);
+    const branch = app.access.allBranches.find((b) => b.entity_id === academy.id);
     const id = await app.insert('students', { entity_id: academy.id, branch_id: branch?.id ?? null, student_code: await app.nextCode(academy.id, 'SD'), name: e.name, phone: e.phone, district: e.location, enquiry_id: e.id, notes: e.notes });
     await app.patch('enquiries', e.id, { status: 'converted' }, e);
     target = ['students', id];
   } else throw notFound();
-  return app.back({ ok: 'Enquiry converted. Complete the remaining details.' }, `/m/${target[0]}/${target[1]}`);
+  const path = `/m/${target[0]}/${target[1]}`;
+  // a student belongs to DearCare Academy's books: open it in that workspace
+  const academy = app.access.allEntities.find((x) => x.kind === 'academy');
+  const go = target[0] === 'students' && academy && academy.id !== app.access.workspace?.id ? `/workspace/${academy.id}?to=${encodeURIComponent(path)}` : path;
+  return app.back({ ok: 'Enquiry converted. Complete the remaining details.' }, go);
 });
 
 /* ---------- Duties ---------- */

@@ -136,8 +136,9 @@ async function recoverAdvances(app: App, sal: any) {
 export async function transfer(app: App, fromId: number, toId: number, amount: number, date: string, note: string | null, reference: string | null) {
   const from = await app.db.first('SELECT a.*, e.name AS entity_name FROM accounts a JOIN entities e ON e.id = a.entity_id WHERE a.id = ?', fromId);
   const to = await app.db.first('SELECT a.*, e.name AS entity_name FROM accounts a JOIN entities e ON e.id = a.entity_id WHERE a.id = ?', toId);
-  const allowed = app.access.entityIds();
-  if (!from || !to || !allowed.includes(from.entity_id) || !allowed.includes(to.entity_id)) throw new UserError('Choose accounts you have access to.');
+  // money leaves from the open workspace; it may go to any entity this person works with (each keeps its own entry)
+  const reach = (app.access.allEntities.length ? app.access.allEntities : app.access.entities).map((e) => e.id);
+  if (!from || !to || !app.access.entityIds().includes(from.entity_id) || !reach.includes(to.entity_id)) throw new UserError('Choose accounts you have access to.');
   if (from.id === to.id) throw new UserError('Choose two different accounts.');
   const inter = from.entity_id !== to.entity_id;
   const group = uuid();

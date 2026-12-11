@@ -18,16 +18,25 @@ export type ScopeOpts = {
   hasEntity?: boolean;      // table has entity_id (default true)
 };
 
+/** Roles that work in one place across entities (field app, teaching, student portal) — no workspace switching */
+const NO_WORKSPACE = ['nurse', 'field_coordinator', 'faculty', 'student'];
+
 export class Access {
+  /** Branches / entities of the current WORKSPACE (one entity at a time for office users). Everything scoped uses these. */
   branches: Branch[] = [];
   entities: Entity[] = [];
+  /** Everything this person may reach, across all entities: only for the workspace switcher and deliberate cross-entity work */
+  allBranches: Branch[] = [];
+  allEntities: Entity[] = [];
+  /** The entity whose books are open (null for field/teaching/student roles and the system) */
+  workspace: Entity | null = null;
   scopeEntityId: number | null = null;
   scopeBranchId: number | null = null;
 
   constructor(public db: Db, public user: User | null) {}
 
   /** Load the branch/entity lists once per request */
-  static async load(db: Db, user: User | null, scopeEntityId: number | null = null, scopeBranchId: number | null = null): Promise<Access> {
+  static async load(db: Db, user: User | null, scopeEntityId: number | null = null, scopeBranchId: number | null = null, preferredEntityId: number | null = null): Promise<Access> {
     const a = new Access(db, user);
     if (!user) return a;
     const base = `SELECT b.id, b.entity_id, b.code, b.name, b.zone, e.code AS entity_code, e.name AS entity_name, e.kind AS entity_kind
@@ -47,9 +56,27 @@ export class Access {
       const ids = [...new Set([...a.branches.map((b) => b.entity_id), user.entity_id].filter(Boolean))] as number[];
       a.entities = ids.length ? await db.all<Entity>(`SELECT * FROM entities WHERE id IN (${ids.map(() => '?').join(',')}) ORDER BY id`, ...ids) : [];
     }
-    if (scopeEntityId && a.entities.some((e) => e.id === scopeEntityId)) a.scopeEntityId = scopeEntityId;
+    a.allBranches = a.branches;
+    a.allEntities = a.entities;
     if (scopeBranchId && a.branches.some((b) => b.id === scopeBranchId)) a.scopeBranchId = scopeBranchId;
+    if (NO_WORKSPACE.includes(user.role) || !a.entities.length) {
+      if (scopeEntityId && a.entities.some((e) => e.id === scopeEntityId)) a.scopeEntityId = scopeEntityId;
+      return a;
+    }
+    // Office users always work inside ONE entity: Tata, DearCare Services and DearCare Academy keep separate books.
+    const pick = (id: number | null | undefined) => (id ? a.entities.find((e) => e.id === id) : undefined);
+    const ws = pick(a.branchById(a.scopeBranchId)?.entity_id) ?? pick(scopeEntityId) ?? pick(preferredEntityId) ?? pick(user.entity_id) ?? a.entities[0];
+    a.workspace = ws;
+    a.scopeEntityId = ws.id;
+    a.entities = [ws];
+    a.branches = a.allBranches.filter((b) => b.entity_id === ws.id);
+    if (a.scopeBranchId && !a.branches.some((b) => b.id === a.scopeBranchId)) a.scopeBranchId = null;
     return a;
+  }
+
+  /** Workspace kind: 'academy' for DearCare Academy, otherwise a care business */
+  get isAcademy() {
+    return this.workspace?.kind === 'academy';
   }
 
   get isOwner() {
@@ -121,6 +148,7 @@ export class Access {
         branch = this.branches.find((b) => b.entity_id === ke.id) ?? null;
       }
     }
+    if (!branch && this.workspace && this.branches.length === 1) branch = this.branches[0];
     return { entity_id: entityId, branch_id: branch?.id ?? null };
   }
 

@@ -43,6 +43,8 @@ for sql in ["DELETE FROM student_documents WHERE student_id IN (SELECT id FROM s
             "DELETE FROM site_subscribers", "DELETE FROM alerts WHERE type='website'"]:
     exe(sql)
 owner = login("owner@demo.test", "OwnerPass@123")
+# the website and its courses belong to DearCare Academy: work in its workspace
+dpost(owner, "/scope", {"entity_id": "3", "branch_id": ""})
 mgr = login("manager@demo.test"); recep = login("reception@demo.test")
 
 print("\n1. Branding & login")

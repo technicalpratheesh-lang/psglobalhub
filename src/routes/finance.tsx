@@ -161,6 +161,8 @@ r.get('/finance/transfer', need('finance'), async (c) => {
   const app = c.get('app');
   const s = app.access.scope('t', { hasBranch: false });
   const accounts = await app.db.all(`SELECT t.*, e.code AS entity_code FROM accounts t JOIN entities e ON e.id = t.entity_id WHERE t.active = 1 AND ${s.sql} ORDER BY t.entity_id, t.name`, ...s.params);
+  const reach = app.access.allEntities.map((e) => e.id);
+  const targets = reach.length ? await app.db.all(`SELECT t.*, e.code AS entity_code FROM accounts t JOIN entities e ON e.id = t.entity_id WHERE t.active = 1 AND t.entity_id IN (SELECT value FROM json_each(?)) ORDER BY t.entity_id = ? DESC, t.entity_id, t.name`, JSON.stringify(reach), app.access.workspace?.id ?? 0) : accounts;
   const bal = new Map<number, number>();
   for (const a of accounts) bal.set(a.id, await Ledger.accountBalance(app, a.id));
   return page(app, 'Contra / inter-entity transfer', (
@@ -169,7 +171,7 @@ r.get('/finance/transfer', need('finance'), async (c) => {
       <p class="mb-5 max-w-2xl text-sm text-slate-500">Same entity (e.g. cash deposited to bank) is a <b>contra</b>. Between Tata, DearCare Services and DearCare Academy it is an <b>inter-entity transfer</b>: each entity's books get their own entry, balances are never merged, and neither entry counts as profit or loss.</p>
       <form method="post" action="/finance/transfer" class="card grid max-w-2xl gap-4 p-5 sm:grid-cols-2">
         <div><label class="mb-1 block text-sm font-medium">From account</label><select name="from_account_id" class="inp" required>{accounts.map((a) => <option value={a.id}>{a.entity_code} · {a.name} ({inr(bal.get(a.id))})</option>)}</select></div>
-        <div><label class="mb-1 block text-sm font-medium">To account</label><select name="to_account_id" class="inp" required>{accounts.map((a) => <option value={a.id}>{a.entity_code} · {a.name}</option>)}</select></div>
+        <div><label class="mb-1 block text-sm font-medium">To account</label><select name="to_account_id" class="inp" required>{targets.map((a) => <option value={a.id}>{a.entity_code} · {a.name}</option>)}</select></div>
         <div><label class="mb-1 block text-sm font-medium">Amount (₹)</label><input type="number" step="0.01" min="1" name="amount" class="inp" required /></div>
         <div><label class="mb-1 block text-sm font-medium">Date</label><input type="date" name="date" value={today()} class="inp" required /></div>
         <div><label class="mb-1 block text-sm font-medium">Reference / UTR</label><input name="reference" class="inp" /></div>

@@ -9,10 +9,12 @@ import * as Reports from '../services/reports';
 import { accountBalance } from '../services/ledger';
 import { liveStatus } from '../services/field';
 import { t } from '../i18n';
+import { ALL_CATEGORIES } from '../lib/config';
+
+const PALETTE = ['#14b8a6', '#3b82f6', '#a855f7', '#f59e0b', '#ef4444', '#10b981', '#6366f1', '#ec4899'];
 
 const r = router();
 
-const ENTITY_ICON: Record<string, string> = { home_nursing: 'heart-pulse', services: 'hand-heart', academy: 'graduation-cap' };
 
 r.get('/', auth, async (c) => {
   const app = c.get('app');
@@ -31,6 +33,9 @@ r.get('/', auth, async (c) => {
     return Number(await app.db.value(`SELECT COALESCE(SUM(${expr}),0) FROM ${fromSql(from)} WHERE ${where} AND ${s.sql}`, ...params, ...s.params));
   };
   const fin = app.can('finance');
+  const ws = app.access.workspace;
+  const care = !ws || ws.kind !== 'academy';   // Tata Home Nursing / DearCare Services
+  const acad = !ws || ws.kind === 'academy';   // DearCare Academy
 
   const k = {
     duties: await count('assignments', `t.status = 'active'`),
@@ -92,38 +97,45 @@ r.get('/', auth, async (c) => {
   const field = fb.length ? await app.db.all(`SELECT last_seen_at FROM users WHERE role IN ('nurse','field_coordinator') AND is_active = 1 AND branch_id IN (SELECT value FROM json_each(?))`, JSON.stringify(fb)) : [];
   const live = field.filter((x) => liveStatus(x.last_seen_at) === 'live').length;
 
-  // per-entity counts for the entity cards
-  const entityStats = new Map<number, { duties: number; students: number }>();
-  for (const e of app.access.entities) {
-    entityStats.set(e.id, {
-      duties: Number(await app.db.value(`SELECT COUNT(*) FROM assignments WHERE entity_id = ? AND status = 'active'`, e.id)),
-      students: Number(await app.db.value(`SELECT COUNT(*) FROM admissions WHERE entity_id = ? AND status = 'active'`, e.id)),
-    });
-  }
+  // academy workspace: running batches and fees falling due this week
+  const bs = sc('b');
+  const batches = acad && app.can('academy') ? await app.db.all(
+    `SELECT b.id, b.batch_code, b.start_date, b.end_date, c.name AS course, (SELECT COUNT(*) FROM admissions x WHERE x.batch_id = b.id AND x.status = 'active') AS n
+     FROM batches b JOIN courses c ON c.id = b.course_id WHERE b.status IN ('running','planned') AND ${bs.sql} ORDER BY b.start_date LIMIT 8`, ...bs.params) : [];
+  const fs = sc('a');
+  const feesSoon = acad && app.can('academy') ? await app.db.all(
+    `SELECT i.*, s.name AS student, a.id AS adm FROM fee_installments i JOIN admissions a ON a.id = i.admission_id JOIN students s ON s.id = a.student_id
+     WHERE i.status IN ('due','partly_paid') AND i.due_on <= ? AND a.status != 'dropped' AND ${fs.sql} ORDER BY i.due_on LIMIT 8`, addDays(td, 7), ...fs.params) : [];
+  const admMonth = acad && app.can('academy') ? await count('admissions', `date(t.created_at) >= ?`, ms) : 0;
 
   const a = app.access;
-  const scopeName = a.scopeBranchId ? `${a.branchById(a.scopeBranchId)?.entity_code} · ${a.branchById(a.scopeBranchId)?.name}` : a.scopeEntityId ? a.entities.find((e) => e.id === a.scopeEntityId)?.name : t('All entities & branches');
+  const scopeName = [ws?.name, a.scopeBranchId ? a.branchById(a.scopeBranchId)?.name : a.branches.length > 1 ? t('All branches') : null].filter(Boolean).join(' · ');
+  const col = ws?.color ?? '#0f4c75';
   const h = istHour();
   const greet = h < 12 ? t('Good morning') : h < 17 ? t('Good afternoon') : t('Good evening');
   const coverage = k.duties ? Math.round((k.marked / k.duties) * 100) : 100;
+  const inc = (pl?.entities[0]?.income ?? []).slice().sort((x, y) => y[1] - x[1]).slice(0, 8);
 
   const quick: [string, string, string, boolean][] = [
     ['/m/enquiries/new', 'inbox', 'New enquiry', a.can('care') || a.can('reception')],
-    ['/m/duties/new', 'calendar-plus', 'Assign duty', a.can('care')],
+    ['/m/duties/new', 'calendar-plus', 'Assign duty', care && a.can('care')],
+    ['/match', 'user-search', 'Find a nurse', care && a.can('care')],
+    ['/m/students/new', 'graduation-cap', 'Add student', acad && a.can('academy')],
+    ['/m/admissions/new', 'clipboard-list', 'New admission', acad && a.can('academy')],
     ['/m/transactions/new', 'receipt-indian-rupee', 'Record entry', fin],
-    ['/m/students/new', 'graduation-cap', 'Add student', a.can('academy')],
-    ['/attendance-board', 'clipboard-check', 'Attendance board', a.can('care')],
+    ['/attendance-board', 'clipboard-check', 'Attendance board', care && a.can('care')],
+    ['/academy/fees', 'indian-rupee', 'Fees due', acad && (a.can('academy') || fin)],
   ];
 
   return page(app, t('Dashboard'), (
     <>
-      <section class="relative mb-5 overflow-hidden rounded-2xl p-5 text-white shadow-lg sm:p-6" style="background:radial-gradient(600px 300px at 90% -20%,rgba(45,212,191,.35),transparent 60%),linear-gradient(120deg,#0b2a4a,#0f4c75)">
+      <section class="relative mb-5 overflow-hidden rounded-2xl p-5 text-white shadow-lg sm:p-6" style={`background:radial-gradient(600px 300px at 90% -20%,rgba(255,255,255,.18),transparent 60%),linear-gradient(120deg,#0b2a4a,${col})`}>
         <div class="relative flex flex-wrap items-center gap-4">
           <div class="min-w-0">
-            <p class="text-sm text-sky-100/90">{dmy(td)} · {scopeName}</p>
-            <h1 class="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">{greet}, {u.name.split(' ')[0]}</h1>
+            <p class="text-sm text-white/80">{dmy(td)} · {greet}, {u.name.split(' ')[0]}</p>
+            <h1 class="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">{scopeName || t('Dashboard')}</h1>
           </div>
-          {app.can('live') ? (
+          {care && app.can('live') ? (
             <a href="/live" class="ml-auto inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-sm ring-1 ring-white/20 backdrop-blur hover:bg-white/20">
               <span class="relative flex h-2.5 w-2.5"><span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-300 opacity-75"></span><span class="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400"></span></span>
               {t('{live} of {all} field staff live', { live, all: field.length })}
@@ -137,48 +149,25 @@ r.get('/', auth, async (c) => {
         </div>
       </section>
 
-      {pl && pl.entities.length > 1 ? (
-        <div class="mb-5 grid gap-3 md:grid-cols-3">
-          {pl.entities.map((e) => {
-            const st = entityStats.get(e.entity.id) ?? { duties: 0, students: 0 };
-            return (
-              <form method="post" action="/scope" class="contents">
-                <input type="hidden" name="entity_id" value={e.entity.id} /><input type="hidden" name="branch_id" value="" />
-                <button class="card group relative overflow-hidden p-4 text-left transition hover:-translate-y-0.5 hover:shadow-md" title={t('Show only this entity')}>
-                  <span class="absolute inset-y-0 left-0 w-1" style={`background:${e.entity.color}`}></span>
-                  <div class="flex items-center gap-2.5">
-                    <span class="grid h-9 w-9 place-items-center rounded-xl text-white" style={`background:${e.entity.color}`}><i data-lucide={ENTITY_ICON[e.entity.kind] ?? 'building-2'} class="h-4 w-4"></i></span>
-                    <div class="min-w-0"><div class="truncate font-semibold text-slate-800">{e.entity.name}</div><div class="text-xs text-slate-500">{e.entity.kind === 'academy' ? t('{n} students in training', { n: st.students }) : t('{n} active duties', { n: st.duties })}</div></div>
-                    <i data-lucide="arrow-up-right" class="ml-auto h-4 w-4 text-slate-300 transition group-hover:text-slate-500"></i>
-                  </div>
-                  <div class="mt-3 grid grid-cols-3 gap-2 text-xs text-slate-500">
-                    <div>{t('Money in')}<b class="block text-sm text-emerald-700">{inr(e.incomeTotal)}</b></div>
-                    <div>{t('Money out')}<b class="block text-sm text-rose-700">{inr(e.expenseTotal)}</b></div>
-                    <div>{t('Net')}<b class={`block text-sm ${e.net < 0 ? 'text-rose-700' : 'text-slate-800'}`}>{inr(e.net)}</b></div>
-                  </div>
-                </button>
-              </form>
-            );
-          })}
-        </div>
-      ) : null}
-
       <div class="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        <Stat icon="calendar-check" label="Active duties" value={k.duties} sub={t('{n} checked in today', { n: k.checkedIn })} href="/m/duties?status=active" tone="teal" />
-        <Stat icon="user-check" label="Staff available" value={k.available} sub={t('of {n} active staff', { n: k.staff })} href="/m/staff?status=available" tone="blue" />
+        {care ? <>
+          <Stat icon="calendar-check" label="Active duties" value={k.duties} sub={t('{n} checked in today', { n: k.checkedIn })} href="/m/duties?status=active" tone="teal" />
+          <Stat icon="user-check" label="Staff available" value={k.available} sub={t('of {n} active staff', { n: k.staff })} href="/m/staff?status=available" tone="blue" />
+        </> : null}
+        {acad && a.can('academy') ? <>
+          <Stat icon="graduation-cap" label="Students in training" value={k.students} sub={t('{n} admissions this month', { n: admMonth })} href="/m/admissions?status=active" tone="blue" />
+          <Stat icon="hourglass" label="Fees overdue" value={inr(k.feesOverdue)} href="/academy/fees" tone={k.feesOverdue ? 'red' : 'slate'} />
+          <Stat icon="award" label="Certificates to issue" value={k.certs} href="/finance/approvals" tone={k.certs ? 'amber' : 'slate'} />
+        </> : null}
         <Stat icon="inbox" label="Enquiries today" value={k.enqToday} sub={t('{m} this month · {w} converted', { m: k.enqMonth, w: k.won })} href="/m/enquiries" />
         <Stat icon="alarm-clock" label="Follow-ups due" value={k.followups} sub={t('overdue or today')} href="/m/enquiries?due=1" tone={k.followups ? 'amber' : 'slate'} />
         <Stat icon="phone" label="Calls today" value={k.calls} sub={t('{n} missed', { n: k.missed })} href="/m/calls" />
-        <Stat icon="message-square-warning" label="Open complaints" value={k.complaints} href="/m/reviews?status=open" tone={k.complaints ? 'red' : 'slate'} />
+        {care ? <Stat icon="message-square-warning" label="Open complaints" value={k.complaints} href="/m/reviews?status=open" tone={k.complaints ? 'red' : 'slate'} /> : null}
         {fin ? <>
           <Stat icon="indian-rupee" label="Received today" value={inr(k.receiptsToday)} href="/m/transactions" tone="green" />
-          <Stat icon="file-warning" label="Client outstanding" value={inr(k.outstanding)} href="/m/invoices?outstanding=1" tone="red" />
+          {care ? <Stat icon="file-warning" label="Client outstanding" value={inr(k.outstanding)} href="/m/invoices?outstanding=1" tone="red" /> : null}
           <Stat icon="wallet" label="Salaries due ≤ 7 days" value={inr(k.salaryDue)} href="/payroll" tone="amber" />
           <Stat icon="badge-check" label="Awaiting approval" value={k.drafts} sub={t('{n} field claims', { n: k.claims })} href="/finance/approvals" tone={k.drafts ? 'amber' : 'slate'} />
-        </> : null}
-        {a.can('academy') ? <>
-          <Stat icon="graduation-cap" label="Students in training" value={k.students} href="/m/admissions?status=active" tone="blue" />
-          <Stat icon="hourglass" label="Fees overdue" value={inr(k.feesOverdue)} href="/academy/fees" tone={k.feesOverdue ? 'red' : 'slate'} />
         </> : null}
       </div>
       {todo.length ? (
@@ -189,7 +178,7 @@ r.get('/', auth, async (c) => {
         </div>
       ) : null}
 
-      {a.can('care') ? (
+      {care && a.can('care') && k.duties ? (
         <div class="card mt-5 p-4">
           <div class="flex flex-wrap items-center gap-3">
             <i data-lucide="clipboard-check" class="h-5 w-5 text-teal-600"></i>
@@ -205,10 +194,14 @@ r.get('/', auth, async (c) => {
           <Card title="Income vs expense — last 6 months" icon="chart-column" cls="xl:col-span-2" right={<a href="/reports/profit-loss" class="text-teal-700">{t('Full P&L')} →</a>}>
             <div class="p-4"><canvas id="chartMonthly" height={110}></canvas></div>
           </Card>
-          <Card title="This month's income by entity" icon="chart-pie">
+          <Card title="This month's income by category" icon="chart-pie">
             <div class="p-4">
-              <div class="relative mx-auto h-[230px] max-w-[300px]"><canvas id="chartEntity"></canvas></div>
-              <div class="mt-3 flex justify-between border-t border-slate-100 pt-2 text-sm"><span class="font-medium">{t('All combined')} · {t('Net')}</span><b class={pl.total.net < 0 ? 'text-rose-700' : ''}>{inr(pl.total.net)}</b></div>
+              {(pl.entities[0]?.income.length ?? 0) ? <div class="relative mx-auto h-[230px] max-w-[300px]"><canvas id="chartEntity"></canvas></div> : <p class="py-16 text-center text-sm text-slate-500">{t('No income recorded this month yet.')}</p>}
+              <div class="mt-3 grid grid-cols-3 gap-2 border-t border-slate-100 pt-2 text-xs text-slate-500">
+                <div>{t('Money in')}<b class="block text-sm text-emerald-700">{inr(pl.total.income)}</b></div>
+                <div>{t('Money out')}<b class="block text-sm text-rose-700">{inr(pl.total.expense)}</b></div>
+                <div>{t('Net')}<b class={`block text-sm ${pl.total.net < 0 ? 'text-rose-700' : 'text-slate-800'}`}>{inr(pl.total.net)}</b></div>
+              </div>
             </div>
           </Card>
         </div>
@@ -220,7 +213,7 @@ r.get('/', auth, async (c) => {
             <div class="overflow-x-auto">
               <table class="tbl tbl-cards w-full"><thead><tr><th>{t('Branch')}</th><th>{t('Duties')}</th><th>{t('Enquiries')}</th><th>{t('Income')}</th><th>{t('Expense')}</th><th>{t('Net')}</th><th>{t('Outstanding')}</th></tr></thead><tbody>
                 {branchRows.map((b) => (
-                  <tr><td><span class="text-xs text-slate-500">{b.branch.entity_code}</span> {b.branch.name}</td><td data-label={t('Duties')}>{b.activeDuties}</td><td data-label={t('Enquiries')}>{b.enquiries} <span class="text-xs text-slate-500">({t('{n} won', { n: b.converted })})</span></td>
+                  <tr><td>{b.branch.name}</td><td data-label={t('Duties')}>{b.activeDuties}</td><td data-label={t('Enquiries')}>{b.enquiries} <span class="text-xs text-slate-500">({t('{n} won', { n: b.converted })})</span></td>
                     <td data-label={t('Income')} class="text-emerald-700">{inr(b.income)}</td><td data-label={t('Expense')} class="text-rose-700">{inr(b.expense)}</td><td data-label={t('Net')} class="font-semibold">{inr(b.net)}</td><td data-label={t('Outstanding')}>{inr(b.outstanding)}</td></tr>
                 ))}
               </tbody></table>
@@ -243,11 +236,11 @@ r.get('/', auth, async (c) => {
         {cash.length ? (
           <Card title="Cash & bank (approved)" icon="landmark" right={<a href="/m/accounts" class="text-teal-700">{t('All')} →</a>}>
             <div class="divide-y divide-slate-100">
-              {cash.slice(0, 10).map((x) => <a href={`/m/accounts/${x.a.id}`} class="flex justify-between gap-2 px-4 py-2 text-sm hover:bg-slate-50"><span class="min-w-0 truncate"><span class="text-xs text-slate-500">{x.a.entity_code}</span> {x.a.name}</span><b class={x.bal < 0 ? 'text-rose-700' : ''}>{inr(x.bal)}</b></a>)}
+              {cash.slice(0, 10).map((x) => <a href={`/m/accounts/${x.a.id}`} class="flex justify-between gap-2 px-4 py-2 text-sm hover:bg-slate-50"><span class="min-w-0 truncate">{x.a.name}</span><b class={x.bal < 0 ? 'text-rose-700' : ''}>{inr(x.bal)}</b></a>)}
             </div>
           </Card>
         ) : null}
-        {a.can('care') ? (
+        {care && a.can('care') ? (
           <Card title="No attendance yet today" icon="user-x" right={<a href="/attendance-board" class="text-teal-700">{t('Board')} →</a>}>
             <div class="divide-y divide-slate-100">
               {noAtt.length ? noAtt.map((d) => <a href={`/m/duties/${d.id}`} class="block px-4 py-2 text-sm hover:bg-slate-50">{d.staff_name} <span class="text-slate-500">· {d.client_name}</span></a>) : <p class="flex items-center gap-2 px-4 py-6 text-sm text-slate-500"><i data-lucide="circle-check" class="h-4 w-4 text-emerald-500"></i>{t('All active duties have attendance for today.')}</p>}
@@ -260,13 +253,30 @@ r.get('/', auth, async (c) => {
           </div>
         </Card>
       </div>
+
+      {acad && app.can('academy') ? (
+        <div class="mt-5 grid gap-4 lg:grid-cols-2">
+          <Card title="Batches running and upcoming" icon="layers" right={<a href="/m/batches" class="text-teal-700">{t('All')} →</a>}>
+            <div class="divide-y divide-slate-100">
+              {batches.length ? batches.map((b) => <a href={`/m/batches/${b.id}`} class="flex items-center justify-between gap-2 px-4 py-2 text-sm hover:bg-slate-50"><span class="min-w-0 truncate"><b>{b.batch_code}</b> <span class="text-slate-500">· {b.course}</span></span><span class="whitespace-nowrap text-xs text-slate-500">{t('{n} students', { n: b.n })} · {dmy(b.start_date)}</span></a>)
+                : <p class="px-4 py-6 text-sm text-slate-500">{t('No batches running.')}</p>}
+            </div>
+          </Card>
+          <Card title="Fees due this week" icon="indian-rupee" right={<a href="/academy/fees" class="text-teal-700">{t('All')} →</a>}>
+            <div class="divide-y divide-slate-100">
+              {feesSoon.length ? feesSoon.map((f) => <a href={`/m/admissions/${f.adm}`} class="flex items-center justify-between gap-2 px-4 py-2 text-sm hover:bg-slate-50"><span class="min-w-0 truncate">{f.student}</span><span class="whitespace-nowrap"><b>{inr(Number(f.amount) - Number(f.paid))}</b> <span class={`text-xs ${f.due_on < td ? 'text-rose-600' : 'text-slate-500'}`}>{dmy(f.due_on)}</span></span></a>)
+                : <p class="flex items-center gap-2 px-4 py-6 text-sm text-slate-500"><i data-lucide="circle-check" class="h-4 w-4 text-emerald-500"></i>{t('No fees due this week.')}</p>}
+            </div>
+          </Card>
+        </div>
+      ) : null}
     </>
   ), {
     head: monthly ? <script src="/vendor/chart.umd.min.js"></script> : undefined,
     scripts: monthly && pl ? raw(`<script>(function(){var dark=document.documentElement.classList.contains('dark');Chart.defaults.color=dark?'#8a9bb4':'#64748b';Chart.defaults.borderColor=dark?'#1f2b42':'#eef2f6';Chart.defaults.font.family=getComputedStyle(document.body).fontFamily;
 var inr=function(v){return '₹'+Number(v).toLocaleString('en-IN')};
 new Chart(document.getElementById('chartMonthly'),{type:'bar',data:{labels:${JSON.stringify(monthly.labels)},datasets:[{label:${JSON.stringify(t('Income'))},data:${JSON.stringify(monthly.inc)},backgroundColor:'#14b8a6',borderRadius:6,maxBarThickness:28},{label:${JSON.stringify(t('Expense'))},data:${JSON.stringify(monthly.exp)},backgroundColor:'#fb7185',borderRadius:6,maxBarThickness:28}]},options:{interaction:{mode:'index',intersect:false},plugins:{legend:{position:'bottom'},tooltip:{callbacks:{label:function(c){return c.dataset.label+': '+inr(c.raw)}}}},scales:{y:{ticks:{callback:inr}},x:{grid:{display:false}}}}});
-new Chart(document.getElementById('chartEntity'),{type:'doughnut',data:{labels:${JSON.stringify(pl.entities.map((e) => e.entity.name))},datasets:[{data:${JSON.stringify(pl.entities.map((e) => Math.round(e.incomeTotal)))},backgroundColor:${JSON.stringify(pl.entities.map((e) => e.entity.color))},borderWidth:0}]},options:{maintainAspectRatio:false,cutout:'70%',plugins:{legend:{position:'bottom'},tooltip:{callbacks:{label:function(c){return c.label+': '+inr(c.raw)}}}}}});})();</script>`) : undefined,
+var ce=document.getElementById('chartEntity');if(ce)new Chart(ce,{type:'doughnut',data:{labels:${JSON.stringify(inc.map(([k2]) => t(ALL_CATEGORIES[k2] ?? k2)))},datasets:[{data:${JSON.stringify(inc.map(([, v]) => Math.round(v)))},backgroundColor:${JSON.stringify(PALETTE.slice(0, inc.length))},borderWidth:0}]},options:{maintainAspectRatio:false,cutout:'70%',plugins:{legend:{position:'bottom'},tooltip:{callbacks:{label:function(c){return c.label+': '+inr(c.raw)}}}}}});})();</script>`) : undefined,
   });
 });
 

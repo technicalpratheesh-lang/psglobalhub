@@ -59,6 +59,8 @@ html.dark .chip{background:#16233a;color:#c3cfdf}html.dark .chip.on{background:r
 html.dark .skel{background:linear-gradient(90deg,#16233a,#1c2b45,#16233a);background-size:200% 100%}
 html.dark .bottomnav{background:rgba(17,26,43,.95)!important;border-color:#1e2a40!important}
 html.dark .leaflet-tile{filter:brightness(.75) contrast(1.1) saturate(.8)}
+.ws-tab{display:flex;align-items:center;gap:.4rem;border-radius:.6rem;padding:.35rem .7rem;font-size:.82rem;font-weight:600;color:#475569;white-space:nowrap;transition:background .15s}.ws-tab:not(.on):hover{background:#fff;color:var(--ws)}
+html.dark .ws-tabs{background:#1b2638!important}html.dark .ws-tab:not(.on){color:#cbd5e1}html.dark .ws-tab:not(.on):hover{background:#111a2b}
 .ch-swal{border-radius:1rem!important;font-family:inherit!important;padding:1.25rem!important}.ch-swal .swal2-title{font-size:1.15rem!important;font-weight:600!important;line-height:1.4}.ch-swal .swal2-html-container{font-size:.92rem!important}
 .ch-swal-actions{gap:.5rem}.ch-swal-actions .btn{min-width:6rem}.ch-toast{padding:.6rem .9rem!important;box-shadow:0 10px 30px rgba(2,6,23,.18)!important}.ch-toast .swal2-title{font-size:.9rem!important;font-weight:500!important;margin:0 .4rem!important}
 html.dark .ch-swal .btn-g{background:#1b2638;color:#e2e8f0;border-color:#2b3a52}html.dark .swal2-timer-progress-bar{background:#14a38b}
@@ -141,7 +143,7 @@ const ThemeToggle = ({ dark = false }: { dark?: boolean }) => (
 
 type NavItem = [href: string, icon: string, text: string];
 
-export function Layout({ app, title, children, head, scripts, unread = 0, pending = 0 }: { app: App; title: string; children: Child; head?: Child; scripts?: Child; unread?: number; pending?: number }) {
+export function Layout({ app, title, children, head, scripts, unread = 0, pending = 0, pendingBy = {} }: { app: App; title: string; children: Child; head?: Child; scripts?: Child; unread?: number; pending?: number; pendingBy?: Record<number, number> }) {
   const u = app.user!;
   const a = app.access;
   const path = app.c?.req.path ?? '/';
@@ -153,14 +155,40 @@ export function Layout({ app, title, children, head, scripts, unread = 0, pendin
       <div class="space-y-0.5">{items.map(link)}</div>
     </details>
   );
-  const showSwitcher = a.entities.length > 1 || a.branches.length > 1;
+  const ws = a.workspace;
+  const multi = a.allEntities.length > 1;
+  const showSwitcher = multi || a.branches.length > 1;
+  const care = !ws || !a.isAcademy;      // Tata Home Nursing / DearCare Services workspaces
+  const acad = !ws || a.isAcademy;       // DearCare Academy workspace
+  const wsColor = ws?.color ?? '#0f766e';
+  // the workspace switcher: one button per entity, each with its own waiting-approvals count
+  const WsTabs = () => (
+    <form method="post" action="/scope" class="ws-tabs hidden items-center gap-1 rounded-xl bg-slate-100 p-1 md:flex">
+      {a.allEntities.map((e) => (
+        <button name="entity_id" value={e.id} class={`ws-tab ${ws?.id === e.id ? 'on' : ''}`} style={ws?.id === e.id ? `background:${e.color};color:#fff` : `--ws:${e.color}`} title={e.name}>
+          <span class="h-2 w-2 shrink-0 rounded-full" style={`background:${ws?.id === e.id ? '#fff' : e.color}`}></span>
+          <span class="hidden xl:inline">{e.name}</span><span class="xl:hidden">{e.code}</span>
+          {pendingBy[e.id] && ws?.id !== e.id ? <span class="rounded-full bg-amber-500 px-1.5 text-[10px] font-semibold leading-4 text-white" title={t('Approvals')}>{pendingBy[e.id]}</span> : null}
+        </button>
+      ))}
+    </form>
+  );
+  const BranchSel = ({ cls }: { cls: string }) => a.branches.length > 1 ? (
+    <form method="post" action="/scope" class={cls}>
+      <input type="hidden" name="entity_id" value={ws?.id ?? ''} />
+      <select name="branch_id" class="inp !w-auto !py-1.5" onchange="this.form.submit()" aria-label={t('Branch')}>
+        <option value="">{t('All branches')}</option>
+        {a.branches.map((b) => <option value={b.id} selected={a.scopeBranchId === b.id}>{b.name}</option>)}
+      </select>
+    </form>
+  ) : null;
   const roleName = t(ROLES[u.role] ?? u.role);
 
   // bottom navigation on phones: the four most used places for this role
   const bottom: NavItem[] = [['/', 'layout-dashboard', 'Home']];
   if (a.can('finance.approve')) bottom.push(['/finance/approvals', 'badge-check', 'Approvals']);
-  if (a.can('care')) bottom.push(['/m/duties', 'calendar-check', 'Duties']);
-  else if (a.can('academy')) bottom.push(['/m/students', 'graduation-cap', 'Students']);
+  if (care && a.can('care')) bottom.push(['/m/duties', 'calendar-check', 'Duties']);
+  else if (acad && a.can('academy')) bottom.push(['/m/students', 'graduation-cap', 'Students']);
   else if (a.can('finance')) bottom.push(['/m/transactions', 'receipt-indian-rupee', 'Day book']);
   if (bottom.length < 3 && a.can('live')) bottom.push(['/live', 'map-pinned', 'Live']);
   bottom.push(['/alerts', 'bell', 'Alerts']);
@@ -175,11 +203,19 @@ export function Layout({ app, title, children, head, scripts, unread = 0, pendin
               <span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white p-1 shadow"><img src="/brand/logo-mark.webp" alt="" class="h-full w-full object-contain" /></span>
               <span class="leading-tight"><span class="block text-[15px] font-bold tracking-wide text-white">PSGLOBAL<span class="text-[#2dd4bf]">HUB</span></span><span class="block text-[10px] uppercase tracking-[.14em] text-[#8fb3d6]">{t(app.env.APP_TAGLINE ?? 'Centralised ERP Platform')}</span></span>
             </a>
+            {ws ? (
+              <div class="mx-3 mt-3 rounded-xl px-3 py-2.5 text-white shadow-inner" style={`background:linear-gradient(135deg,${wsColor},${wsColor}cc)`}>
+                <div class="text-[10px] uppercase tracking-[.14em] opacity-80">{t('Workspace')}</div>
+                <div class="truncate text-[15px] font-semibold">{ws.name}</div>
+                {multi ? <div class="mt-0.5 text-[11px] opacity-80">{t('Separate books, reports and staff')}</div> : null}
+              </div>
+            ) : null}
             <nav class="flex-1 space-y-0.5 overflow-y-auto p-3 pb-6">
               {link(['/', 'layout-dashboard', 'Dashboard'])}
+              {multi && a.isOwner ? link(['/group', 'layout-grid', 'All three — side by side']) : null}
               {a.can('live') ? link(['/live', 'map-pinned', 'Live tracking']) : null}
               {link(['/alerts', 'bell', 'Alerts'])}
-              {a.can('care') ? section('Care operations', [
+              {care && a.can('care') ? section('Care operations', [
                 ['/m/enquiries', 'inbox', 'Enquiries'], ['/m/clients', 'users', 'Clients'], ['/m/staff', 'stethoscope', 'Staff / nurses'],
                 ['/m/duties', 'calendar-check', 'Duties'], ['/match', 'user-search', 'Find a nurse'], ['/attendance-board', 'clipboard-check', 'Attendance board'],
                 ['/staff-documents', 'file-badge', 'Staff documents'], ['/m/reviews', 'star', 'Reviews & complaints'],
@@ -191,14 +227,14 @@ export function Layout({ app, title, children, head, scripts, unread = 0, pendin
                 ['/finance/transfer', 'arrow-left-right', 'Contra / inter-entity'], ['/m/invoices', 'file-text', 'Client invoices'], ['/m/accounts', 'landmark', 'Cash & bank'],
               ]) : null}
               {a.can('payroll') ? section('Payroll', [['/payroll', 'wallet', 'Payroll'], ['/m/salaries', 'banknote', 'Salary register'], ['/m/advances', 'hand-coins', 'Advances & loans']]) : null}
-              {a.can('reports') ? section('Reports', [['/reports/profit-loss', 'chart-column', 'Profit & loss'], ['/reports/profit', 'trending-up', 'Profit by duty'], ['/reports/branches', 'git-compare', 'Branch comparison'],
+              {a.can('reports') ? section('Reports', [['/reports/profit-loss', 'chart-column', 'Profit & loss'], ...(care ? [['/reports/profit', 'trending-up', 'Profit by duty']] as NavItem[] : []), ['/reports/branches', 'git-compare', 'Branch comparison'],
                 ['/risk', 'shield-alert', 'Risk & fraud checks'], ...(a.can('finance') ? [['/exports', 'file-spreadsheet', 'Tally / GST export']] as NavItem[] : [])]) : null}
-              {a.can('academy') ? section('DearCare Academy', [
+              {acad && a.can('academy') ? section('DearCare Academy', [
                 ['/m/courses', 'book-open', 'Courses'], ['/m/batches', 'layers', 'Batches'], ['/m/students', 'graduation-cap', 'Students'],
                 ['/m/admissions', 'clipboard-list', 'Admissions & fees'], ['/academy/fees', 'indian-rupee', 'Fees due'], ['/m/faculty', 'presentation', 'Faculty'], ['/m/certificates', 'award', 'Certificates'],
                 ['/m/placements', 'briefcase', 'Placements'], ['/academy/documents', 'file-check', 'Document verification'],
               ]) : null}
-              {a.can('website') ? section('Academy website', [
+              {acad && a.can('website') ? section('Academy website', [
                 ['/website', 'globe', 'Website overview'], ['/website/settings', 'settings-2', 'Pages & contact info'],
                 ['/m/site-videos', 'clapperboard', 'Videos'], ['/m/site-posts', 'newspaper', 'News & updates'], ['/m/site-gallery', 'images', 'Gallery'],
                 ['/m/site-testimonials', 'quote', 'Testimonials'], ['/m/site-faqs', 'circle-help', 'FAQs'], ['/m/site-partners', 'handshake', 'Partner logos'],
@@ -215,22 +251,11 @@ export function Layout({ app, title, children, head, scripts, unread = 0, pendin
           <div x-show="nav" x-cloak {...{ '@click': 'nav=false' }} class="fixed inset-0 z-30 bg-black/40 backdrop-blur-sm lg:hidden"></div>
 
           <div class="min-w-0 flex-1">
-            <header class="topbar sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-slate-200 bg-white/90 px-3 py-2 backdrop-blur sm:gap-3 sm:px-5">
+            <header class="topbar sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-slate-200 bg-white/90 px-3 py-2 backdrop-blur sm:gap-3 sm:px-5" style={ws ? `border-top:3px solid ${wsColor}` : undefined}>
               <button class="btn btn-g !p-2 lg:hidden" {...{ '@click': 'nav=true' }} aria-label={t('Menu')}><i data-lucide="menu"></i></button>
               <a href="/" class="flex items-center gap-2 lg:hidden"><img src="/brand/logo-mark.webp" alt="" class="h-7 w-7" /></a>
-              {showSwitcher ? (
-                <form method="post" action="/scope" class="hidden items-center gap-2 md:flex">
-                  <i data-lucide="filter" class="h-4 w-4 text-slate-400"></i>
-                  <select name="entity_id" class="inp !w-auto !py-1.5" onchange="this.form.branch_id.value='';this.form.submit()">
-                    <option value="">{t('All entities')}</option>
-                    {a.entities.map((e) => <option value={e.id} selected={a.scopeEntityId === e.id}>{e.name}</option>)}
-                  </select>
-                  <select name="branch_id" class="inp !w-auto !py-1.5" onchange="this.form.submit()">
-                    <option value="">{t('All branches')}</option>
-                    {a.branches.filter((b) => !a.scopeEntityId || b.entity_id === a.scopeEntityId).map((b) => <option value={b.id} selected={a.scopeBranchId === b.id}>{b.entity_code} · {b.name}</option>)}
-                  </select>
-                </form>
-              ) : null}
+              {multi ? <WsTabs /> : ws ? <span class="hidden items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm font-semibold text-white md:flex" style={`background:${wsColor}`}>{ws.name}</span> : null}
+              <BranchSel cls="hidden md:block" />
               <div class="ml-auto flex items-center gap-1.5 sm:gap-2">
                 <LangSwitch app={app} compact />
                 <ThemeToggle />
@@ -250,14 +275,16 @@ export function Layout({ app, title, children, head, scripts, unread = 0, pendin
                 </div>
               </div>
               {showSwitcher ? (
-                <form method="post" action="/scope" class="flex w-full gap-2 md:hidden">
-                  <select name="entity_id" class="inp !py-1.5" onchange="this.form.branch_id.value='';this.form.submit()">
-                    <option value="">{t('All entities')}</option>{a.entities.map((e) => <option value={e.id} selected={a.scopeEntityId === e.id}>{e.code}</option>)}
-                  </select>
-                  <select name="branch_id" class="inp !py-1.5" onchange="this.form.submit()">
-                    <option value="">{t('All branches')}</option>{a.branches.filter((b) => !a.scopeEntityId || b.entity_id === a.scopeEntityId).map((b) => <option value={b.id} selected={a.scopeBranchId === b.id}>{b.entity_code} · {b.name}</option>)}
-                  </select>
-                </form>
+                <div class="flex w-full gap-2 md:hidden">
+                  {multi ? (
+                    <form method="post" action="/scope" class="flex-1">
+                      <select name="entity_id" class="inp !py-1.5 font-semibold text-white" style={`background:${wsColor};border-color:${wsColor};color:#fff`} onchange="this.form.submit()" aria-label={t('Workspace')}>
+                        {a.allEntities.map((e) => <option value={e.id} selected={ws?.id === e.id} style="color:#1e293b;background:#fff">{e.name}{pendingBy[e.id] && ws?.id !== e.id ? ` (${pendingBy[e.id]})` : ''}</option>)}
+                      </select>
+                    </form>
+                  ) : null}
+                  <BranchSel cls="flex-1 [&_select]:!w-full" />
+                </div>
               ) : null}
             </header>
             <main class="mx-auto max-w-[1500px] p-4 sm:p-6">

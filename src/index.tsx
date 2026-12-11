@@ -40,7 +40,8 @@ app.use('*', async (c, next) => {
   const db = new Db(c.env.DB);
   const isApi = c.req.path.startsWith('/api/');
   const s = isApi ? null : await loadSession(c, db);
-  const access = await Access.load(db, s?.user ?? null, s?.session.scope_entity_id ?? null, s?.session.scope_branch_id ?? null);
+  const lastWs = Number(/(?:^|;\s*)ch_ws=(\d+)/.exec(c.req.header('cookie') ?? '')?.[1]) || null; // workspace used last time
+  const access = await Access.load(db, s?.user ?? null, s?.session.scope_entity_id ?? null, s?.session.scope_branch_id ?? null, lastWs);
   const ctx = new App(c.env, db, access, c);
   ctx.sessionId = s?.session.id ?? null;
   if (!isApi && c.req.method === 'GET') ctx.readFlash();

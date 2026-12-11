@@ -64,21 +64,29 @@ export async function missedCheckins(app: App) {
 
 /** 08:00 IST — owner's daily summary */
 export async function dailySummary(app: App) {
+  // one summary per business: Tata, DearCare Services and DearCare Academy keep separate books
   const y = addDays(today(), -1);
-  const money = await app.db.first<{ i: number; o: number }>(
-    `SELECT COALESCE(SUM(CASE WHEN direction='in' THEN amount END),0) AS i, COALESCE(SUM(CASE WHEN direction='out' THEN amount END),0) AS o FROM transactions WHERE status='approved' AND date = ?`, y,
-  );
-  const body = [
-    `Enquiries: ${await app.db.value(`SELECT COUNT(*) FROM enquiries WHERE is_test = 0 AND date(created_at) = ?`, y)}`,
-    `Active duties: ${await app.db.value(`SELECT COUNT(*) FROM assignments WHERE status = 'active'`)}`,
-    `Received: ${inr(money?.i)}`, `Paid: ${inr(money?.o)}`,
-    `Drafts waiting approval: ${await app.db.value(`SELECT COUNT(*) FROM transactions WHERE status = 'draft'`)}`,
-    `Salaries due this week: ${inr(await app.db.value(`SELECT COALESCE(SUM(net),0) FROM salaries WHERE status IN ('draft','approved') AND due_on <= ?`, addDays(today(), 7)))}`,
-  ].join(' · ');
-  for (const o of await app.db.all(`SELECT id FROM users WHERE role = 'owner' AND is_active = 1`)) {
-    await app.alert('daily_summary', `Daily summary for ${dmy(y)}`, { user_id: o.id, body, url: '/', dedupe_key: `sum-${o.id}-${y}` });
+  const out: string[] = [];
+  const owners = await app.db.all(`SELECT id FROM users WHERE role = 'owner' AND is_active = 1`);
+  for (const e of await app.db.all(`SELECT * FROM entities ORDER BY id`)) {
+    const money = await app.db.first<{ i: number; o: number }>(
+      `SELECT COALESCE(SUM(CASE WHEN direction='in' THEN amount END),0) AS i, COALESCE(SUM(CASE WHEN direction='out' THEN amount END),0) AS o FROM transactions WHERE entity_id = ? AND status='approved' AND date = ?`, e.id, y,
+    );
+    const ops = e.kind === 'academy'
+      ? `Students in training: ${await app.db.value(`SELECT COUNT(*) FROM admissions WHERE entity_id = ? AND status = 'active'`, e.id)}`
+      : `Active duties: ${await app.db.value(`SELECT COUNT(*) FROM assignments WHERE entity_id = ? AND status = 'active'`, e.id)}`;
+    const body = [
+      `Enquiries: ${await app.db.value(`SELECT COUNT(*) FROM enquiries WHERE entity_id = ? AND is_test = 0 AND date(created_at) = ?`, e.id, y)}`, ops,
+      `Received: ${inr(money?.i)}`, `Paid: ${inr(money?.o)}`,
+      `Drafts waiting approval: ${await app.db.value(`SELECT COUNT(*) FROM transactions WHERE entity_id = ? AND status = 'draft'`, e.id)}`,
+      `Salaries due this week: ${inr(await app.db.value(`SELECT COALESCE(SUM(net),0) FROM salaries WHERE entity_id = ? AND status IN ('draft','approved') AND due_on <= ?`, e.id, addDays(today(), 7)))}`,
+    ].join(' · ');
+    for (const o of owners) {
+      await app.alert('daily_summary', `${e.name} — daily summary for ${dmy(y)}`, { user_id: o.id, entity_id: e.id, body, url: '/', dedupe_key: `sum-${o.id}-${e.id}-${y}` });
+    }
+    out.push(`${e.code}: ${body}`);
   }
-  return body;
+  return out.join(' | ');
 }
 
 /** 02:15 IST — clean-up */

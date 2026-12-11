@@ -191,7 +191,7 @@ export const students = resource({
   actions: (_a, r) => {
     const a: any[] = [{ label: 'Admit to batch', href: `/m/admissions/new?student_id=${r.id}`, style: 'p' }, { label: 'Record placement', href: `/m/placements/new?student_id=${r.id}` }];
     if (['completed', 'admitted'].includes(r.status)) {
-      for (const e of _a.access.entities.filter((x) => x.kind !== 'academy')) {
+      for (const e of _a.access.allEntities.filter((x) => x.kind !== 'academy')) {
         a.push({ label: `Join ${e.name} as staff`, href: `/students/${r.id}/make-staff/${e.id}`, post: true, confirm: `Create a staff record in ${e.name} for this student? Their certificate is copied to the staff documents.` });
       }
     }
@@ -496,7 +496,7 @@ export const placements = resource({
   fields: () => [
     F.select('student_id', 'Student', Opt.students, { required: true, createOnly: true }),
     F.select('admission_id', 'From admission', Opt.admissions),
-    F.select('placed_entity_id', 'Placed in our entity', async (app) => Object.fromEntries(app.access.entities.filter((e) => e.kind !== 'academy').map((e) => [String(e.id), e.name])), { help: 'Choose Tata Home Nursing or DearCare Services for an internal placement.' }),
+    F.select('placed_entity_id', 'Placed in our entity', async (app) => Object.fromEntries(app.access.allEntities.filter((e) => e.kind !== 'academy').map((e) => [String(e.id), e.name])), { help: 'Choose Tata Home Nursing or DearCare Services for an internal placement.' }),
     F.text('employer', 'External employer / hospital'),
     F.text('position', 'Position'),
     F.date('placed_on', 'Placed on', { required: true, default: today() }),

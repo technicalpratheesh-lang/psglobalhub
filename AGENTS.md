@@ -106,6 +106,15 @@ Every user picks a language from the top bar. It is stored in `users.lang`, plus
 
 Create or extend a router in `src/routes/` using the `router()`, `auth`, `need()` and `form()` helpers from `_shared.ts`, then mount it in `src/index.tsx`. Render with `page(app, 'Title', <jsx/>)`. After a POST, return `app.back('Saved')` or `c.redirect(...)`. HTML forms need nothing extra for CSRF; the Origin header is checked automatically.
 
+## Three separate businesses (workspaces) — never mix them
+
+Tata Home Nursing, DearCare Services and DearCare Academy keep **separate books, operations and reports**. Office users always work inside ONE entity at a time (the *workspace*, switched in the top bar).
+- `app.access.entities` / `app.access.branches` hold only the open workspace. All scoped queries, pickers, dashboards, reports, approvals and alerts follow it automatically. Never add an "all entities" option.
+- `app.access.allEntities` / `allBranches` are for the switcher and deliberate cross-entity work only: inter-entity transfers (money leaves the open workspace), placing an academy student into Tata/Services, converting an enquiry into a student, and user access. When such an action creates a record in another entity, redirect via `/workspace/{id}?to=/path` so it opens in that entity's books.
+- `app.access.isAcademy` decides which menus and dashboard tiles show (academy vs care).
+- The owner's `/group` page puts the three side by side without adding them together.
+- Field staff, faculty and students (`NO_WORKSPACE` in `src/lib/access.ts`) are not narrowed to a workspace.
+
 ## Owner tools — rules to keep
 
 - **Care plans** (`src/services/plans.ts`): a duty *is* the plan. `auto_renew = 1` means it repeats every cycle until an admin stops it. The 07:30 job bills each finished cycle (client invoice + draft salary) once, tracked by `assignments.renewed_cycles`. Per-day plans wait until the cycle has attendance (and alert the office). Fixed plans (`billing_mode = 'fixed'`, `plan_amount` per cycle) bill the amount regardless of attendance. Never bill more than the 3 newest cycles in one run. Stop/resume only through `setPlan()`.

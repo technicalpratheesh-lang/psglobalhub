@@ -15,6 +15,8 @@ import { expiryTone } from '../views/staffdocs';
 import { BACKUP_PREFIX, listBackups, runBackup } from '../services/backup';
 import { dayBookCsv, gstCsv, tallyXml } from '../services/exports';
 import { t } from '../i18n';
+import { NON_PL_CATEGORIES } from '../lib/config';
+import { accountBalance } from '../services/ledger';
 
 const r = router();
 const isDate = (v?: string) => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v);
@@ -365,6 +367,64 @@ r.get('/exports/download', need('finance'), async (c) => {
   }
   const body = kind === 'gst' ? await gstCsv(app, entity, from, to) : await dayBookCsv(app, entity, from, to);
   return new Response(body, { headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${name}-${kind === 'gst' ? 'gst' : 'daybook'}.csv"` } });
+});
+
+/* ======================= Owner: the three businesses side by side (never added together) ======================= */
+r.get('/group', role('owner'), async (c) => {
+  const app = c.get('app');
+  const td = today();
+  const ms = monthStart();
+  const nonPl = JSON.stringify(NON_PL_CATEGORIES);
+  const cols: any[] = [];
+  for (const e of app.access.allEntities) {
+    const v = async (sql: string, ...p: any[]) => Number((await app.db.value(sql, ...p)) ?? 0);
+    const inc = await v(`SELECT COALESCE(SUM(amount),0) FROM transactions WHERE entity_id = ? AND status = 'approved' AND direction = 'in' AND date BETWEEN ? AND ? AND category NOT IN (SELECT value FROM json_each(?))`, e.id, ms, td, nonPl);
+    const exp = await v(`SELECT COALESCE(SUM(amount),0) FROM transactions WHERE entity_id = ? AND status = 'approved' AND direction = 'out' AND date BETWEEN ? AND ? AND category NOT IN (SELECT value FROM json_each(?))`, e.id, ms, td, nonPl);
+    let bank = 0;
+    for (const a of await app.db.all('SELECT id FROM accounts WHERE entity_id = ? AND active = 1', e.id)) bank += await accountBalance(app, a.id);
+    const academy = e.kind === 'academy';
+    const ops: [string, string | number][] = academy
+      ? [['Students in training', await v(`SELECT COUNT(*) FROM admissions WHERE entity_id = ? AND status = 'active'`, e.id)],
+         ['Batches running', await v(`SELECT COUNT(*) FROM batches WHERE entity_id = ? AND status = 'running'`, e.id)],
+         ['Fees overdue', inr(await v(`SELECT COALESCE(SUM(i.amount - i.paid),0) FROM fee_installments i JOIN admissions a ON a.id = i.admission_id WHERE a.entity_id = ? AND i.status IN ('due','partly_paid') AND i.due_on < ?`, e.id, td))]]
+      : [['Active duties', await v(`SELECT COUNT(*) FROM assignments WHERE entity_id = ? AND status = 'active'`, e.id)],
+         ['Staff available', await v(`SELECT COUNT(*) FROM staff_members WHERE entity_id = ? AND status = 'available'`, e.id)],
+         ['Client outstanding', inr(await v(`SELECT COALESCE(SUM(amount - paid_amount),0) FROM invoices WHERE entity_id = ? AND status IN ('issued','partly_paid')`, e.id))]];
+    const waiting = await v(`SELECT (SELECT COUNT(*) FROM transactions WHERE entity_id = ? AND status = 'draft') + (SELECT COUNT(*) FROM salaries WHERE entity_id = ? AND status = 'draft') + (SELECT COUNT(*) FROM field_visits WHERE entity_id = ? AND status = 'submitted')`, e.id, e.id, e.id);
+    const alerts = await v(`SELECT COUNT(*) FROM alerts WHERE entity_id = ? AND read_at IS NULL`, e.id);
+    cols.push({ e, inc, exp, bank, ops, waiting, alerts });
+  }
+  return page(app, 'All three — side by side', (
+    <>
+      <div class="mb-5"><h1 class="text-xl font-semibold">All three — side by side</h1>
+        <p class="text-sm text-slate-500">Each business keeps its own books. This page only shows them next to each other ({dmy(ms)} – {dmy(td)}); nothing is added together. Open a workspace to work in it.</p></div>
+      <div class="grid gap-4 lg:grid-cols-3">
+        {cols.map((x) => (
+          <div class="card overflow-hidden">
+            <div class="p-4 text-white" style={`background:linear-gradient(135deg,${x.e.color},${x.e.color}cc)`}>
+              <div class="text-xs uppercase tracking-wider opacity-80">{x.e.code}</div>
+              <div class="text-lg font-semibold">{x.e.name}</div>
+            </div>
+            <div class="grid grid-cols-3 gap-2 border-b border-slate-100 p-4 text-xs text-slate-500">
+              <div>{t('Money in')}<b class="block text-sm text-emerald-700">{inr(x.inc)}</b></div>
+              <div>{t('Money out')}<b class="block text-sm text-rose-700">{inr(x.exp)}</b></div>
+              <div>{t('Net')}<b class={`block text-sm ${x.inc - x.exp < 0 ? 'text-rose-700' : 'text-slate-800'}`}>{inr(x.inc - x.exp)}</b></div>
+            </div>
+            <dl class="space-y-2 p-4 text-sm">
+              <div class="flex justify-between"><dt class="text-slate-500">{t('Cash & bank')}</dt><dd class="font-semibold">{inr(x.bank)}</dd></div>
+              {x.ops.map(([l, val]) => <div class="flex justify-between"><dt class="text-slate-500">{t(l)}</dt><dd class="font-semibold">{val}</dd></div>)}
+              <div class="flex justify-between"><dt class="text-slate-500">{t('Waiting for approval')}</dt><dd class={`font-semibold ${x.waiting ? 'text-amber-600' : ''}`}>{x.waiting}</dd></div>
+              <div class="flex justify-between"><dt class="text-slate-500">{t('Unread alerts')}</dt><dd class={`font-semibold ${x.alerts ? 'text-rose-600' : ''}`}>{x.alerts}</dd></div>
+            </dl>
+            <div class="flex gap-2 border-t border-slate-100 p-4">
+              <a href={`/workspace/${x.e.id}?to=/`} class="btn btn-p flex-1" style={`background:${x.e.color};border-color:${x.e.color}`}><i data-lucide="log-in"></i>{t('Open workspace')}</a>
+              {x.waiting ? <a href={`/workspace/${x.e.id}?to=/finance/approvals`} class="btn btn-g"><i data-lucide="badge-check"></i></a> : null}
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
+  ));
 });
 
 export default r;

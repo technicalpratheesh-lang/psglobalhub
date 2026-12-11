@@ -87,7 +87,7 @@ export const users = resource({
       F.select('role', 'Role', roles, { required: true }),
       F.select('entity_id', 'Entity', Opt.entities, { help: 'Required for entity admins.' }),
       F.select('branch_id', 'Home branch', Opt.branches),
-      F.multiselect('extra_branches', 'Also manages / works in branches', Opt.branches, {
+      F.multiselect('extra_branches', 'Also manages / works in branches', Opt.allBranches, {
         selected: async (a, r) => (await a.db.all('SELECT branch_id FROM branch_user WHERE user_id = ?', r.id)).map((x: any) => String(x.branch_id)),
       }),
       F.bool('is_active', 'Active (can sign in)', { default: 1 }),
@@ -120,7 +120,7 @@ export const users = resource({
     if (rec && rec.id === app.user!.id && !d.is_active) throw new UserError('You cannot deactivate yourself.');
   },
   afterSave: async (app, id, _d, _c, form) => {
-    const allowed = new Set(app.access.branches.map((b) => b.id));
+    const allowed = new Set((app.access.allBranches.length ? app.access.allBranches : app.access.branches).map((b) => b.id));
     const chosen = form.getAll('extra_branches').map(Number).filter((b) => allowed.has(b));
     await app.db.batch([
       app.db.stmt(`DELETE FROM branch_user WHERE user_id = ? AND branch_id IN (${[...allowed].map(() => '?').join(',') || 'NULL'})`, id, ...allowed),

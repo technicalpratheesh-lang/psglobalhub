@@ -191,14 +191,33 @@ r.post('/password', auth, async (c) => {
   return app.back({ ok: 'Password changed. Other devices were signed out.' }, homePath(u.role));
 });
 
-/* Entity / branch switcher in the top bar */
+/* Workspace (entity) and branch switcher in the top bar. Each entity keeps separate books, so switching opens the other set. */
+async function setWorkspace(app: any, c: any, entityId: number | null, branchId: number | null) {
+  const a = app.access;
+  const ent = a.allEntities.find((e: any) => e.id === entityId) ?? a.workspace;
+  const br = branchId && a.allBranches.some((b: any) => b.id === branchId && (!ent || b.entity_id === ent.id)) ? branchId : null;
+  await app.db.run('UPDATE sessions SET scope_entity_id = ?, scope_branch_id = ? WHERE id = ?', ent?.id ?? null, br, app.sessionId);
+  if (ent) c.header('Set-Cookie', `ch_ws=${ent.id}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly${new URL(c.req.url).protocol === 'https:' ? '; Secure' : ''}`);
+}
+
 r.post('/scope', auth, async (c) => {
   const app = c.get('app');
   const f = await form(c);
   const e = Number(f.get('entity_id')) || null;
   const b = Number(f.get('branch_id')) || null;
-  await app.db.run('UPDATE sessions SET scope_entity_id = ?, scope_branch_id = ? WHERE id = ?', e, b, app.sessionId);
-  return c.redirect(c.req.header('referer') ?? '/');
+  const changed = e && e !== app.access.workspace?.id;
+  await setWorkspace(app, c, e, changed ? null : b);
+  // a different entity: start on its dashboard (the page you were on belongs to the other entity's books)
+  const back = c.req.header('referer') ?? '/';
+  return c.redirect(changed ? '/' : back);
+});
+
+/** Open a page in another workspace: /workspace/2?to=/m/staff/15 */
+r.get('/workspace/:id', auth, async (c) => {
+  const app = c.get('app');
+  await setWorkspace(app, c, Number(c.req.param('id')), null);
+  const to = c.req.query('to') ?? '/';
+  return c.redirect(to.startsWith('/') && !to.startsWith('//') ? to : '/');
 });
 
 export default r;
