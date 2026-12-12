@@ -10,6 +10,8 @@ import { cycleFor, daysWorked, advanceBalance } from '../../services/payroll';
 import { liveStatus } from '../../services/field';
 import { ago } from '../../lib/util';
 import { StaffDocs } from '../../views/staffdocs';
+import { ID_PROOF_TYPES } from '../../lib/config';
+import { idLast4 } from '../../services/importer';
 import { t, t as tt } from '../../i18n';
 
 const two = (a: any, b: any) => <>{a ?? '—'}<div class="text-xs text-slate-500">{b ?? ''}</div></>;
@@ -81,6 +83,14 @@ export const enquiries = resource({
 /* ============================ CLIENTS ============================ */
 export const clients = resource({
   slug: 'clients', table: 'clients', title: 'Clients', singular: 'Client', module: 'care',
+  beforeSave: async (_app, d) => {
+    // keep only the last 4 digits of the ID number (a full Aadhaar number is never stored)
+    if ('id_proof_last4' in d) {
+      const v = idLast4(d.id_proof_last4);
+      if (d.id_proof_last4 && !v) throw new UserError('ID number: enter the last 4 digits.');
+      d.id_proof_last4 = v;
+    }
+  },
   search: ['t.name', 't.phone', 't.alt_phone', 't.client_code', 't.legacy_id', 't.patient_name', 't.location'], codeField: 'client_code', codeType: 'CL',
   select: ', b.name AS branch_name', joins: 'LEFT JOIN branches b ON b.id = t.branch_id',
   fields: () => [
@@ -98,6 +108,10 @@ export const clients = resource({
     F.textarea('condition', 'Condition / care needs'),
     F.select('pref_gender', 'Preferred nurse gender', { female: 'Female nurse', male: 'Male nurse' }, { help: 'Used by "Find a nurse".' }),
     F.text('pref_language', 'Preferred language', { placeholder: 'e.g. Malayalam, Tamil, Hindi', maxLength: 60 }),
+    F.section('Proof of identity'),
+    F.select('id_proof_type', 'ID proof type', ID_PROOF_TYPES, { default: 'aadhaar' }),
+    F.text('id_proof_last4', 'ID number — last 4 digits only', { maxLength: 24, placeholder: 'e.g. 4821', help: 'Only the last 4 digits are kept. Never type the full Aadhaar number.' }),
+    F.file('id_proof_key', 'ID proof scan (front & back, PDF/photo)'),
     F.section('Location'),
     F.textarea('address', 'Address'),
     F.text('location', 'Area / landmark'),
@@ -153,6 +167,14 @@ export const clients = resource({
 /* ============================ STAFF ============================ */
 export const staff = resource({
   slug: 'staff', table: 'staff_members', title: 'Staff / nurses', singular: 'Staff member', module: 'care',
+  beforeSave: async (_app, d) => {
+    // keep only the last 4 digits of the ID number (a full Aadhaar number is never stored)
+    if ('id_proof_last4' in d) {
+      const v = idLast4(d.id_proof_last4);
+      if (d.id_proof_last4 && !v) throw new UserError('ID number: enter the last 4 digits.');
+      d.id_proof_last4 = v;
+    }
+  },
   search: ['t.name', 't.phone', 't.staff_code', 't.legacy_id', 't.home_area', 't.district'], codeField: 'staff_code', codeType: 'ST',
   select: `, b.name AS branch_name, (SELECT c.name FROM assignments a JOIN clients c ON c.id = a.client_id WHERE a.staff_member_id = t.id AND a.status = 'active' ORDER BY a.start_date DESC LIMIT 1) AS duty_client`,
   joins: 'LEFT JOIN branches b ON b.id = t.branch_id',
@@ -180,7 +202,10 @@ export const staff = resource({
     F.text('state', 'State', { default: 'Kerala' }),
     F.section('Documents & verification'),
     F.file('photo_key', 'Photo', { imageOnly: true }),
-    F.file('aadhaar_key', 'Aadhaar (front & back, PDF/photo)'),
+    F.section('Proof of identity'),
+    F.select('id_proof_type', 'ID proof type', ID_PROOF_TYPES, { default: 'aadhaar' }),
+    F.text('id_proof_last4', 'ID number — last 4 digits only', { maxLength: 24, placeholder: 'e.g. 4821', help: 'Only the last 4 digits are kept. Never type the full Aadhaar number.' }),
+    F.file('aadhaar_key', 'ID proof scan (front & back, PDF/photo)'),
     F.select('verification', 'Verification', enumOptions(['pending', 'verified', 'rejected']), { required: true, default: 'pending' }),
     F.text('bank_details', 'Bank / UPI for salary'),
     F.date('joined_on', 'Joined on'),

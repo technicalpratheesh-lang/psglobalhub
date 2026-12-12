@@ -137,3 +137,9 @@ The schedules are in `wrangler.toml` under `[triggers]` and are in UTC. The hand
 - Keep business logic in `services/`, not in JSX.
 - Use Tailwind utility classes plus the shared classes `.inp`, `.btn`, `.card` and `.tbl`.
 - Keep the UI text in plain English. Use Indian formats: ₹, DD/MM/YYYY and 10-digit mobile numbers.
+
+## Proof of identity (ID proof)
+
+- Store only the ID type and the **last 4 digits** (`id_proof_type`, `id_proof_last4`). Never store a full Aadhaar number anywhere: `idLast4()` in `src/services/importer.ts` reduces any pasted number to its last 4 digits, both in forms (`beforeSave`) and in the Excel import.
+- Card scans: clients `id_proof_key`, staff `aadhaar_key` (private R2, never under `site/`).
+- If the template's columns change, edit `tests/make_import_template.py`, run `python3 tests/make_import_template.py public/templates/psglobalhub-import-template.xlsx`, and keep `mapTemplateStaff` / `mapTemplateClient` in step. Test: `tests/excel_import_test.py`.

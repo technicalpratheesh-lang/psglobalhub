@@ -7,7 +7,8 @@ import { UserError } from '../lib/app';
 import { verifyFileUrl } from '../lib/files';
 import { ago, dmy, label, truncate, uuid } from '../lib/util';
 import { Badge, Empty } from '../views/ui';
-import { detect, importRows, parseRows } from '../services/importer';
+import { detect, importRows, parseRows, templateRows } from '../services/importer';
+import { isXlsx, readXlsx } from '../lib/xlsx';
 import { detectHistory, flattenHistory, importHistory, jsonFromTarGz, HISTORY_LABEL, type HistoryKind } from '../services/import_v1';
 import { seedDemo } from '../services/demo';
 
@@ -109,7 +110,13 @@ r.get('/import', role('owner'), async (c) => {
   const job = c.req.query('job');
   return page(app, 'Data import', (
     <>
-      <h1 class="mb-1 text-xl font-semibold">Import data from the old V1 system</h1>
+      <h1 class="mb-1 text-xl font-semibold">Import data</h1>
+      <div class="mb-4 flex max-w-3xl flex-wrap items-center gap-3 rounded-xl border border-teal-200 bg-teal-50 p-4 text-sm text-teal-900">
+        <i data-lucide="file-spreadsheet" class="h-8 w-8 text-teal-600"></i>
+        <div class="min-w-0 flex-1"><b>{t('Active staff and clients from Excel')}</b><br />{t('Fill the template (one sheet for staff, one for clients) and upload it below. Name, mobile number and proof of identity are required; rows without them are listed and not imported.')}</div>
+        <a href="/templates/psglobalhub-import-template.xlsx" download class="btn btn-p"><i data-lucide="download"></i>{t('Download Excel template')}</a>
+      </div>
+      <h2 class="mb-1 font-semibold">{t('Old V1 system files')}</h2>
       <p class="mb-3 max-w-3xl text-sm text-slate-500">Bring in the data from the old systems. Always run <b>Preview</b> first — nothing is saved in preview. Every record remembers its old ID, so importing the same file twice never duplicates.</p>
       <ol class="mb-5 max-w-3xl list-decimal space-y-1 rounded-xl bg-slate-50 p-4 pl-8 text-sm text-slate-600 ring-1 ring-slate-200">
         <li><b>Staff</b> — <code>nurse-review-*.json</code> (V1) into the Tata branch</li>
@@ -130,7 +137,7 @@ r.get('/import', role('owner'), async (c) => {
         </div>
       ) : null}
       <form method="post" enctype="multipart/form-data" action="/import" class="card grid max-w-2xl gap-4 p-5 sm:grid-cols-2">
-        <div class="sm:col-span-2"><label class="mb-1 block text-sm font-medium">File (.json, .csv or Daybook .tar.gz)</label><input type="file" name="file" required class="inp" accept=".json,.csv,.gz,.tgz,application/json,text/csv,application/gzip" /></div>
+        <div class="sm:col-span-2"><label class="mb-1 block text-sm font-medium">File (Excel template .xlsx, .json, .csv or Daybook .tar.gz)</label><input type="file" name="file" required class="inp" accept=".xlsx,.json,.csv,.gz,.tgz,application/json,text/csv,application/gzip,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" /></div>
         <div><label class="mb-1 block text-sm font-medium">Type</label><select name="type" class="inp"><option value="">Detect automatically</option><option value="staff">Staff / nurses</option><option value="clients">Clients</option></select></div>
         <div><label class="mb-1 block text-sm font-medium">Into branch</label><select name="branch_id" id="importBranch" class="inp" required>{app.access.branches.map((b) => <option value={b.id}>{b.entity_code} · {b.name}</option>)}</select></div>
         <div class="flex gap-2 sm:col-span-2"><button name="mode" value="preview" class="btn btn-g">Preview</button><button name="mode" value="import" class="btn btn-p" data-confirm={t('Import now?')}>Import</button></div>
@@ -170,6 +177,13 @@ r.post('/import', role('owner'), async (c) => {
     const rows = files.filter((j) => detectHistory(j) === 'daybook').flatMap((j) => flattenHistory('daybook', j));
     if (!rows.length) throw new UserError('No DearCare Daybook data found inside this archive.');
     payload = { type: 'history', kind: 'daybook', rows };
+  } else if (name.endsWith('.xlsx') || isXlsx(new Uint8Array(await upload.slice(0, 4).arrayBuffer()))) {
+    // the PSGlobalHub Excel template: sheets "Staff" and "Clients"
+    let book;
+    try { book = readXlsx(new Uint8Array(await upload.arrayBuffer())); } catch { throw new UserError('Could not read this Excel file. Save it as .xlsx and try again.'); }
+    const rows = templateRows(book);
+    if (!rows.length) throw new UserError('No rows found. Use the PSGlobalHub import template and fill the "Staff" and/or "Clients" sheets.');
+    payload = { type: 'template', rows };
   } else {
     const text = await upload.text();
     let json: any = null;
@@ -199,7 +213,7 @@ r.post('/import/chunk', role('owner'), async (c) => {
   const job = String(f.get('job') ?? '').replace(/[^a-f0-9-]/g, '');
   const metaObj = await app.env.FILES.get(`imports/${job}/meta.json`);
   if (!metaObj) return c.json({ gone: true, message: t('This import has finished or expired. Upload the file again.') }, 410);
-  const meta = await metaObj.json<{ type: 'staff' | 'clients' | 'history'; kind: HistoryKind | null; branch_id: number; entity_id: number; total: number }>();
+  const meta = await metaObj.json<{ type: 'staff' | 'clients' | 'history' | 'template'; kind: HistoryKind | null; branch_id: number; entity_id: number; total: number }>();
   const offset = Math.max(0, Math.min(meta.total, Number(f.get('offset') ?? 0)));
   const want = Math.max(10, Math.min(200, Number(f.get('size') ?? 0) || (meta.type === 'history' ? 100 : 200)));
   const pageNo = Math.floor(offset / IMPORT_PAGE);
@@ -208,11 +222,17 @@ r.post('/import/chunk', role('owner'), async (c) => {
   const slice = page.slice(from, from + want); // never crosses a page
   const dry = f.get('mode') !== 'import';
   const where = { id: meta.branch_id, entity_id: meta.entity_id };
-  const stats = meta.type === 'history' ? await importHistory(app, slice, where, dry, offset) : await importRows(app, meta.type, slice, where, dry);
+  let stats;
+  if (meta.type === 'template') {
+    // staff and client rows from the Excel template, each with its own Excel row number
+    const a = await importRows(app, 'staff', slice.filter((x) => x.__type === 'staff'), where, dry);
+    const b = await importRows(app, 'clients', slice.filter((x) => x.__type === 'clients'), where, dry);
+    stats = { created: a.created + b.created, updated: a.updated + b.updated, skipped: a.skipped + b.skipped, errors: [...a.errors, ...b.errors] };
+  } else stats = meta.type === 'history' ? await importHistory(app, slice, where, dry, offset) : await importRows(app, meta.type, slice, where, dry);
   stats.errors = stats.errors.map((e) => e.replace(/Row (\d+)/, (_m, n) => `Row ${Number(n) + offset}`));
   const next = offset + Math.max(1, slice.length);
   if (next >= meta.total && !dry) await removeJob(app, job);
-  return c.json({ ...stats, next, total: meta.total, label: meta.type === 'history' ? HISTORY_LABEL[meta.kind!] : meta.type });
+  return c.json({ ...stats, next, total: meta.total, label: meta.type === 'history' ? HISTORY_LABEL[meta.kind!] : meta.type === 'template' ? 'Excel template (staff & clients)' : meta.type });
 });
 
 /** Delete an import's stored pieces (also run nightly for imports left unfinished) */

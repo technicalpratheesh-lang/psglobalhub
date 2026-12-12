@@ -119,3 +119,8 @@ export const STAFF_DOC_TYPES: Record<string, [string, boolean, number | null]> =
   other: ['Other', false, null],
 };
 export const DOC_WARN_DAYS = [30, 7];
+
+/** Proof of identity accepted for staff and clients (only the last 4 digits of the number are kept) */
+export const ID_PROOF_TYPES: Record<string, string> = {
+  aadhaar: 'Aadhaar card', voter_id: 'Voter ID', passport: 'Passport', driving_licence: 'Driving licence', pan: 'PAN card', other: 'Other government ID',
+};

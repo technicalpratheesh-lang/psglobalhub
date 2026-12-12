@@ -185,3 +185,12 @@ Organisation → **Test users** (owner) creates one login for every role in each
   - owner-only audit log
   - maker-checker on money
 - **Backups:** nightly SQL backups in R2 (Organisation → Backups) plus D1 Time Travel (30 days). Download a backup now and then and keep it off Cloudflare.
+
+## Importing active staff and clients from Excel
+
+Organisation → Data import → **Download Excel template** (`public/templates/psglobalhub-import-template.xlsx`).
+
+- Sheets: **Staff** and **Clients**. Required columns (red headings): Name, Mobile number (10 digits), ID proof type, ID number – last 4 digits.
+- Row 2 is an EXAMPLE row and is never imported. Rows missing a required field, or repeating a mobile number from an earlier row, are listed with their Excel row number and skipped.
+- A person whose mobile number already exists in the chosen branch is updated, not duplicated. Empty cells never erase existing details.
+- Upload the .xlsx as it is, press Preview, then Import. After import, upload each person's ID card scan on their record.
