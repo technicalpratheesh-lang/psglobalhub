@@ -88,6 +88,7 @@ export const MENU: MenuSection[] = [
     { key: 'audit', href: '/audit', icon: 'scroll-text', label: 'Audit log', can: owner, fixed: true },
     { key: 'import', href: '/import', icon: 'upload', label: 'Data import', can: owner },
     { key: 'backups', href: '/backups', icon: 'database-backup', label: 'Backups', can: owner, fixed: true },
+    { key: 'test_users', href: '/test-users', icon: 'flask-conical', label: 'Test users', can: owner, fixed: true },
   ] },
 ];
 

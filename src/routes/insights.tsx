@@ -17,6 +17,8 @@ import { dayBookCsv, gstCsv, tallyXml } from '../services/exports';
 import { t } from '../i18n';
 import { NON_PL_CATEGORIES } from '../lib/config';
 import { MENU, kindOf, tabOn } from '../lib/menu';
+import { ROLES } from '../lib/config';
+import { TEST_PASSWORD, createTestUsers, listTestUsers, removeTestUsers, testEntries } from '../services/testusers';
 import { accountBalances } from '../services/ledger';
 
 const r = router();
@@ -495,6 +497,69 @@ r.post('/entities/:id/menu', role('owner'), async (c) => {
   }
   await app.patch('entities', e.id, { menu }, e);
   return app.back({ ok: t('Menu tabs saved for {name}.', { name: e.name }) });
+});
+
+/* ======================= Owner: test logins for every role ======================= */
+r.get('/test-users', role('owner'), async (c) => {
+  const app = c.get('app');
+  const [users, entries] = await Promise.all([listTestUsers(app), testEntries(app)]);
+  const active = users.filter((u) => u.is_active);
+  return page(app, 'Test users', (
+    <>
+      <div class="mb-4 flex flex-wrap items-end gap-3">
+        <div><h1 class="text-xl font-semibold">{t('Test users')}</h1>
+          <p class="text-sm text-slate-500">{t('One login for every role in each business, to check what each person sees and can do. Sign in with the mobile number or email below.')}</p></div>
+        <div class="ml-auto flex gap-2">
+          <form method="post" action="/test-users/create"><button class="btn btn-p"><i data-lucide="user-plus"></i>{active.length ? t('Add missing test users') : t('Create test users')}</button></form>
+          {active.length ? <form method="post" action="/test-users/remove" data-confirm={t('Remove all test users and their test clients, duties and students?')} data-danger="1"><button class="btn btn-d"><i data-lucide="trash-2"></i>{t('Remove all test users')}</button></form> : null}
+        </div>
+      </div>
+      {active.length ? (
+        <div class="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+          <b>{t('Password for every test user')}: <code class="rounded bg-white px-1.5 py-0.5">{TEST_PASSWORD}</code></b>. {t('This is a simple password and these accounts can see real data in their business. Remove them as soon as testing is finished.')}
+        </div>
+      ) : null}
+      {entries.length ? (
+        <div class="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
+          <b>{t('Day-book entries made by test users: {n}', { n: entries.length })}</b> — {t('these are in the real books. Reject or void each one; money records are never deleted automatically.')}
+          <div class="mt-2 flex flex-wrap gap-1.5">{entries.map((x) => <a href={`/workspace/${x.entity_id ?? ''}?to=/m/transactions/${x.id}`} class="rounded bg-white px-2 py-0.5 text-xs text-rose-700 ring-1 ring-rose-200">{x.entity_code} · {x.voucher_no} · {inr(x.amount)} · {label(x.status)}</a>)}</div>
+        </div>
+      ) : null}
+      <div class="card overflow-x-auto">
+        <table class="tbl tbl-cards w-full"><thead><tr><th>{t('Business')}</th><th>{t('Role')}</th><th>{t('Mobile (login)')}</th><th>{t('Email (login)')}</th><th>{t('Branch')}</th><th>{t('Last login')}</th></tr></thead><tbody>
+          {active.length ? active.map((u) => (
+            <tr><td data-label={t('Business')}><span class="inline-flex items-center gap-1.5"><span class="h-2 w-2 rounded-full" style={`background:${u.color}`}></span>{u.entity_name}</span></td>
+              <td data-label={t('Role')} class="font-medium">{t(ROLES[u.role] ?? u.role)}</td>
+              <td data-label={t('Mobile (login)')}><code>{u.phone}</code></td><td data-label={t('Email (login)')} class="text-xs"><code>{u.email}</code></td>
+              <td data-label={t('Branch')}>{u.branch_name ?? '—'}</td><td data-label={t('Last login')}>{u.last_login_at ? dmy(u.last_login_at, true) : '—'}</td></tr>
+          )) : <Empty cols={6} text="No test users. Press Create test users." />}
+        </tbody></table>
+      </div>
+      <div class="card mt-4 p-4 text-sm text-slate-600">
+        <h2 class="mb-1 font-semibold text-slate-800">{t('What is created')}</h2>
+        <ul class="list-disc space-y-1 pl-5">
+          <li>{t('Tata Home Nursing and DearCare Services: admin, manager, accounts, reception, care coordinator, field coordinator and a nurse.')}</li>
+          <li>{t('DearCare Academy: admin, manager, accounts, reception, faculty and a student (added to a running batch with no fee).')}</li>
+          <li>{t('Each test nurse gets a test client and a short test duty, so check-in and check-out work in the field app. Test duties are never billed by the morning job.')}</li>
+          <li>{t('Everything is named “TEST ·”. Remove all test users deletes them and their test clients, duties, students and faculty records.')}</li>
+        </ul>
+      </div>
+    </>
+  ));
+});
+
+r.post('/test-users/create', role('owner'), async (c) => {
+  const app = c.get('app');
+  const n = await createTestUsers(app);
+  await app.audit('test_users_created', 'users', 0, null, { n }, null);
+  return app.back({ ok: n ? t('{n} test users created. Password: {pw}', { n, pw: TEST_PASSWORD }) : t('All test users already exist.') }, '/test-users');
+});
+
+r.post('/test-users/remove', role('owner'), async (c) => {
+  const app = c.get('app');
+  const { removed, kept } = await removeTestUsers(app);
+  await app.audit('test_users_removed', 'users', 0, null, { removed, kept }, null);
+  return app.back(kept ? { warn: t('{n} test users removed. {k} made entries in the books, so their logins were switched off instead.', { n: removed, k: kept }) } : { ok: t('{n} test users removed.', { n: removed }) }, '/test-users');
 });
 
 export default r;

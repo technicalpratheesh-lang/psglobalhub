@@ -295,7 +295,7 @@ export async function save(app: App, r: Resource, record: any | null, form: Form
     v = typeof v === 'string' ? v.trim() : v;
     values[f.name] = v;
     if (f.type === 'bool') {
-      data[f.name] = v ? 1 : 0;
+      if (!f.virtual) data[f.name] = v ? 1 : 0; // a virtual tick box (e.g. "not a duplicate") is read by hooks, never saved
       continue;
     }
     if (v === null || v === '') {

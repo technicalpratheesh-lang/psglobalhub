@@ -1405,5 +1405,14 @@ const ML: Record<string, string> = {
   "Go back to the standard tabs for this kind of business?": "ഈ തരം സ്ഥാപനത്തിനുള്ള സാധാരണ ടാബുകളിലേക്ക് തിരികെ പോകണോ?",
   "Menu tabs saved for {name}.": "{name}-ന്റെ മെനു ടാബുകൾ സേവ് ചെയ്തു.",
   "Menu tabs": "മെനു ടാബുകൾ",
+  "Test users": "ടെസ്റ്റ് ഉപയോക്താക്കൾ",
+  "Create test users": "ടെസ്റ്റ് ഉപയോക്താക്കളെ ഉണ്ടാക്കുക",
+  "Add missing test users": "ഇല്ലാത്ത ടെസ്റ്റ് ഉപയോക്താക്കളെ ചേർക്കുക",
+  "Remove all test users": "എല്ലാ ടെസ്റ്റ് ഉപയോക്താക്കളെയും നീക്കുക",
+  "Password for every test user": "എല്ലാ ടെസ്റ്റ് ഉപയോക്താക്കൾക്കുമുള്ള പാസ്‌വേഡ്",
+  "Business": "സ്ഥാപനം",
+  "What is created": "എന്തെല്ലാം ഉണ്ടാക്കുന്നു",
+  "Remove all test users and their test clients, duties and students?": "എല്ലാ ടെസ്റ്റ് ഉപയോക്താക്കളെയും അവരുടെ ടെസ്റ്റ് ക്ലയന്റുകൾ, ഡ്യൂട്ടികൾ, വിദ്യാർത്ഥികൾ എന്നിവയും നീക്കണോ?",
+  "All test users already exist.": "എല്ലാ ടെസ്റ്റ് ഉപയോക്താക്കളും ഇതിനകം ഉണ്ട്.",
 };
 export default ML;

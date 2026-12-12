@@ -1405,5 +1405,14 @@ const TA: Record<string, string> = {
   "Go back to the standard tabs for this kind of business?": "இந்த வகை நிறுவனத்துக்கான வழக்கமான தாவல்களுக்குத் திரும்பவா?",
   "Menu tabs saved for {name}.": "{name}-க்கான மெனு தாவல்கள் சேமிக்கப்பட்டன.",
   "Menu tabs": "மெனு தாவல்கள்",
+  "Test users": "சோதனைப் பயனர்கள்",
+  "Create test users": "சோதனைப் பயனர்களை உருவாக்கு",
+  "Add missing test users": "இல்லாத சோதனைப் பயனர்களைச் சேர்",
+  "Remove all test users": "அனைத்துச் சோதனைப் பயனர்களையும் நீக்கு",
+  "Password for every test user": "அனைத்துச் சோதனைப் பயனர்களுக்கான கடவுச்சொல்",
+  "Business": "நிறுவனம்",
+  "What is created": "என்ன உருவாக்கப்படுகிறது",
+  "Remove all test users and their test clients, duties and students?": "அனைத்துச் சோதனைப் பயனர்களையும் அவர்களின் சோதனை வாடிக்கையாளர்கள், பணிகள், மாணவர்களையும் நீக்கவா?",
+  "All test users already exist.": "அனைத்துச் சோதனைப் பயனர்களும் ஏற்கனவே உள்ளனர்.",
 };
 export default TA;

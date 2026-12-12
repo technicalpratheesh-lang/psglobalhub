@@ -40,7 +40,7 @@ async function freeStaff(app: App, staffId: number) {
 export async function runPlans(app: App, t = today()) {
   const duties = await app.db.all(
     `SELECT a.*, c.name AS client_name, s.name AS staff_name FROM assignments a JOIN clients c ON c.id = a.client_id JOIN staff_members s ON s.id = a.staff_member_id
-     WHERE a.status = 'active' AND a.start_date < ?`, t,
+     WHERE a.status = 'active' AND a.start_date < ? AND COALESCE(a.legacy_ref, '') NOT LIKE 'TEST-%'`, t, // test duties never bill
   );
   const out = { billed: 0, renewed: 0, ended: 0 };
   for (const d of duties) {

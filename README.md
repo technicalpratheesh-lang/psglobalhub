@@ -142,6 +142,10 @@ Tata Home Nursing, DearCare Services and DearCare Academy each have their **own 
 - **Menu tabs per business:** Tata and DearCare Services show care tabs, DearCare Academy shows academy tabs. To fine-tune, open **Menu tabs for …** at the bottom of the menu (or Organisation → Entities → Menu tabs), tick what that business uses and save. Dashboard, Alerts, Approvals and Organisation always stay.
 - Money between businesses still goes through **Contra / inter-entity**, and each side keeps its own entry.
 
+## 7b. Test users
+
+Organisation → **Test users** (owner) creates one login for every role in each business, all with the password **11223344**: admin, manager, accounts, reception, care coordinator, field coordinator and a nurse for Tata and DearCare Services, and admin, manager, accounts, reception, faculty and a student for the Academy. Each test nurse gets a test client and a short test duty (never billed), so the field app can be tried. Everything is named "TEST ·". **Remove all test users** deletes them when testing is done; anyone who made an entry in the books is switched off instead of deleted, and those entries are listed to be voided.
+
 ## 7a. Languages, dark mode, phones
 
 - Use the language button in the top bar (and on the sign-in page) to switch between **English, മലയാളം and தமிழ்**. The choice is saved per user, so a nurse can use Tamil while the office uses English. It covers the dashboard, the field app, the student portal and the faculty pages.
