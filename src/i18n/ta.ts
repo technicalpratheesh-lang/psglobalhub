@@ -1430,5 +1430,12 @@ const TA: Record<string, string> = {
   "Driving licence": "ஓட்டுநர் உரிமம்",
   "PAN card": "பான் அட்டை",
   "Other government ID": "பிற அரசு அடையாள அட்டை",
+  "Search people, duties…  /": "நபர்கள், பணிகளைத் தேடு…  /",
+  "Name, mobile number, code, place…": "பெயர், கைபேசி எண், குறியீடு, இடம்…",
+  "Searches clients, staff, duties, enquiries, students and faculty in this workspace.": "இந்த வணிகத்தில் வாடிக்கையாளர்கள், ஊழியர்கள், பணிகள், விசாரணைகள், மாணவர்கள், ஆசிரியர்களைத் தேடுகிறது.",
+  "Nothing found for": "எதுவும் கிடைக்கவில்லை:",
+  "See all": "அனைத்தையும் காண்க",
+  "Open list": "பட்டியலைத் திற",
+  "Filter this list — name, phone, code…": "இந்தப் பட்டியலை வடிகட்டு — பெயர், தொலைபேசி, குறியீடு…",
 };
 export default TA;

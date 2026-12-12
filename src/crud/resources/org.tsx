@@ -132,6 +132,7 @@ export const users = resource({
 
 export const shifts = resource({
   slug: 'shifts', table: 'shifts', title: 'Office shifts', singular: 'Shift', module: 'entities', hasEntity: false, hasBranch: false,
+  search: ['t.name', 'b.name'],
   select: ', b.name AS branch_name, e.code AS entity_code', joins: 'JOIN branches b ON b.id = t.branch_id JOIN entities e ON e.id = b.entity_id',
   fields: () => [
     F.select('branch_id', 'Branch', Opt.branches, { required: true }),

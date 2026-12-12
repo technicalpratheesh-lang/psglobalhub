@@ -12,6 +12,7 @@ const two = (a: any, b: any) => <>{a ?? '—'}<div class="text-xs text-slate-500
 
 export const accounts = resource({
   slug: 'accounts', table: 'accounts', title: 'Cash & bank accounts', singular: 'Account', module: 'finance', writeModule: 'finance.approve',
+  search: ['t.name', 't.type', 'e.name'],
   hasBranch: false, orderBy: 't.entity_id, t.name', select: ', e.code AS entity_code', joins: 'JOIN entities e ON e.id = t.entity_id',
   fields: () => [
     F.text('name', 'Account name', { required: true, placeholder: 'South Indian Bank — current a/c' }),
@@ -129,7 +130,7 @@ export const transactions = resource({
 
 export const salaries = resource({
   slug: 'salaries', table: 'salaries', title: 'Salary register', singular: 'Salary', module: 'payroll', headOffice: true, canCreate: false, hasEntity: false, hasBranch: false, // owner fields stay as generated
-  search: ['t.payee_name'], orderBy: 't.period_end DESC',
+  search: ['t.payee_name', 't.legacy_ref'], orderBy: 't.period_end DESC',
   fields: () => [
     F.text('payee_name', 'Payee', { readonly: true }),
     F.number('units', 'Days / sessions / hours', { readonly: true }),
@@ -185,7 +186,7 @@ export const salaries = resource({
 
 export const advances = resource({
   slug: 'advances', table: 'advances', title: 'Advances & staff loans', singular: 'Advance', module: 'payroll', headOffice: true, canEdit: false,
-  search: ['t.payee_name'], orderBy: 't.date DESC',
+  search: ['t.payee_name', 't.notes'], orderBy: 't.date DESC',
   fields: () => [
     F.select('payee', 'Paid to', async (app) => {
       const s = await Opt.staff(app);

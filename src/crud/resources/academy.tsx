@@ -71,7 +71,7 @@ export const courses = resource({
 });
 
 export const batches = resource({
-  ...ACADEMY, slug: 'batches', table: 'batches', title: 'Batches', singular: 'Batch', search: ['t.batch_code', 'c.name'],
+  ...ACADEMY, slug: 'batches', table: 'batches', title: 'Batches', singular: 'Batch', search: ['t.batch_code', 'c.name', 'f.name'],
   codeField: 'batch_code', codeType: 'BT', orderBy: 't.start_date DESC',
   select: ', c.name AS course_name, f.name AS faculty_name, br.name AS branch_name, (SELECT COUNT(*) FROM admissions a WHERE a.batch_id = t.id) AS students',
   joins: 'JOIN courses c ON c.id = t.course_id LEFT JOIN faculties f ON f.id = t.lead_faculty_id LEFT JOIN branches br ON br.id = t.branch_id',
@@ -156,7 +156,7 @@ export const batches = resource({
 });
 
 export const students = resource({
-  ...ACADEMY, slug: 'students', table: 'students', title: 'Students', singular: 'Student', search: ['t.name', 't.phone', 't.student_code', 't.email'],
+  ...ACADEMY, slug: 'students', table: 'students', title: 'Students', singular: 'Student', search: ['t.name', 't.phone', 't.student_code', 't.email', 't.guardian_name', 't.guardian_phone', 't.district'],
   codeField: 'student_code', codeType: 'SD',
   select: `, br.name AS branch_name, (SELECT COUNT(*) FROM student_documents d WHERE d.student_id = t.id AND d.status = 'pending') AS pending_docs`,
   joins: 'LEFT JOIN branches br ON br.id = t.branch_id',
@@ -259,7 +259,7 @@ export const students = resource({
 });
 
 export const admissions = resource({
-  ...ACADEMY, slug: 'admissions', table: 'admissions', title: 'Admissions & fees', singular: 'Admission', search: ['t.admission_no', 's.name'],
+  ...ACADEMY, slug: 'admissions', table: 'admissions', title: 'Admissions & fees', singular: 'Admission', search: ['t.admission_no', 's.name', 's.phone', 's.student_code', 'c.name', 'b.batch_code'],
   codeField: 'admission_no', codeType: 'AD',
   select: ', s.name AS student_name, s.phone AS student_phone, b.batch_code, c.name AS course_name',
   joins: 'JOIN students s ON s.id = t.student_id JOIN batches b ON b.id = t.batch_id JOIN courses c ON c.id = b.course_id',
@@ -373,7 +373,7 @@ export const admissions = resource({
 });
 
 export const faculty = resource({
-  ...ACADEMY, slug: 'faculty', table: 'faculties', title: 'Faculty', singular: 'Faculty member', search: ['t.name', 't.phone', 't.faculty_code'],
+  ...ACADEMY, slug: 'faculty', table: 'faculties', title: 'Faculty', singular: 'Faculty member', search: ['t.name', 't.phone', 't.faculty_code', 't.email', 't.specialisation'],
   codeField: 'faculty_code', codeType: 'FC',
   select: `, (SELECT COUNT(*) FROM faculty_sessions s WHERE s.faculty_id = t.id AND s.date >= '${monthStart()}') AS month_sessions`,
   fields: () => [
@@ -492,6 +492,7 @@ export const certificates = resource({
 
 export const placements = resource({
   ...ACADEMY, slug: 'placements', table: 'placements', title: 'Placements', singular: 'Placement', hasBranch: false, orderBy: 't.placed_on DESC',
+  search: ['s.name', 's.phone', 's.student_code', 't.employer', 't.position', 'e.name'],
   select: ', s.name AS student_name, e.name AS placed_name', joins: 'JOIN students s ON s.id = t.student_id LEFT JOIN entities e ON e.id = t.placed_entity_id',
   fields: () => [
     F.select('student_id', 'Student', Opt.students, { required: true, createOnly: true }),

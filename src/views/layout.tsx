@@ -91,7 +91,7 @@ function Head({ title, app, head }: { title: string; app: App; head?: Child }) {
       {STYLE}
       {THEME_JS}
       {PWA_JS}
-      {raw(`<script>window.CH_T=${JSON.stringify({ yes: t('Yes'), cancel: t('Cancel'), ok: t('OK'), sure: t('Are you sure?') }).replace(/</g, '\\u003c')}</script>`)}
+      {raw(`<script>window.CH_T=${JSON.stringify({ yes: t('Yes'), cancel: t('Cancel'), ok: t('OK'), sure: t('Are you sure?'), 'Filter this list — name, phone, code…': t('Filter this list — name, phone, code…') }).replace(/</g, '\\u003c')}</script>`)}
       <script defer src="/vendor/sweetalert2.min.js"></script>
       <script defer src="/vendor/dialogs.js"></script>
       {head}
@@ -174,6 +174,7 @@ export function Layout({ app, title, children, head, scripts, unread = 0, pendin
       ))}
     </form>
   );
+  const canSearch = a.can('care') || a.can('academy') || a.can('reception');
   const BranchSel = ({ cls }: { cls: string }) => a.branches.length > 1 ? (
     <form method="post" action="/scope" class={cls}>
       <input type="hidden" name="entity_id" value={ws?.id ?? ''} />
@@ -211,6 +212,13 @@ export function Layout({ app, title, children, head, scripts, unread = 0, pendin
                 {multi ? <div class="mt-0.5 text-[11px] opacity-80">{t('Separate books, reports and staff')}</div> : null}
               </div>
             ) : null}
+            {canSearch ? (
+              <form method="get" action="/search" role="search" class="relative mx-3 mt-3">
+                <i data-lucide="search" class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/50"></i>
+                <input id="gsearch" name="q" autocomplete="off" aria-label={t('Search')} placeholder={t('Search people, duties…  /')}
+                  class="w-full rounded-lg border border-white/10 bg-white/10 py-2 pl-9 pr-3 text-sm text-white placeholder-white/50 outline-none focus:border-teal-400 focus:bg-white/15" />
+              </form>
+            ) : null}
             <nav class="flex-1 space-y-0.5 overflow-y-auto p-3 pb-6">
               {visibleMenu(a).map((sec) => sec.title ? section(sec.title, sec.items.map((x) => [x.href, x.icon, x.label] as NavItem)) : sec.items.map((x) => link([x.href, x.icon, x.label])))}
               {a.isOwner && ws ? <a href={`/entities/${ws.id}/menu`} class="nav-a mt-2 opacity-70"><i data-lucide="sliders-horizontal"></i><span class="truncate">{t('Menu tabs for {name}', { name: ws.code })}</span></a> : null}
@@ -226,6 +234,7 @@ export function Layout({ app, title, children, head, scripts, unread = 0, pendin
               {multi ? <WsTabs /> : ws ? <span class="hidden items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm font-semibold text-white md:flex" style={`background:${wsColor}`}>{ws.name}</span> : null}
               <BranchSel cls="hidden md:block" />
               <div class="ml-auto flex items-center gap-1.5 sm:gap-2">
+                {canSearch ? <a href="/search" class="btn btn-g !p-2 lg:hidden" aria-label={t('Search')} title={t('Search')}><i data-lucide="search"></i></a> : null}
                 <LangSwitch app={app} compact />
                 <ThemeToggle />
                 {a.can('finance.approve') ? <a href="/finance/approvals" class="btn btn-g relative !p-2" aria-label={t('Approvals')} title={t('Approvals')}><i data-lucide="badge-check"></i><span data-pending class="absolute -right-1 -top-1 rounded-full bg-amber-500 px-1.5 text-[10px] font-semibold text-white" style={pending ? '' : 'display:none'}>{pending > 99 ? '99+' : pending}</span></a> : null}

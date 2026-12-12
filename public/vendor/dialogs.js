@@ -124,3 +124,75 @@
   });
   window.addEventListener('pageshow', stop);
 })();
+
+/* Search helpers: "/" focuses search; pages with long lists (no server search) get a type-to-filter box. */
+(function () {
+  function words(v) {
+    v = (v || '').toLowerCase().trim();
+    var d = v.replace(/[\s()+-]/g, '');
+    if (/^\d{4,}$/.test(d)) return [d.length === 12 && d.indexOf('91') === 0 ? d.slice(2) : d];
+    return v.split(/\s+/).filter(Boolean);
+  }
+  function matches(el, ws) {
+    var txt = (el.textContent || '').toLowerCase().replace(/\s+/g, ' ');
+    var digits = null;
+    for (var i = 0; i < ws.length; i++) {
+      var w = ws[i];
+      if (txt.indexOf(w) !== -1) continue;
+      if (/^\d+$/.test(w)) { if (digits === null) digits = txt.replace(/[^\d]/g, ''); if (digits.indexOf(w) !== -1) continue; }
+      return false;
+    }
+    return true;
+  }
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+    var tag = (document.activeElement && document.activeElement.tagName) || '';
+    if (/INPUT|TEXTAREA|SELECT/.test(tag) || (document.activeElement && document.activeElement.isContentEditable)) return;
+    var list = [].slice.call(document.querySelectorAll('main input[name=q], main input[data-qf], #gsearch'));
+    var box = list.filter(function (x) { return x.offsetParent !== null; })[0];
+    if (box) { e.preventDefault(); box.focus(); box.select(); }
+    else if (document.getElementById('gsearch')) { e.preventDefault(); location.href = '/search'; }
+  });
+  function setup() {
+    var main = document.querySelector('main');
+    if (!main || main.hasAttribute('data-no-qf') || location.pathname === '/') return;
+    if (main.querySelector('form input[name=q]')) return; // page already has a real search
+    var sel = 'table.tbl > tbody > tr, [data-qf-item]';
+    var items = main.querySelectorAll(sel);
+    if (items.length < 6) return;
+    if (!document.getElementById('qf-style')) {
+      var st = document.createElement('style'); st.id = 'qf-style';
+      st.textContent = '.qf-hide{display:none!important}';
+      document.head.appendChild(st);
+    }
+    var T = window.CH_T || {};
+    var wrap = document.createElement('div');
+    wrap.className = 'card mb-4 flex items-center gap-2 p-3';
+    wrap.innerHTML = '<div class="relative flex-1"><svg class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>' +
+      '<input data-qf type="search" class="inp !pl-9" autocomplete="off"></div><span class="qf-count whitespace-nowrap text-xs text-slate-500"></span>';
+    var input = wrap.querySelector('input'), count = wrap.querySelector('.qf-count');
+    input.placeholder = T['Filter this list — name, phone, code…'] || 'Filter this list — name, phone, code…';
+    input.setAttribute('aria-label', input.placeholder);
+    // place it under the page heading
+    var h = main.querySelector('h1'), anchor = null;
+    if (h) { anchor = h; while (anchor.parentElement && anchor.parentElement !== main) anchor = anchor.parentElement; }
+    if (anchor && anchor.parentElement === main) main.insertBefore(wrap, anchor.nextSibling); else main.insertBefore(wrap, main.firstChild);
+    var timer;
+    function run() {
+      var ws = words(input.value), shown = 0, total = 0;
+      main.querySelectorAll(sel).forEach(function (el) {
+        if (el.querySelector('td[colspan]') && el.children.length === 1) return; // "nothing here" rows
+        total++;
+        var ok = !ws.length || matches(el, ws);
+        el.classList.toggle('qf-hide', !ok);
+        if (ok) shown++;
+      });
+      count.textContent = ws.length ? shown + ' / ' + total : '';
+      try { sessionStorage.setItem('qf:' + location.pathname, input.value); } catch (e) {}
+    }
+    input.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(run, 120); });
+    input.addEventListener('keydown', function (e) { if (e.key === 'Escape') { input.value = ''; run(); } });
+    try { var saved = sessionStorage.getItem('qf:' + location.pathname); if (saved) { input.value = saved; run(); } } catch (e) {}
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setup); else setup();
+})();

@@ -43,7 +43,7 @@ r.get('/finance/approvals', need('finance', 'academy'), async (c) => {
   const sum = (rows: any[], k: string) => rows.reduce((a, x) => a + Number(x[k] ?? 0), 0);
 
   const Card = (p: { kind: string; color: string; icon: string; title: any; amount?: number; dir?: 'in' | 'out'; lines: any[]; approve?: string; approveText?: string; reject?: string; rejectText?: string; open: string; extra?: any; blocked?: string }) => (
-    <div class="card ap-card flex min-w-0 flex-col p-4" data-kind={p.kind} style={`border-left:4px solid ${p.color}`}>
+    <div class="card ap-card flex min-w-0 flex-col p-4" data-qf-item data-kind={p.kind} style={`border-left:4px solid ${p.color}`}>
       <div class="flex items-start gap-3">
         <span class="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-slate-100 text-slate-600"><i data-lucide={p.icon} class="h-4 w-4"></i></span>
         <div class="min-w-0 flex-1">

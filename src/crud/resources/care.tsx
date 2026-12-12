@@ -19,7 +19,7 @@ const two = (a: any, b: any) => <>{a ?? '—'}<div class="text-xs text-slate-500
 /* ============================ ENQUIRIES ============================ */
 export const enquiries = resource({
   slug: 'enquiries', table: 'enquiries', title: 'Enquiries', singular: 'Enquiry', module: 'care',
-  search: ['t.name', 't.phone', 't.enquiry_code', 't.location'], codeField: 'enquiry_code', codeType: 'EQ', hasCreatedBy: true,
+  search: ['t.name', 't.phone', 't.enquiry_code', 't.location', 't.email', 't.interest', 't.legacy_ref'], codeField: 'enquiry_code', codeType: 'EQ', hasCreatedBy: true,
   select: ', b.name AS branch_name', joins: 'LEFT JOIN branches b ON b.id = t.branch_id',
   fields: () => [
     F.text('name', 'Name', { required: true }),
@@ -91,7 +91,7 @@ export const clients = resource({
       d.id_proof_last4 = v;
     }
   },
-  search: ['t.name', 't.phone', 't.alt_phone', 't.client_code', 't.legacy_id', 't.patient_name', 't.location'], codeField: 'client_code', codeType: 'CL',
+  search: ['t.name', 't.phone', 't.alt_phone', 't.client_code', 't.legacy_id', 't.patient_name', 't.location', 't.address', 't.email', 't.id_proof_last4'], codeField: 'client_code', codeType: 'CL',
   select: ', b.name AS branch_name', joins: 'LEFT JOIN branches b ON b.id = t.branch_id',
   fields: () => [
     F.text('name', 'Client / payer name', { required: true }),
@@ -175,7 +175,7 @@ export const staff = resource({
       d.id_proof_last4 = v;
     }
   },
-  search: ['t.name', 't.phone', 't.staff_code', 't.legacy_id', 't.home_area', 't.district'], codeField: 'staff_code', codeType: 'ST',
+  search: ['t.name', 't.phone', 't.alt_phone', 't.staff_code', 't.legacy_id', 't.home_area', 't.district', 't.designation', 't.skills', 't.languages', 't.id_proof_last4'], codeField: 'staff_code', codeType: 'ST',
   select: `, b.name AS branch_name, (SELECT c.name FROM assignments a JOIN clients c ON c.id = a.client_id WHERE a.staff_member_id = t.id AND a.status = 'active' ORDER BY a.start_date DESC LIMIT 1) AS duty_client`,
   joins: 'LEFT JOIN branches b ON b.id = t.branch_id',
   fields: () => [
@@ -288,7 +288,7 @@ export const staff = resource({
 /* ============================ DUTIES ============================ */
 export const duties = resource({
   slug: 'duties', table: 'assignments', title: 'Duties', singular: 'Duty', module: 'care',
-  search: ['t.duty_code', 'c.name', 's.name'], codeField: 'duty_code', codeType: 'DT', orderBy: 't.start_date DESC', hasCreatedBy: true,
+  search: ['t.duty_code', 't.plan_name', 't.legacy_ref', 'c.name', 'c.phone', 'c.client_code', 'c.patient_name', 'c.location', 's.name', 's.phone', 's.staff_code'], codeField: 'duty_code', codeType: 'DT', orderBy: 't.start_date DESC', hasCreatedBy: true,
   select: ', c.name AS client_name, c.location AS client_location, s.name AS staff_name, s.phone AS staff_phone, b.name AS branch_name',
   joins: 'JOIN clients c ON c.id = t.client_id JOIN staff_members s ON s.id = t.staff_member_id LEFT JOIN branches b ON b.id = t.branch_id',
   fields: () => [
@@ -481,7 +481,7 @@ async function PlanCard({ app, r }: { app: any; r: any }) {
 /* ============================ INVOICES ============================ */
 export const invoices = resource({
   slug: 'invoices', table: 'invoices', title: 'Client invoices', singular: 'Invoice', module: 'finance',
-  search: ['t.invoice_no', 'c.name'], codeField: 'invoice_no', codeType: 'INV',
+  search: ['t.invoice_no', 'c.name', 'c.phone', 'c.client_code', 'c.patient_name'], codeField: 'invoice_no', codeType: 'INV',
   select: ', c.name AS client_name, c.kind AS client_kind', joins: 'JOIN clients c ON c.id = t.client_id',
   fields: () => [
     F.select('client_id', 'Client', Opt.clients, { required: true }),
@@ -540,6 +540,7 @@ export const invoices = resource({
 /* ============================ REVIEWS ============================ */
 export const reviews = resource({
   slug: 'reviews', table: 'client_reviews', title: 'Reviews & complaints', singular: 'Review', module: 'care', orderBy: 't.reviewed_on DESC', hasCreatedBy: true,
+  search: ['c.name', 'c.phone', 'c.patient_name', 's.name', 's.phone', 't.comments'],
   select: ', c.name AS client_name, s.name AS staff_name', joins: 'JOIN clients c ON c.id = t.client_id LEFT JOIN staff_members s ON s.id = t.staff_member_id',
   fields: () => [
     F.select('client_id', 'Client', Opt.clients, { required: true }),

@@ -143,3 +143,10 @@ The schedules are in `wrangler.toml` under `[triggers]` and are in UTC. The hand
 - Store only the ID type and the **last 4 digits** (`id_proof_type`, `id_proof_last4`). Never store a full Aadhaar number anywhere: `idLast4()` in `src/services/importer.ts` reduces any pasted number to its last 4 digits, both in forms (`beforeSave`) and in the Excel import.
 - Card scans: clients `id_proof_key`, staff `aadhaar_key` (private R2, never under `site/`).
 - If the template's columns change, edit `tests/make_import_template.py`, run `python3 tests/make_import_template.py public/templates/psglobalhub-import-template.xlsx`, and keep `mapTemplateStaff` / `mapTemplateClient` in step. Test: `tests/excel_import_test.py`.
+
+## Search
+
+- List search: set `search: [...]` columns on the resource (joined aliases allowed). `searchWhere()` in `src/crud/engine.tsx` does word-AND matching, phone normalisation and escapes `%`/`_`. Keep columns ≤ ~12 (D1 allows 100 bound parameters; 5 words × columns + scope params).
+- Global search: add a group to `GROUPS` in `src/routes/search.tsx`; it uses `quickSearch()`, which applies the resource's access scope and module permission.
+- Client-side quick filter (`public/vendor/dialogs.js`): any page whose `<main>` has ≥ 6 `table.tbl > tbody > tr` or `[data-qf-item]` elements and no `input[name=q]` gets it. Mark card lists with `data-qf-item`; opt a page out with `<main data-no-qf>`.
+- Test: `tests/search_test.py`.

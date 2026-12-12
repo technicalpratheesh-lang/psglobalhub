@@ -28,6 +28,36 @@ export async function findScoped(app: App, r: Resource, id: number | string) {
   return app.db.first(`SELECT t.* ${r.select ?? ''} FROM ${r.table} t ${r.joins ?? ''} WHERE t.id = ? AND ${s.sql}`, Number(id), ...s.params);
 }
 
+/* ======================= SEARCH ======================= */
+
+/** Words of a search term. A phone number typed with spaces, dashes or +91 becomes its digits. */
+export function searchWords(term: string): string[] {
+  const t = term.trim().slice(0, 80);
+  if (!t) return [];
+  const digits = t.replace(/[\s()+-]/g, '');
+  if (/^\d{4,}$/.test(digits)) return [digits.length === 12 && digits.startsWith('91') ? digits.slice(2) : digits];
+  return t.split(/\s+/).filter(Boolean).slice(0, 5);
+}
+
+/** Every word must appear in at least one of the columns. */
+export function searchWhere(cols: string[], term: string) {
+  const words = searchWords(term);
+  if (!words.length || !cols.length) return { sql: '1=1', params: [] as any[] };
+  const esc = (w: string) => `%${w.replace(/[\\%_]/g, (m) => '\\' + m)}%`;
+  return {
+    sql: words.map(() => `(${cols.map((c) => `${c} LIKE ? ESCAPE '\\'`).join(' OR ')})`).join(' AND '),
+    params: words.flatMap((w) => cols.map(() => esc(w))),
+  };
+}
+
+/** Top matches from one module, inside the user's access scope (used by the global search). */
+export async function quickSearch(app: App, r: Resource, term: string, select: string, limit = 6) {
+  if (!r.search?.length || !app.can(r.module)) return [];
+  const s = scopeOf(app, r);
+  const w = searchWhere(r.search, term);
+  return app.db.all<any>(`SELECT t.id, ${select} FROM ${r.table} t ${r.joins ?? ''} WHERE ${s.sql} AND ${w.sql} ORDER BY ${r.orderBy ?? 't.id DESC'} LIMIT ${limit}`, ...s.params, ...w.params);
+}
+
 /* ======================= LIST ======================= */
 
 export async function listPage(app: App, r: Resource) {
@@ -37,8 +67,9 @@ export async function listPage(app: App, r: Resource) {
   const params: any[] = [...s.params];
   const term = (q.get('q') ?? '').trim();
   if (term && r.search?.length) {
-    where.push(`(${r.search.map((c) => `${c} LIKE ?`).join(' OR ')})`);
-    params.push(...r.search.map(() => `%${term}%`));
+    const w = searchWhere(r.search, term);
+    where.push(w.sql);
+    params.push(...w.params);
   }
   for (const name of Object.keys(r.filters ?? {})) {
     const v = q.get(name);
@@ -105,7 +136,7 @@ export async function listPage(app: App, r: Resource) {
       ) : null}
       <form class="card mb-4 p-3" x-data={`{more:${active > (term ? 1 : 0) ? 'true' : 'false'}}`}>
         <div class="flex flex-wrap items-center gap-2">
-          {r.search?.length ? <div class="relative min-w-[200px] flex-1"><i data-lucide="search" class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"></i><input name="q" value={term} class="inp !pl-9" placeholder={t('Search name, phone, code…')} /></div> : <div class="flex-1"></div>}
+          {r.search?.length ? <div class="relative min-w-[140px] flex-1"><i data-lucide="search" class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"></i><input name="q" value={term} class="inp !pl-9" placeholder={t('Search name, phone, code…')} /></div> : <div class="flex-1"></div>}
           {filters.length || (r.hasBranch && r.hasEntity && app.access.branches.length > 1) ? <button type="button" class="btn btn-g" {...{ '@click': 'more=!more' }}><i data-lucide="sliders-horizontal"></i>{t('Filters')}{active ? <span class="rounded-full bg-teal-600 px-1.5 text-[10px] text-white">{active}</span> : null}</button> : null}
           <button class="btn btn-p"><i data-lucide="search"></i><span class="hidden sm:inline">{t('Apply')}</span></button>
           {[...q.keys()].filter((k) => k !== 'page').length ? <a href={`/m/${r.slug}`} class="btn btn-g" title={t('Reset')}><i data-lucide="x"></i></a> : null}

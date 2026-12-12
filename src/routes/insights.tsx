@@ -106,7 +106,7 @@ r.get('/match', need('care'), async (c) => {
       {tg.lat == null ? <p class="mb-3 text-xs text-amber-700">Tip: add the client's map location (latitude/longitude) and the nurses' home location for distance-based matching. Until then, area names are compared.</p> : null}
       <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {list.length ? list.map((m, i) => (
-          <div class={`card min-w-0 p-4 ${!m.available ? 'opacity-70' : ''}`}>
+          <div data-qf-item class={`card min-w-0 p-4 ${!m.available ? 'opacity-70' : ''}`}>
             <div class="flex items-start gap-3">
               <div class={`grid h-12 w-12 shrink-0 place-items-center rounded-full text-lg font-bold ${m.score >= 70 ? 'bg-emerald-100 text-emerald-700' : m.score >= 45 ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600'}`}>{m.score}</div>
               <div class="min-w-0 flex-1">

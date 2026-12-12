@@ -60,6 +60,7 @@ export const visitors = resource({
 
 export const handovers = resource({
   slug: 'handovers', table: 'shift_handovers', title: 'Shift handovers', singular: 'Handover', module: 'reception', canEdit: false,
+  search: ['fu.name', 'tu.name', 't.summary', 't.pending_tasks'],
   select: ', fu.name AS from_name, tu.name AS to_name, s.name AS shift_name', joins: 'JOIN users fu ON fu.id = t.from_user_id LEFT JOIN users tu ON tu.id = t.to_user_id LEFT JOIN shifts s ON s.id = t.shift_id',
   fields: () => [
     F.select('shift_id', 'Shift ending', Opt.shifts),
@@ -84,6 +85,7 @@ export const handovers = resource({
 
 export const fieldVisits = resource({
   slug: 'field-visits', table: 'field_visits', title: 'Field visits & claims', singular: 'Field visit', module: 'field', orderBy: 't.started_at DESC',
+  search: ['u.name', 'c.name', 'c.phone', 't.institution', 't.outcome'],
   select: ', u.name AS user_name, c.name AS client_name', joins: 'JOIN users u ON u.id = t.user_id LEFT JOIN clients c ON c.id = t.client_id',
   fields: () => [
     F.select('user_id', 'Coordinator', (app) => Opt.users(app, ['field_coordinator', 'care_coordinator', 'branch_manager']), { required: true }),

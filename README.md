@@ -194,3 +194,9 @@ Organisation → Data import → **Download Excel template** (`public/templates/
 - Row 2 is an EXAMPLE row and is never imported. Rows missing a required field, or repeating a mobile number from an earlier row, are listed with their Excel row number and skipped.
 - A person whose mobile number already exists in the chosen branch is updated, not duplicated. Empty cells never erase existing details.
 - Upload the .xlsx as it is, press Preview, then Import. After import, upload each person's ID card scan on their record.
+
+## Search
+
+- **Every list** (clients, staff, duties, enquiries, invoices, salaries, students, admissions, faculty, visits, calls…) has a search box. Every word typed must match (any order, any case). Phone numbers can be typed with spaces, dashes or +91; part of a number (e.g. last 5 digits) works too. Duties can be found by client, patient or nurse name and by their mobile numbers.
+- **Global search**: the box in the sidebar (press `/` anywhere) or the search icon on mobile opens `/search`, which shows matching clients, staff, duties, enquiries, students and faculty of the current business only, and only the sections the user's role can open.
+- **Other pages** with long lists (attendance board, payroll, test users, approvals, nurse matching…) get a type-to-filter box automatically. Press Esc to clear.

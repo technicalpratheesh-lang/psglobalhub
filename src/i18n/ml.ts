@@ -1430,5 +1430,12 @@ const ML: Record<string, string> = {
   "Driving licence": "ഡ്രൈവിംഗ് ലൈസൻസ്",
   "PAN card": "പാൻ കാർഡ്",
   "Other government ID": "മറ്റ് സർക്കാർ ഐഡി",
+  "Search people, duties…  /": "ആളുകൾ, ഡ്യൂട്ടികൾ തിരയുക…  /",
+  "Name, mobile number, code, place…": "പേര്, മൊബൈൽ നമ്പർ, കോഡ്, സ്ഥലം…",
+  "Searches clients, staff, duties, enquiries, students and faculty in this workspace.": "ഈ ബിസിനസിലെ ക്ലയന്റുകൾ, സ്റ്റാഫ്, ഡ്യൂട്ടികൾ, എൻക്വയറികൾ, വിദ്യാർത്ഥികൾ, ഫാക്കൽറ്റി എന്നിവ തിരയുന്നു.",
+  "Nothing found for": "ഒന്നും കണ്ടെത്തിയില്ല:",
+  "See all": "എല്ലാം കാണുക",
+  "Open list": "പട്ടിക തുറക്കുക",
+  "Filter this list — name, phone, code…": "ഈ പട്ടിക ഫിൽട്ടർ ചെയ്യുക — പേര്, ഫോൺ, കോഡ്…",
 };
 export default ML;
