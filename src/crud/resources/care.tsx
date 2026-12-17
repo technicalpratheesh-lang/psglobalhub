@@ -2,6 +2,7 @@
 import { autoPresent, clearAutoAfter } from '../../services/autopresent';
 import { LeaveRange } from '../../views/leaverange';
 import { Completeness } from '../../views/completeness';
+import { PayParts } from '../../views/payparts';
 import { F } from '../fields';
 import { Opt } from '../options';
 import { resource } from '../types';
@@ -560,13 +561,8 @@ export const invoices = resource({
         {bal > 0 && !['cancelled', 'draft'].includes(r.status) ? (
           <form method="post" action={`/invoices/${r.id}/receive`} class="card space-y-3 p-4">
             <h2 class="font-semibold">Record payment received</h2>
-            <div class="grid grid-cols-2 gap-3">
-              <div><label class="text-xs text-slate-500">Amount</label><input type="number" step="0.01" name="amount" value={bal} class="inp" required /></div>
-              <div><label class="text-xs text-slate-500">Date</label><input type="date" name="date" value={today()} class="inp" required /></div>
-              <div><label class="text-xs text-slate-500">Into account</label><select name="account_id" class="inp" required>{Object.entries(accounts).map(([k, v]) => <option value={k}>{v}</option>)}</select></div>
-              <div><label class="text-xs text-slate-500">Mode</label><select name="mode" class="inp"><option value="upi">UPI</option><option value="neft">NEFT</option><option value="cash">Cash</option><option value="cheque">Cheque</option></select></div>
-              <div class="col-span-2"><label class="text-xs text-slate-500">Reference / UTR</label><input name="reference" class="inp" /></div>
-            </div>
+            <div><label class="text-xs text-slate-500">Date</label><input type="date" name="date" value={today()} class="inp !w-auto" required /></div>
+            <PayParts accounts={accounts} amount={bal} />
             <label class="flex items-center gap-2 text-xs text-slate-600"><input type="checkbox" name="allow_duplicate" value="1" /> Not a duplicate (override check)</label>
             <button class="btn btn-p">Save receipt (draft for approval)</button>
           </form>

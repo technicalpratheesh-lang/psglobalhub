@@ -1,5 +1,6 @@
 // Finance: day book, cash & bank accounts, salary register, advances & loans.
 import { Ticks } from '../../views/ticks';
+import { PayParts } from '../../views/payparts';
 import { F } from '../fields';
 import { Opt } from '../options';
 import { resource } from '../types';
@@ -70,7 +71,7 @@ export const transactions = resource({
   slug: 'transactions', table: 'transactions', title: 'Day book (receipts & payments)', singular: 'Entry', module: 'finance', headOffice: true,
   search: ['t.voucher_no', 't.reference', 't.party_name', 't.description'], orderBy: 't.date DESC, t.id DESC',
   select: ', a.name AS account_name, u.name AS creator_name', joins: 'JOIN accounts a ON a.id = t.account_id LEFT JOIN users u ON u.id = t.created_by',
-  fields: () => [
+  fields: (_app, row) => [
     F.date('date', 'Date', { required: true, default: today() }),
     F.select('direction', 'Type', { in: 'Receipt (money in)', out: 'Payment (money out)' }, { required: true }),
     F.select('category', 'Category', ALL_CATEGORIES, { required: true }),
@@ -84,6 +85,12 @@ export const transactions = resource({
     F.textarea('description', 'Narration'),
     F.file('attachment_key', 'Bill / proof'),
     F.bool('allow_duplicate', 'This is not a duplicate (override the duplicate check)', { virtual: true }),
+    // split payment (new entries only): part of the amount above paid/received another way, e.g. cash + UPI
+    ...(row ? [] : [F.section('Split payment (optional) — e.g. part cash + part UPI'),
+    F.select('split_account_id', 'Split: part paid / received in another account (optional)', Opt.accounts, { virtual: true }),
+    F.number('split_amount', 'Split: amount in that account (₹) — taken out of the amount above', { virtual: true, max: 10000000 }),
+    F.select('split_mode', 'Split: mode', { upi: 'UPI / GPay', cash: 'Cash', neft: 'NEFT / IMPS', cheque: 'Cheque', card: 'Card' }, { virtual: true }),
+    F.text('split_reference', 'Split: reference / UTR', { virtual: true })]),
   ],
   columns: [
     { key: 'date', label: 'Date', render: (r) => two(dmy(r.date), <span class="font-mono">{r.voucher_no}</span>) },
@@ -116,11 +123,37 @@ export const transactions = resource({
     if (!acc || acc.entity_id !== d.entity_id) throw new UserError('This account belongs to a different entity. Pick an account of the same entity as the branch.');
     if ((d.category in INCOME_CATEGORIES) !== (d.direction === 'in')) throw new UserError('Category does not match receipt/payment type.');
     d.amount = round2(d.amount);
+    const split = round2(Number(form.get('split_amount') ?? 0) || 0);
+    if (!rec && split > 0) {
+      const sacc = Number(form.get('split_account_id') ?? 0);
+      if (!sacc) throw new UserError('Split: choose the second account.');
+      if (sacc === Number(d.account_id)) throw new UserError('Split: the second part must go to a different account (e.g. cash + bank).');
+      const s2 = await app.db.find('accounts', sacc);
+      if (!s2 || s2.entity_id !== d.entity_id) throw new UserError('Split: the second account belongs to a different entity.');
+      if (split >= d.amount) throw new UserError(`Split: the second part (${inr(split)}) must be less than the total amount (${inr(d.amount)}).`);
+      d.amount = round2(d.amount - split); // this entry keeps the first part; the second part is saved after it
+    }
     if (!form.get('allow_duplicate')) {
       const dup = await findDuplicate(app, { ...(d as any), link_type: rec?.link_type, link_id: rec?.link_id }, rec?.id ?? 0);
       if (dup) throw new UserError(dupMessage(dup));
     }
     if (!rec) { d.voucher_no = await voucherNo(app, d.entity_id, d.direction); d.status = 'draft'; d.created_by = app.user!.id; }
+  },
+  afterSave: async (app, id, d, creating, form) => {
+    const split = round2(Number(form?.get('split_amount') ?? 0) || 0);
+    if (!creating || split <= 0) return;
+    const MODE: Record<string, string> = { cash: 'Cash', upi: 'UPI', neft: 'Bank', cheque: 'Cheque', card: 'Card' };
+    const mode2 = String(form!.get('split_mode') ?? '') || 'upi';
+    const label = `${MODE[d.mode ?? ''] ?? 'Part'} ${inr(d.amount)} + ${MODE[mode2] ?? 'Part'} ${inr(split)}`;
+    const first = await app.db.find('transactions', id);
+    const id2 = await record(app, {
+      entity_id: first.entity_id, branch_id: first.branch_id, account_id: Number(form!.get('split_account_id')), date: first.date, direction: first.direction,
+      category: first.category, amount: split, mode: mode2, reference: String(form!.get('split_reference') ?? '').trim() || null, party_name: first.party_name,
+      party_type: first.party_type, party_id: first.party_id, batch_id: first.batch_id, attachment_key: first.attachment_key, allow_duplicate: true,
+      description: `${first.description ? first.description + ' · ' : ''}Split 2/2: ${label}`,
+    });
+    await app.db.run(`UPDATE transactions SET split_group = ?, description = ? WHERE id = ?`, id, `${first.description ? first.description + ' · ' : ''}Split 1/2: ${label}`, id);
+    await app.db.run(`UPDATE transactions SET split_group = ? WHERE id = ?`, id, id2);
   },
   actions: (app, r) => {
     const a: any[] = [{ label: 'Print voucher', href: `/transactions/${r.id}/print`, blank: true }];
@@ -177,14 +210,10 @@ export const salaries = resource({
     if (r.status !== 'approved' || !app.can('finance.approve')) return null;
     const acc = await Opt.accounts(app);
     return (
-      <form method="post" action={`/salaries/${r.id}/pay`} class="card max-w-xl space-y-3 p-4">
+      <form method="post" action={`/salaries/${r.id}/pay`} class="card max-w-3xl space-y-3 p-4">
         <h2 class="font-semibold">Pay {inr(r.net)} to {r.payee_name}</h2>
-        <div class="grid grid-cols-2 gap-3">
-          <div><label class="text-xs text-slate-500">From account</label><select name="account_id" class="inp" required>{Object.entries(acc).map(([k, v]) => <option value={k}>{v}</option>)}</select></div>
-          <div><label class="text-xs text-slate-500">Date</label><input type="date" name="date" value={today()} class="inp" /></div>
-          <div><label class="text-xs text-slate-500">Mode</label><select name="mode" class="inp"><option value="upi">UPI</option><option value="neft">NEFT</option><option value="cash">Cash</option></select></div>
-          <div><label class="text-xs text-slate-500">Reference / UTR</label><input name="reference" class="inp" /></div>
-        </div>
+        <div><label class="text-xs text-slate-500">Date</label><input type="date" name="date" value={today()} class="inp !w-auto" /></div>
+        <PayParts accounts={acc} total={Number(r.net)} />
         <button class="btn btn-p">Record payment</button>
       </form>
     );

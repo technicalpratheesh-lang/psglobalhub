@@ -80,17 +80,18 @@ r.post('/fees/:id/pay', need('finance', 'academy'), async (c) => {
   const adm = ins ? await findScoped(app, REGISTRY.admissions, ins.admission_id) : null;
   if (!ins || !adm) throw notFound();
   const f = await form(c);
-  const amount = num(f.get('amount')) ?? 0;
+  const parts = Ledger.parseParts(f);
+  const amount = Ledger.partsTotal(parts);
   if (amount <= 0 || amount > ins.amount - ins.paid + 0.009) throw new UserError(`Amount must be between ₹1 and ${inr(ins.amount - ins.paid)}.`);
   const date = String(f.get('date') ?? today());
   if (date > today()) throw new UserError('Date cannot be in the future.');
-  const tx = await Ledger.record(app, {
-    entity_id: adm.entity_id, branch_id: adm.branch_id, account_id: Number(f.get('account_id')), date, direction: 'in', category: 'course_fee', amount,
-    mode: str(f.get('mode')), reference: str(f.get('reference')), party_name: adm.student_name, party_type: 'student', party_id: adm.student_id, batch_id: adm.batch_id,
+  const ids = await Ledger.recordSplit(app, {
+    entity_id: adm.entity_id, branch_id: adm.branch_id, date, direction: 'in', category: 'course_fee',
+    party_name: adm.student_name, party_type: 'student', party_id: adm.student_id, batch_id: adm.batch_id,
     link_type: 'fee_installment', link_id: ins.id, description: `${adm.admission_no} instalment ${ins.seq}`, allow_duplicate: !!f.get('allow_duplicate'),
-  });
-  const v = await app.db.value('SELECT voucher_no FROM transactions WHERE id = ?', tx);
-  return app.back({ ok: `Fee receipt ${v} recorded — counted once finance approves it.` });
+  }, parts);
+  const v = (await app.db.all<any>(`SELECT voucher_no FROM transactions WHERE id IN (${ids.join(',')})`)).map((x) => x.voucher_no).join(' + ');
+  return app.back({ ok: `Fee receipt ${v} recorded${ids.length > 1 ? ` (split in ${ids.length})` : ''} — counted once finance approves it.` });
 });
 
 /* ---------- Certificates ---------- */

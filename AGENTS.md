@@ -171,3 +171,9 @@ The schedules are in `wrangler.toml` under `[triggers]` and are in UTC. The hand
 - Phone home `/app` (`src/routes/quick.tsx`); manifest `start_url` is `/app`; service-worker cache `psg-v4`.
 - Android TWA in `android/` (package `com.psglobalhub.app`), built only by `.github/workflows/android.yml`; `/.well-known/assetlinks.json` from `app_settings.android_sha256` (migration 0010, owner page `/android-app`). Pushing workflow files needs a GitHub token with the `workflow` scope.
 - Test: `tests/mobile_features_test.py`.
+
+## Split payments / error log
+
+- `Ledger.parseParts(form, total?)` reads `part_account/part_amount/part_mode/part_ref` (or the single fields); `Ledger.recordSplit()` writes linked drafts (`split_group` = first id, migration 0011). Approve/reject cascade over `split_group`. For salaries only part 1 carries the link. UI: `src/views/payparts.tsx`.
+- `error_logs` (migration 0012) is written by `app.onError` and by the engine when `panels` throws; owner page `/errors`.
+- Test: `tests/split_payment_test.py`.

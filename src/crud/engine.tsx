@@ -434,7 +434,20 @@ export async function showPage(app: App, r: Resource, row: any) {
   const actions = (await r.actions?.(app, row)) ?? [];
   const entity = r.hasEntity ? app.access.entities.find((e) => e.id === row.entity_id) : null;
   const branch = r.hasBranch ? app.access.branchById(row.branch_id) : null;
-  const panels = r.panels ? await r.panels(app, row) : null;
+  let panels: any = null;
+  if (r.panels) {
+    try { panels = await r.panels(app, row); }
+    catch (err: any) {
+      console.error(err);
+      let ref: number | null = null;
+      try {
+        const res = await app.db.d1.prepare(`INSERT INTO error_logs (path, method, message, stack, user_id) VALUES (?, 'GET', ?, ?, ?)`)
+          .bind(`/m/${r.slug}/${row.id} (panels)`, String(err?.message ?? err).slice(0, 1000), String(err?.stack ?? '').slice(0, 4000), app.user?.id ?? null).run();
+        ref = Number(res.meta?.last_row_id ?? 0) || null;
+      } catch { /* ignore */ }
+      panels = <div class="card border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">Part of this page (duties, attendance, documents…) could not be shown{ref ? ` — error #${ref}` : ''}. The details above are complete; the owner can see the error under Organisation → Errors.</div>;
+    }
+  }
   const btn = (s?: string) => ({ p: 'btn-p', d: 'btn-d' } as Record<string, string>)[s ?? ''] ?? 'btn-g';
 
   const single = t(r.singular);

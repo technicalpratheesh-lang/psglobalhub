@@ -55,6 +55,49 @@ export async function voucherNo(app: App, entityId: number, direction: string) {
   return app.nextCode(entityId, direction === 'in' ? 'RV' : 'PV', true);
 }
 
+export type PayPart = { account_id: number; amount: number; mode: string | null; reference: string | null };
+const MODE_NAME: Record<string, string> = { cash: 'Cash', upi: 'UPI', neft: 'Bank', cheque: 'Cheque', card: 'Card' };
+
+/** Payment parts from a form: repeated part_account / part_amount / part_mode / part_ref fields (split payment), or the
+ *  single account_id / amount / mode / reference fields. When `total` is given the parts must add up to it. */
+export function parseParts(f: FormData, total?: number | null): PayPart[] {
+  const accs = f.getAll('part_account').map(String);
+  let parts: PayPart[];
+  if (accs.length) {
+    const amts = f.getAll('part_amount').map(String), modes = f.getAll('part_mode').map(String), refs = f.getAll('part_ref').map(String);
+    parts = accs.map((a, i) => ({ account_id: Number(a), amount: round2(Number(String(amts[i] ?? '').replace(/[,₹\s]/g, '')) || 0), mode: modes[i] || null, reference: (refs[i] ?? '').trim() || null }))
+      .filter((p) => p.amount > 0);
+  } else {
+    const amount = total ?? round2(Number(String(f.get('amount') ?? '').replace(/[,₹\s]/g, '')) || 0);
+    parts = [{ account_id: Number(f.get('account_id')), amount, mode: String(f.get('mode') ?? '') || null, reference: String(f.get('reference') ?? '').trim() || null }];
+  }
+  if (!parts.length) throw new UserError('Enter the amount.');
+  if (parts.some((p) => !p.account_id)) throw new UserError('Choose the account for each part.');
+  if (parts.length > 5) throw new UserError('Split into at most 5 parts.');
+  const sum = round2(parts.reduce((a, p) => a + p.amount, 0));
+  if (total != null && Math.abs(sum - total) > 0.009) throw new UserError(`The parts add up to ${inr(sum)}, but the amount to pay is ${inr(total)}.`);
+  return parts;
+}
+export const partsTotal = (parts: PayPart[]) => round2(parts.reduce((a, p) => a + p.amount, 0));
+
+/** Record one payment made in several ways as linked draft entries (one per account). Returns the entry ids. */
+export async function recordSplit(app: App, base: Omit<TxInput, 'account_id' | 'amount' | 'mode' | 'reference'>, parts: PayPart[]): Promise<number[]> {
+  if (parts.length === 1) return [await record(app, { ...base, ...parts[0] } as TxInput)];
+  const label = parts.map((p) => `${MODE_NAME[p.mode ?? ''] ?? 'Part'} ${inr(p.amount)}`).join(' + ');
+  const ids: number[] = [];
+  for (const [i, p] of parts.entries()) {
+    ids.push(await record(app, {
+      ...base, ...p,
+      // a salary is marked paid (and advances recovered) once, by the first part
+      ...(base.link_type === 'salary' && i > 0 ? { link_type: null, link_id: null } : {}),
+      allow_duplicate: i > 0 ? true : base.allow_duplicate,
+      description: `${base.description ? base.description + ' · ' : ''}Split ${i + 1}/${parts.length}: ${label}`,
+    } as TxInput));
+  }
+  await app.db.run(`UPDATE transactions SET split_group = ? WHERE id IN (${ids.map(() => '?').join(',')})`, ids[0], ...ids);
+  return ids;
+}
+
 /** Create a draft entry */
 export async function record(app: App, d: TxInput): Promise<number> {
   const acc = await app.db.find('accounts', d.account_id);
@@ -82,6 +125,13 @@ export async function approve(app: App, txId: number) {
   const stamp = { status: 'approved', approved_by: app.user!.id, approved_at: app.now() };
   await app.patch('transactions', t.id, stamp, t);
   await applyLink(app, t, +1);
+  // the other parts of a split payment are approved together (entered together, one decision)
+  if (t.split_group) {
+    for (const other of await app.db.all(`SELECT * FROM transactions WHERE split_group = ? AND id != ? AND status = 'draft'`, t.split_group, t.id)) {
+      await app.patch('transactions', other.id, stamp, other);
+      await applyLink(app, other, +1);
+    }
+  }
   if (t.transfer_group) {
     for (const other of await app.db.all(`SELECT * FROM transactions WHERE transfer_group = ? AND id != ? AND status = 'draft'`, t.transfer_group, t.id)) {
       await app.patch('transactions', other.id, stamp, other);
@@ -96,6 +146,13 @@ export async function reject(app: App, txId: number, reason: string) {
   const stamp = { status: wasApproved ? 'void' : 'rejected', reject_reason: reason, approved_by: app.user!.id, approved_at: app.now() };
   await app.patch('transactions', t.id, stamp, t);
   if (wasApproved) await applyLink(app, t, -1);
+  if (t.split_group) {
+    for (const other of await app.db.all(`SELECT * FROM transactions WHERE split_group = ? AND id != ? AND status IN ('draft','approved')`, t.split_group, t.id)) {
+      const ow = other.status === 'approved';
+      await app.patch('transactions', other.id, { status: ow ? 'void' : 'rejected', reject_reason: reason, approved_by: app.user!.id, approved_at: app.now() }, other);
+      if (ow) await applyLink(app, other, -1);
+    }
+  }
   if (t.transfer_group) {
     for (const other of await app.db.all(`SELECT * FROM transactions WHERE transfer_group = ? AND id != ?`, t.transfer_group, t.id)) {
       await app.patch('transactions', other.id, { status: stamp.status, reject_reason: reason }, other);

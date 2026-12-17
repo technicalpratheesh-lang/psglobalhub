@@ -266,18 +266,19 @@ r.post('/invoices/:id/receive', need('finance'), async (c) => {
   const app = c.get('app');
   const inv = await get(c, 'invoices', c.req.param('id'));
   const f = await form(c);
-  const amount = num(f.get('amount')) ?? 0;
+  const parts = Ledger.parseParts(f);
+  const amount = Ledger.partsTotal(parts);
   const bal = inv.amount - inv.paid_amount;
   if (amount <= 0 || amount > bal + 0.009) throw new UserError(`Amount must be between ₹1 and the balance ${inr(bal)}.`);
   const date = String(f.get('date') ?? today());
   if (date > today()) throw new UserError('Date cannot be in the future.');
-  const tx = await Ledger.record(app, {
-    entity_id: inv.entity_id, branch_id: inv.branch_id, account_id: Number(f.get('account_id')), date, direction: 'in',
-    category: inv.client_kind === 'institution' ? 'institution_billing' : 'client_receipt', amount, mode: str(f.get('mode')), reference: str(f.get('reference')),
+  const ids = await Ledger.recordSplit(app, {
+    entity_id: inv.entity_id, branch_id: inv.branch_id, date, direction: 'in',
+    category: inv.client_kind === 'institution' ? 'institution_billing' : 'client_receipt',
     party_name: inv.client_name, party_type: 'client', party_id: inv.client_id, link_type: 'invoice', link_id: inv.id, description: `Against ${inv.invoice_no}`, allow_duplicate: !!f.get('allow_duplicate'),
-  });
-  const v = await app.db.value('SELECT voucher_no FROM transactions WHERE id = ?', tx);
-  return app.back({ ok: `Receipt ${v} recorded as draft — it updates the invoice once approved.` });
+  }, parts);
+  const v = (await app.db.all<any>(`SELECT voucher_no FROM transactions WHERE id IN (${ids.join(',')})`)).map((x) => x.voucher_no).join(' + ');
+  return app.back({ ok: `Receipt ${v} recorded as draft${ids.length > 1 ? ` (split in ${ids.length})` : ''} — it updates the invoice once approved.` });
 });
 
 /* ---------- Reception ---------- */

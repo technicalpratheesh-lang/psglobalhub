@@ -1547,5 +1547,8 @@ const ML: Record<string, string> = {
   "Remove office check": "ഓഫീസ് പരിശോധന നീക്കുക",
   "Quick": "വേഗം",
   "Profiles with missing details: {c} clients, {s} staff": "വിവരങ്ങൾ കുറവുള്ള പ്രൊഫൈലുകൾ: {c} ക്ലയന്റുകൾ, {s} സ്റ്റാഫ്",
+  "Split (e.g. cash + UPI)": "വിഭജിക്കുക (ഉദാ. ക്യാഷ് + UPI)",
+  "Still to split": "ഇനിയും വിഭജിക്കാനുള്ളത്",
+  "Over by": "അധികം",
 };
 export default ML;

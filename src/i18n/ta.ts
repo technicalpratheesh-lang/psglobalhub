@@ -1547,5 +1547,8 @@ const TA: Record<string, string> = {
   "Remove office check": "அலுவலக சரிபார்ப்பை நீக்கு",
   "Quick": "விரைவு",
   "Profiles with missing details: {c} clients, {s} staff": "விவரங்கள் குறைவான சுயவிவரங்கள்: {c} வாடிக்கையாளர்கள், {s} ஊழியர்கள்",
+  "Split (e.g. cash + UPI)": "பிரி (எ.கா. பணம் + UPI)",
+  "Still to split": "இன்னும் பிரிக்க வேண்டியது",
+  "Over by": "அதிகம்",
 };
 export default TA;

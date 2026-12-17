@@ -32,6 +32,7 @@ import search from './routes/search';
 import complete from './routes/complete';
 import quick from './routes/quick';
 import android from './routes/android';
+import errors from './routes/errors';
 
 const app = new Hono<HonoEnv>();
 
@@ -59,7 +60,7 @@ app.use('*', async (c, next) => {
 app.use('*', async (c, next) => (c.req.path.startsWith('/api/') ? next() : csrf()(c, next)));
 
 app.route('/api/v1', api);
-for (const r of [authRoutes, dashboard, live, field, ops, finance, reports, academy, portal, system, website, insights, search, complete, quick, android]) app.route('/', r);
+for (const r of [authRoutes, dashboard, live, field, ops, finance, reports, academy, portal, system, website, insights, search, complete, quick, android, errors]) app.route('/', r);
 
 /* ---------- Generic module screens: /m/<slug> ---------- */
 const res = (slug: string) => {
@@ -154,7 +155,23 @@ app.onError(async (err, c) => {
     return c.html(<BarePage title={`Error ${err.status}`} appName={c.env.APP_NAME}><div class="p-10 text-center"><h1 class="text-xl">{err.status}</h1><p>{msg}</p><a href="/login" class="underline">Sign in</a></div></BarePage>, err.status);
   }
   console.error(err);
-  return c.text('Something went wrong. Please try again; if it continues, contact the administrator.', 500);
+  // keep a record (owner → Errors page) and show a reference number instead of a bare text page
+  let ref: number | null = null;
+  try {
+    const e = err as any;
+    const res = await c.env.DB.prepare(`INSERT INTO error_logs (path, method, message, stack, user_id) VALUES (?, ?, ?, ?, ?)`)
+      .bind(c.req.path.slice(0, 300), c.req.method, String(e?.message ?? e).slice(0, 1000), String(e?.stack ?? '').slice(0, 4000), a?.user?.id ?? null).run();
+    ref = Number(res.meta?.last_row_id ?? 0) || null;
+  } catch { /* the log table may not exist yet */ }
+  const body = (
+    <div class="card mx-auto mt-10 max-w-lg p-8 text-center">
+      <div class="text-4xl font-bold text-slate-300">500</div>
+      <p class="mt-2 text-slate-600">Something went wrong on this page.{ref ? <> Reference <b>#{ref}</b>.</> : null}</p>
+      {a?.access?.isOwner ? <p class="mt-2 break-words rounded-lg bg-rose-50 p-3 text-left font-mono text-xs text-rose-800">{String((err as any)?.message ?? err).slice(0, 400)}</p> : <p class="mt-1 text-sm text-slate-500">Please try again; if it continues, tell the administrator the reference number.</p>}
+      <div class="mt-4 flex justify-center gap-2"><a href="javascript:history.back()" class="btn btn-g">Back</a><a href="/app" class="btn btn-p">Home</a>{a?.access?.isOwner ? <a href="/errors" class="btn btn-g">All errors</a> : null}</div>
+    </div>);
+  try { if (a?.user && c.req.method === 'GET') return page(a, 'Error', body, { status: 500 }); } catch { /* fall through */ }
+  return c.text(`Something went wrong. Please try again; if it continues, contact the administrator.${ref ? ` (Reference #${ref})` : ''}`, 500);
 });
 
 app.notFound((c) => {

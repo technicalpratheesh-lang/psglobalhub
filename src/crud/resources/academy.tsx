@@ -1,4 +1,5 @@
 // DearCare Academy: courses, batches, students, admissions & fees, faculty, certificates, placements.
+import { PayParts } from '../../views/payparts';
 import { F } from '../fields';
 import { Opt } from '../options';
 import { resource } from '../types';
@@ -338,11 +339,9 @@ export const admissions = resource({
                     <td>{i.status !== 'paid' ? <button {...{ '@click': 'o=!o' }} class="text-sm text-teal-700 underline">Receive</button> : null}</td></tr>
                   {i.status !== 'paid' ? (
                     <tr x-show="o" x-cloak><td colspan={6}>
-                      <form method="post" action={`/fees/${i.id}/pay`} class="grid grid-cols-2 gap-2 sm:grid-cols-5">
-                        <input type="number" step="0.01" name="amount" value={i.amount - i.paid} class="inp" required />
-                        <input type="date" name="date" value={today()} class="inp" required />
-                        <select name="account_id" class="inp">{Object.entries(acc).map(([k, v]) => <option value={k}>{v}</option>)}</select>
-                        <input name="reference" class="inp" placeholder="UTR / receipt" />
+                      <form method="post" action={`/fees/${i.id}/pay`} class="space-y-2 py-2">
+                        <input type="date" name="date" value={today()} class="inp !w-auto" required />
+                        <PayParts accounts={acc} amount={i.amount - i.paid} />
                         <button class="btn btn-p">Save receipt</button>
                       </form></td></tr>
                   ) : null}

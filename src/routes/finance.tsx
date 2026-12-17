@@ -89,7 +89,7 @@ r.get('/finance/approvals', need('finance', 'academy'), async (c) => {
       <div class="grid gap-3 md:grid-cols-2 2xl:grid-cols-3" id="apList">
         {tx.map((x) => <Card kind="tx" color={x.color} icon={x.direction === 'in' ? 'arrow-down-left' : 'arrow-up-right'} open={`/m/transactions/${x.id}`}
           title={x.party_name || (ALL_CATEGORIES[x.category] ?? label(x.category))} amount={Number(x.amount)} dir={x.direction}
-          lines={[`${ALL_CATEGORIES[x.category] ?? label(x.category)} · ${x.account_name}`, `${x.voucher_no} · ${dmy(x.date)} · ${x.entity_code}${x.branch_name ? ' · ' + x.branch_name : ''}`, `${x.creator_name ?? ''}${x.reference ? ' · ref ' + x.reference : ''}`]}
+          lines={[`${ALL_CATEGORIES[x.category] ?? label(x.category)} · ${x.account_name}`, `${x.voucher_no} · ${dmy(x.date)} · ${x.entity_code}${x.branch_name ? ' · ' + x.branch_name : ''}`, `${x.creator_name ?? ''}${x.reference ? ' · ref ' + x.reference : ''}`, x.split_group ? '⇄ Split payment — approving or rejecting applies to every part' : null]}
           extra={<div class="mt-2 flex flex-wrap items-center gap-2"><Ticks tx={x} />
             {!x.office_checked_at && app.can('finance.check') && (x.created_by !== me || app.access.isOwner) ? <form method="post" action={`/transactions/${x.id}/check`}><button class="text-xs font-medium text-teal-700 underline">{t('Mark office-checked')}</button></form> : null}
             {urls.get(x.id) ? <a target="_blank" href={urls.get(x.id)!} class="inline-flex items-center gap-1 text-xs text-teal-700 underline"><i data-lucide="paperclip" class="h-3 w-3"></i>Proof</a> : null}</div>}
@@ -457,13 +457,14 @@ r.post('/salaries/:id/pay', need('finance.approve'), async (c) => {
   const f = await form(c);
   const date = String(f.get('date') ?? today());
   if (date > today()) throw new UserError('Date cannot be in the future.');
-  const tx = await Ledger.record(app, {
-    entity_id: s.entity_id, branch_id: s.branch_id, account_id: Number(f.get('account_id')), date, direction: 'out',
-    category: s.payee_type === 'faculty' ? 'faculty_salary' : 'staff_salary', amount: s.net, mode: str(f.get('mode')), reference: str(f.get('reference')),
+  const parts = Ledger.parseParts(f, Number(s.net));
+  const ids = await Ledger.recordSplit(app, {
+    entity_id: s.entity_id, branch_id: s.branch_id, date, direction: 'out',
+    category: s.payee_type === 'faculty' ? 'faculty_salary' : 'staff_salary',
     party_name: s.payee_name, party_type: s.payee_type, party_id: s.payee_id, link_type: 'salary', link_id: s.id, description: `Salary ${dmy(s.period_start)} – ${dmy(s.period_end)}`,
-  });
-  const v = await app.db.value('SELECT voucher_no FROM transactions WHERE id = ?', tx);
-  return app.back({ ok: `Payment ${v} recorded as draft. The salary is marked paid when it is approved.` });
+  }, parts);
+  const v = (await app.db.all<any>(`SELECT voucher_no FROM transactions WHERE id IN (${ids.join(',')})`)).map((x) => x.voucher_no).join(' + ');
+  return app.back({ ok: `Payment ${v} recorded as draft${ids.length > 1 ? ` (split in ${ids.length})` : ''}. The salary is marked paid when it is approved.` });
 });
 
 r.get('/salaries/:id/slip', need('payroll'), async (c) => {
