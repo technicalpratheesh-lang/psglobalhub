@@ -7,6 +7,8 @@ const clean = (params: Param[]) => params.map((p) => (p === undefined ? null : t
 export class Db {
   /** Statements prepared in this request (sent as Server-Timing so slow pages are easy to spot) */
   count = 0;
+  /** Rows read in this request (what D1 bills and limits: 5 million a day on the free plan) */
+  reads = 0;
   constructor(public d1: D1Database) {}
 
   stmt(sql: string, ...params: Param[]) {
@@ -14,13 +16,23 @@ export class Db {
     return this.d1.prepare(sql).bind(...clean(params));
   }
 
+  /** Remember the rows a query read; very heavy queries are logged so they can be fixed. */
+  track(sql: string, meta: any) {
+    const n = Number(meta?.rows_read ?? 0);
+    this.reads += n;
+    if (n > 5000) console.warn(`[d1] ${n} rows read by: ${sql.replace(/\s+/g, ' ').slice(0, 300)}`);
+  }
+
   async all<T = any>(sql: string, ...params: Param[]): Promise<T[]> {
     const r = await this.stmt(sql, ...params).all<T>();
+    this.track(sql, r.meta);
     return r.results ?? [];
   }
 
   async first<T = any>(sql: string, ...params: Param[]): Promise<T | null> {
-    return (await this.stmt(sql, ...params).first<T>()) ?? null;
+    const r = await this.stmt(sql, ...params).all<T>();
+    this.track(sql, r.meta);
+    return (r.results?.[0] as T) ?? null;
   }
 
   /** First column of the first row */
@@ -30,12 +42,17 @@ export class Db {
   }
 
   async run(sql: string, ...params: Param[]) {
-    return this.stmt(sql, ...params).run();
+    const r = await this.stmt(sql, ...params).run();
+    this.track(sql, r.meta);
+    return r;
   }
 
   /** Runs statements atomically (all succeed or none) */
   async batch(stmts: D1PreparedStatement[]) {
-    return stmts.length ? this.d1.batch(stmts) : [];
+    if (!stmts.length) return [];
+    const res = await this.d1.batch(stmts);
+    for (const r of res) this.track('(batch)', r.meta);
+    return res;
   }
 
   insertStmt(table: string, data: Record<string, any>) {

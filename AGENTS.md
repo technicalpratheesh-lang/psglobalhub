@@ -177,3 +177,6 @@ The schedules are in `wrangler.toml` under `[triggers]` and are in UTC. The hand
 - `Ledger.parseParts(form, total?)` reads `part_account/part_amount/part_mode/part_ref` (or the single fields); `Ledger.recordSplit()` writes linked drafts (`split_group` = first id, migration 0011). Approve/reject cascade over `split_group`. For salaries only part 1 carries the link. UI: `src/views/payparts.tsx`.
 - `error_logs` (migration 0012) is written by `app.onError` and by the engine when `panels` throws; owner page `/errors`.
 - Test: `tests/split_payment_test.py`.
+
+## D1 read budget
+Stay under the free plan's 5M rows/day. Use `cached()` from `src/lib/cache.ts` for heavy totals that only change with money, and call `bumpLedger(app)` after anything that changes transactions or accounts. Use date ranges (`created_at >= ? AND created_at < ?`), not `date(col) = ?`, so indexes are used. Check `Server-Timing` rows on new pages.

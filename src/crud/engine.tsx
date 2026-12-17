@@ -91,7 +91,13 @@ export async function listPage(app: App, r: Resource) {
   const csv = q.get('export') === 'csv';
   const per = 25;
   const pageNo = Math.max(1, Number(q.get('page') ?? 1));
-  const total = (await app.db.value<number>(`SELECT COUNT(*) ${base}`, ...params)) ?? 0;
+  // count without the display joins when the filters only use the main table, and stop at 1,000 ("1,000+")
+  const whereSql = where.join(' AND ');
+  const countBase = /(^|[^a-z_.])(?!t\.)[a-z]{1,2}\.[a-z_]/.test(whereSql) ? base : `FROM ${r.table} t WHERE ${whereSql}`;
+  const CAP = 1000;
+  const counted = (await app.db.value<number>(`SELECT COUNT(*) FROM (SELECT 1 ${countBase} LIMIT ${CAP + 1})`, ...params)) ?? 0;
+  const capped = counted > CAP;
+  const total = Math.min(counted, CAP);
   const rows = await app.db.all(`SELECT t.* ${r.select ?? ''} ${base} ORDER BY ${r.orderBy} LIMIT ? OFFSET ?`, ...params, csv ? 20000 : per, csv ? 0 : (pageNo - 1) * per);
 
   if (csv) return csvResponse(app, r, rows);
@@ -104,7 +110,7 @@ export async function listPage(app: App, r: Resource) {
     for (const col of r.columns) line.push(col.render ? await col.render(row, app) : cellText(row[col.key]));
     cells.push(line);
   }
-  const pages = Math.ceil(total / per);
+  const pages = capped ? Math.max(Math.ceil(CAP / per), pageNo + (rows.length === per ? 1 : 0)) : Math.ceil(total / per);
   const qs = (p: number) => {
     const n = new URLSearchParams(q);
     n.set('page', String(p));
@@ -121,7 +127,7 @@ export async function listPage(app: App, r: Resource) {
       <div class="mb-4 flex flex-wrap items-center gap-3">
         <div>
           <h1 class="text-xl font-bold tracking-tight text-slate-800 sm:text-2xl">{title}</h1>
-          <p class="text-sm text-slate-500">{t('{n} records', { n: total.toLocaleString('en-IN') })}</p>
+          <p class="text-sm text-slate-500">{t('{n} records', { n: total.toLocaleString('en-IN') + (capped ? '+' : '') })}</p>
         </div>
         <div class="ml-auto flex gap-2">
           <a href={`?${exportQs}`} class="btn btn-g" title={t('Download CSV')}><i data-lucide="download"></i><span class="hidden sm:inline">CSV</span></a>

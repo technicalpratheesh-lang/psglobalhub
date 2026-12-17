@@ -3,6 +3,7 @@
 // the owner login and everything of the other businesses.
 import type { App } from '../lib/app';
 import { listBackups } from './backup';
+import { bumpLedger } from '../lib/cache';
 
 const IN = (sql: string) => `(${sql})`;
 
@@ -119,5 +120,6 @@ export async function resetEntity(app: App, E: number, code: string) {
   // 4. files (after the records are gone)
   for (let i = 0; i < keys.length; i += 1000) await app.env.FILES.delete(keys.slice(i, i + 1000)).catch(() => {});
   await app.audit('reset', 'entities', E, before, { backup }, E);
+  await bumpLedger(app);
   return { before, backup, files: keys.length };
 }

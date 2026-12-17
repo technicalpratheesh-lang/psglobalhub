@@ -42,9 +42,9 @@ r.get('/', auth, async (c) => {
     const s = sc('t', opts);
     parts.push([key, `(SELECT COALESCE(SUM(${expr}),0) FROM ${fromSql(from)} WHERE ${where} AND ${s.sql})`, [...p, ...s.params]]);
   };
-  cnt('enqToday', 'enquiries', `t.is_test = 0 AND date(t.created_at) = ?`, {}, td);
-  cnt('enqMonth', 'enquiries', `t.is_test = 0 AND date(t.created_at) >= ?`, {}, ms);
-  cnt('won', 'enquiries', `t.is_test = 0 AND date(t.created_at) >= ? AND t.status = 'converted'`, {}, ms);
+  cnt('enqToday', 'enquiries', `t.is_test = 0 AND t.created_at >= ? AND t.created_at < date(?, '+1 day')`, {}, td, td);
+  cnt('enqMonth', 'enquiries', `t.is_test = 0 AND t.created_at >= ?`, {}, ms);
+  cnt('won', 'enquiries', `t.is_test = 0 AND t.created_at >= ? AND t.status = 'converted'`, {}, ms);
   cnt('followups', 'enquiries', `t.is_test = 0 AND t.follow_up_on <= ? AND t.status NOT IN ('converted','lost')`, {}, td);
   cnt('calls', 'call_logs', `date(t.called_at) = ?`, {}, td);
   cnt('missed', 'call_logs', `date(t.called_at) = ? AND t.direction = 'missed'`, {}, td);
@@ -72,7 +72,7 @@ r.get('/', auth, async (c) => {
   }
   if (acad) {
     cnt('students', 'admissions', `t.status = 'active'`);
-    cnt('admMonth', 'admissions', `date(t.created_at) >= ?`, {}, ms);
+    cnt('admMonth', 'admissions', `t.created_at >= ?`, {}, ms);
     tot('feesOverdue', 'fee_installments i JOIN admissions t ON t.id = i.admission_id', 'i.amount - i.paid', `i.status IN ('due','partly_paid') AND i.due_on < ?`, {}, td);
     cnt('certs', 'certificates', `t.status = 'draft'`, { hasBranch: false });
   }
@@ -92,7 +92,7 @@ r.get('/', auth, async (c) => {
     app.can('reports') ? Reports.monthly(app, 6) : null,
     app.can('reports') ? Reports.branches(app, ms, td) : [],
     fin ? app.db.all(`SELECT t.*, e.code AS entity_code FROM accounts t JOIN entities e ON e.id = t.entity_id WHERE t.active = 1 AND ${acS.sql} ORDER BY t.entity_id, t.name`, ...acS.params) : [],
-    app.db.all(`SELECT * FROM alerts a WHERE a.read_at IS NULL AND ${as.sql} ORDER BY a.id DESC LIMIT 7`, ...as.params),
+    app.db.all(`SELECT * FROM alerts a WHERE a.read_at IS NULL AND a.created_at >= datetime('now', '-60 days') AND ${as.sql} ORDER BY a.created_at DESC LIMIT 7`, ...as.params),
     app.access.isOwner ? app.env.FILES.list({ prefix: 'backups/', limit: 1000 }).then((l) => l.objects.map((o) => o.uploaded.getTime()).sort((x, y) => y - x)[0]).catch(() => Date.now()) : Promise.resolve(Date.now()),
     care && app.can('care') ? app.db.all(
       `SELECT a.id, s.name AS staff_name, c.name AS client_name FROM assignments a JOIN staff_members s ON s.id = a.staff_member_id JOIN clients c ON c.id = a.client_id

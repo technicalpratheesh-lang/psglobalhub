@@ -53,7 +53,7 @@ app.use('*', async (c, next) => {
   c.set('app', ctx);
   const t0 = Date.now();
   await next();
-  c.res.headers.set('Server-Timing', `db;desc="queries";dur=${db.count}, app;dur=${Date.now() - t0}`);
+  c.res.headers.set('Server-Timing', `db;desc="queries";dur=${db.count}, rows;desc="rows read";dur=${db.reads}, app;dur=${Date.now() - t0}`);
 });
 
 /* Forms must come from this site (the mobile API uses bearer tokens instead) */

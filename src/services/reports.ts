@@ -1,3 +1,4 @@
+import { cached } from '../lib/cache';
 import { currentLang } from '../i18n';
 // Profit & loss (cash basis), monthly trend, branch comparison and academy batch profitability.
 import type { App } from '../lib/app';
@@ -45,10 +46,11 @@ export async function pl(app: App, from: string, to: string) {
 export async function monthly(app: App, months = 6) {
   const start = addMonths(monthStart(), -(months - 1));
   const s = scoped(app);
-  const rows = await app.db.all<{ m: string; direction: string; total: number }>(
+  // cached per ledger version (and 15 min): the chart re-adds months of entries otherwise on every dashboard load
+  const rows = await cached(app, `monthly:${start}:${s.sql}:${JSON.stringify(s.params)}`, () => app.db.all<{ m: string; direction: string; total: number }>(
     `SELECT substr(t.date,1,7) AS m, t.direction, SUM(t.amount) AS total FROM transactions t
      WHERE t.status = 'approved' AND t.date >= ? AND t.category NOT IN (${NON_PL}) AND ${s.sql} GROUP BY m, t.direction`, start, ...s.params,
-  );
+  ));
   const labels: string[] = []; const inc: number[] = []; const exp: number[] = [];
   for (let i = 0; i < months; i++) {
     const m = addMonths(start, i).slice(0, 7);

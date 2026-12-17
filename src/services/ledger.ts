@@ -4,6 +4,7 @@
 // - Duplicate guard: same entity/date/amount/direction + same reference, party or linked document.
 import type { App } from '../lib/app';
 import { UserError } from '../lib/app';
+import { bumpLedger, cached } from '../lib/cache';
 import { dmy, inr, round2, uuid } from '../lib/util';
 
 export type TxInput = {
@@ -15,6 +16,7 @@ export type TxInput = {
 };
 
 export async function accountBalance(app: App, accountId: number, upto?: string): Promise<number> {
+  if (!upto) return (await accountBalances(app, [accountId])).get(accountId) ?? 0;
   const acc = await app.db.find('accounts', accountId);
   if (!acc) return 0;
   const row = await app.db.first<{ i: number; o: number }>(
@@ -28,6 +30,12 @@ export async function accountBalance(app: App, accountId: number, upto?: string)
 /** Balances of many accounts in one query (each counted from its own opening date) */
 export async function accountBalances(app: App, accountIds: number[]): Promise<Map<number, number>> {
   if (!accountIds.length) return new Map();
+  const ids = [...new Set(accountIds)].sort((a, b) => a - b);
+  const pairs = await cached(app, `bal:${ids.join(',')}`, async () => [...(await accountBalancesLive(app, ids))]);
+  return new Map(pairs);
+}
+
+async function accountBalancesLive(app: App, accountIds: number[]): Promise<Map<number, number>> {
   const rows = await app.db.all<{ id: number; bal: number }>(
     `SELECT a.id, a.opening_balance + COALESCE(SUM(CASE WHEN t.direction = 'in' THEN t.amount WHEN t.direction = 'out' THEN -t.amount END), 0) AS bal
      FROM accounts a LEFT JOIN transactions t ON t.account_id = a.id AND t.status = 'approved' AND t.date >= COALESCE(NULLIF(a.opening_date, ''), '0000-00-00')
@@ -124,6 +132,7 @@ export async function approve(app: App, txId: number) {
   if (t.created_by === app.user!.id && !app.access.isOwner) throw new UserError('Maker-checker: another authorised person must approve an entry you created.');
   const stamp = { status: 'approved', approved_by: app.user!.id, approved_at: app.now() };
   await app.patch('transactions', t.id, stamp, t);
+  await bumpLedger(app);
   await applyLink(app, t, +1);
   // the other parts of a split payment are approved together (entered together, one decision)
   if (t.split_group) {
@@ -145,6 +154,7 @@ export async function reject(app: App, txId: number, reason: string) {
   const wasApproved = t.status === 'approved';
   const stamp = { status: wasApproved ? 'void' : 'rejected', reject_reason: reason, approved_by: app.user!.id, approved_at: app.now() };
   await app.patch('transactions', t.id, stamp, t);
+  await bumpLedger(app);
   if (wasApproved) await applyLink(app, t, -1);
   if (t.split_group) {
     for (const other of await app.db.all(`SELECT * FROM transactions WHERE split_group = ? AND id != ? AND status IN ('draft','approved')`, t.split_group, t.id)) {

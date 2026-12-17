@@ -227,3 +227,11 @@ Upload the owner-review report (with a "Full saved Daybook register" table) on D
 
 - **Split payment** (e.g. ₹15,000 cash + ₹10,000 UPI): new Day book entry → "Split payment (optional)" section; invoice receipts, fee receipts and salary payments → **Split (e.g. cash + UPI)** button (up to 5 parts; a salary's parts must add up to the net pay). Each part is its own entry in its own account (so cash and bank balances stay right), linked as one split; approving, rejecting or voiding one part does the same to all parts. A salary is marked paid — and advances recovered — once.
 - **Errors**: an unexpected error now shows a reference number (the owner also sees the message) and is listed under Organisation → **Errors** with the page and details. If one section of a record page fails, the rest of the page still opens.
+
+## Keeping database reads low (Cloudflare D1 free plan: 5M rows read per day)
+- Every response has a `Server-Timing: rows;dur=N` header with the rows read. Queries reading over 5,000 rows are logged with a warning.
+- Indexes for the busy lists and reports are in `migrations/0013_read_indexes.sql`.
+- Account balances and the monthly chart are cached in `app_settings` (`cache:*`). The cache is cleared whenever money changes (`bumpLedger`) and expires after 15 minutes anyway.
+- Counts on list pages stop at 1,000 (shown as "1,000+"). Alert lists only look back 60–180 days.
+- Present-by-default runs once a day for each business when pages open. The night job and the duty-sheet import always run it, and a single duty is filled when it is saved.
+- Android build: `android.yml` no longer uses `setup-android`. It writes `sdk.dir` from the SDK already on the runner.

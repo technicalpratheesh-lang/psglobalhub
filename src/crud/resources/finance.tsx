@@ -1,5 +1,6 @@
 // Finance: day book, cash & bank accounts, salary register, advances & loans.
 import { Ticks } from '../../views/ticks';
+import { bumpLedger } from '../../lib/cache';
 import { PayParts } from '../../views/payparts';
 import { F } from '../fields';
 import { Opt } from '../options';
@@ -14,6 +15,7 @@ const two = (a: any, b: any) => <>{a ?? '—'}<div class="text-xs text-slate-500
 
 export const accounts = resource({
   slug: 'accounts', table: 'accounts', title: 'Cash & bank accounts', singular: 'Account', module: 'finance', writeModule: 'finance.approve',
+  afterSave: async (app) => { await bumpLedger(app); }, // opening balance / date change balances
   search: ['t.name', 't.type', 'e.name'],
   hasBranch: false, orderBy: 't.entity_id, t.name', select: ', e.code AS entity_code', joins: 'JOIN entities e ON e.id = t.entity_id',
   fields: () => [

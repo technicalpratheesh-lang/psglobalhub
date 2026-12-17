@@ -15,7 +15,8 @@ export async function page(app: App, title: string, body: Child, opts: { head?: 
   const s = app.alertScope();
   // the counts in the top bar, fetched together
   const [unread, pending, pendingBy] = await Promise.all([
-    app.db.value<number>(`SELECT COUNT(*) FROM alerts a WHERE a.read_at IS NULL AND ${s.sql}`, ...s.params).then((n) => Number(n ?? 0)),
+    // bounded: last 60 days, counted up to 100 ("99+"), so a pile of old alerts never makes every page expensive
+    app.db.value<number>(`SELECT COUNT(*) FROM (SELECT 1 FROM alerts a WHERE a.read_at IS NULL AND a.created_at >= datetime('now', '-60 days') AND ${s.sql} LIMIT 100)`, ...s.params).then((n) => Number(n ?? 0)),
     pendingCount(app), pendingByEntity(app),
   ]);
   return respond(app, <Layout app={app} title={title} unread={unread} pending={pending} pendingBy={pendingBy} head={opts.head} scripts={opts.scripts}>{body}</Layout>, opts.status ?? 200);

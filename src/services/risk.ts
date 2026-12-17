@@ -69,7 +69,7 @@ export async function runChecks(app: App, from: string, to: string): Promise<Che
   // 7. Approved entries later changed or voided
   const edited = await app.db.all(
     `SELECT l.subject_id AS id, l.created_at, l.before_json, l.after_json, u.name AS who, t.voucher_no, t.amount FROM audit_logs l JOIN transactions t ON t.id = l.subject_id LEFT JOIN users u ON u.id = l.user_id
-     WHERE l.subject_type = 'transactions' AND l.action = 'updated' AND t.approved_at IS NOT NULL AND l.created_at > t.approved_at AND date(l.created_at) BETWEEN ? AND ? AND ${ts.sql}
+     WHERE l.subject_type = 'transactions' AND l.created_at >= ? AND l.created_at < date(?, '+1 day') AND l.action = 'updated' AND t.approved_at IS NOT NULL AND l.created_at > t.approved_at AND ${ts.sql}
      AND (l.after_json LIKE '%"amount"%' OR l.after_json LIKE '%"account_id"%' OR l.after_json LIKE '%"date"%' OR l.after_json LIKE '%"status":"void"%')
      ORDER BY l.created_at DESC LIMIT 50`, from, to, ...ts.params,
   );

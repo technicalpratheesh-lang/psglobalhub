@@ -10,6 +10,7 @@ import { Badge, Empty } from '../views/ui';
 import { detect, importRows, parseRows, templateRows } from '../services/importer';
 import { dutySheetRows, importDutySheet } from '../services/dutysheet';
 import { daybookMdRows, importDaybookMd } from '../services/daybookmd';
+import { bumpLedger } from '../lib/cache';
 import { isXlsx, readXlsx } from '../lib/xlsx';
 import { detectHistory, flattenHistory, importHistory, jsonFromTarGz, HISTORY_LABEL, type HistoryKind } from '../services/import_v1';
 import { seedDemo } from '../services/demo';
@@ -20,7 +21,7 @@ r.get('/alerts', auth, async (c) => {
   const app = c.get('app');
   const all = c.req.query('all') === '1';
   const s = app.alertScope();
-  const rows = await app.db.all(`SELECT * FROM alerts a WHERE ${all ? '1=1' : 'a.read_at IS NULL'} AND ${s.sql} ORDER BY a.id DESC LIMIT 200`, ...s.params);
+  const rows = await app.db.all(`SELECT * FROM alerts a WHERE ${all ? '1=1' : 'a.read_at IS NULL'} AND a.created_at >= datetime('now', '-${all ? 180 : 60} days') AND ${s.sql} ORDER BY a.created_at DESC LIMIT 200`, ...s.params);
   const dot: Record<string, string> = { critical: 'bg-rose-500', warning: 'bg-amber-500' };
   return page(app, 'Alerts', (
     <>
@@ -251,6 +252,7 @@ r.post('/import/chunk', role('owner'), async (c) => {
     const b = await importRows(app, 'clients', slice.filter((x) => x.__type === 'clients'), where, dry);
     stats = { created: a.created + b.created, updated: a.updated + b.updated, skipped: a.skipped + b.skipped, errors: [...a.errors, ...b.errors] };
   } else stats = meta.type === 'history' ? await importHistory(app, slice, where, dry, offset) : await importRows(app, meta.type, slice, where, dry);
+  if (!dry) await bumpLedger(app); // imported money entries change balances
   if (!whole) stats.errors = stats.errors.map((e) => e.replace(/Row (\d+)/, (_m, n) => `Row ${Number(n) + offset}`));
   const next = whole ? meta.total : offset + Math.max(1, slice.length);
   if (next >= meta.total && !dry) await removeJob(app, job);
