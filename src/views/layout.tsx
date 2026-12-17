@@ -187,12 +187,15 @@ export function Layout({ app, title, children, head, scripts, unread = 0, pendin
   const roleName = t(ROLES[u.role] ?? u.role);
 
   // bottom navigation on phones: the four most used places for this role
-  const bottom: NavItem[] = [['/', 'layout-dashboard', 'Home']];
+  const bottom: NavItem[] = [['/app', 'house', 'Home']];
+  if (care && a.can('care')) bottom.push(['/attendance-board', 'clipboard-check', 'Attendance']);
   if (a.can('finance.approve')) bottom.push(['/finance/approvals', 'badge-check', 'Approvals']);
+  else if (a.can('finance.check')) bottom.push(['/daybook-check', 'check-check', 'Office check']);
   if (care && shows(a, 'duties')) bottom.push(['/m/duties', 'calendar-check', 'Duties']);
   else if (acad && shows(a, 'students')) bottom.push(['/m/students', 'graduation-cap', 'Students']);
   else if (shows(a, 'daybook')) bottom.push(['/m/transactions', 'receipt-indian-rupee', 'Day book']);
   if (bottom.length < 3 && shows(a, 'live')) bottom.push(['/live', 'map-pinned', 'Live']);
+  bottom.splice(4);
   bottom.push(['/alerts', 'bell', 'Alerts']);
 
   return (

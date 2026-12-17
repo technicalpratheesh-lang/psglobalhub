@@ -13,7 +13,7 @@ const range = (c: any): [string, string] => {
 };
 
 const RangeForm = ({ from, to, print }: { from: string; to: string; print?: boolean }) => (
-  <form class="ml-auto flex items-end gap-2">
+  <form class="flex flex-wrap items-end gap-2 sm:ml-auto">
     <div><label class="text-xs text-slate-500">From</label><input type="date" name="from" value={from} class="inp" /></div>
     <div><label class="text-xs text-slate-500">To</label><input type="date" name="to" value={to} class="inp" /></div>
     <button class="btn btn-g">Show</button>

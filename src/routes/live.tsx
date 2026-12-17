@@ -66,7 +66,7 @@ color(s){return{live:'#10b981',idle:'#f59e0b',offline:'#94a3b8'}[s]},
 fmtDist(m){return m>=1000?(m/1000).toFixed(1)+' km':m+' m'},
 count(f){return f==='all'?this.users.length:this.users.filter(u=>u.status===f).length},
 list(){return this.users.filter(u=>(this.filter==='all'||u.status===this.filter)&&u.name.toLowerCase().includes(this.q.toLowerCase()))},
-init(){this.map=L.map('map').setView([11.25,75.78],9);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(this.map);this.load();setInterval(()=>this.load(),20000)},
+init(){if(this.map||document.getElementById('map')._leaflet_id)return;this.map=L.map('map').setView([11.25,75.78],9);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(this.map);this.load();setInterval(()=>this.load(),20000)},
 async load(){const r=await fetch('/live/positions',{headers:{Accept:'application/json'}});this.users=await r.json();this.updated=new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'});const bounds=[];
 this.users.forEach(u=>{if(u.lat===null)return;const icon=L.divIcon({className:'',html:'<div class="dot" style="background:'+this.color(u.status)+';width:18px;height:18px"></div>',iconSize:[18,18]});
 const pop='<b>'+u.name+'</b><br>'+u.role+(u.duty?'<br>Duty: '+u.duty.client:'')+'<br>Seen '+u.seen+(u.phone?'<br><a href="tel:'+u.phone+'">Call '+u.phone+'</a>':'')+(u.duty?'<br><a href="'+u.duty.url+'">Open duty</a>':'');

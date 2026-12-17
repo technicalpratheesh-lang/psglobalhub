@@ -1,4 +1,5 @@
 // Finance: day book, cash & bank accounts, salary register, advances & loans.
+import { Ticks } from '../../views/ticks';
 import { F } from '../fields';
 import { Opt } from '../options';
 import { resource } from '../types';
@@ -90,10 +91,12 @@ export const transactions = resource({
     { key: 'account_name', label: 'Account' },
     { key: 'in', label: 'Receipt', render: (r) => (r.direction === 'in' ? <span class="font-medium text-emerald-700">{inr(r.amount)}</span> : '') },
     { key: 'out', label: 'Payment', render: (r) => (r.direction === 'out' ? <span class="font-medium text-rose-700">{inr(r.amount)}</span> : '') },
-    { key: 'status', label: 'Status', render: (r) => <Badge v={r.status} /> },
+    { key: 'status', label: 'Status', render: (r) => r.status === 'approved' && r.office_checked_at ? <Ticks tx={r} full /> : <span class="inline-flex flex-col gap-1"><Badge v={r.status} />{['draft', 'approved'].includes(r.status) ? <Ticks tx={r} /> : null}</span> },
     { key: 'creator_name', label: 'By' },
   ],
+  customFilters: ['check'],
   filters: {
+    check: ['Office check', { pending: 'Not checked yet', done: 'Checked' }],
     direction: ['Type', { in: 'Receipts', out: 'Payments' }],
     status: ['Status', enumOptions(['draft', 'approved', 'rejected', 'void'])],
     category: ['Category', ALL_CATEGORIES],
@@ -103,6 +106,8 @@ export const transactions = resource({
     const parts: string[] = []; const params: any[] = [];
     if (q.get('from')) { parts.push('t.date >= ?'); params.push(q.get('from')); }
     if (q.get('to')) { parts.push('t.date <= ?'); params.push(q.get('to')); }
+    if (q.get('check') === 'pending') parts.push(`t.office_checked_at IS NULL AND t.status IN ('draft','approved')`);
+    if (q.get('check') === 'done') parts.push('t.office_checked_at IS NOT NULL');
     return parts.length ? { sql: parts.join(' AND '), params } : null;
   },
   beforeSave: async (app, d, rec, form) => {
@@ -119,6 +124,9 @@ export const transactions = resource({
   },
   actions: (app, r) => {
     const a: any[] = [{ label: 'Print voucher', href: `/transactions/${r.id}/print`, blank: true }];
+    if (['draft', 'approved'].includes(r.status) && !r.office_checked_at && app.can('finance.check') && (r.created_by !== app.user?.id || app.access.isOwner))
+      a.push({ label: 'Mark office-checked', href: `/transactions/${r.id}/check`, post: true, style: 'p' });
+    if (r.office_checked_at && app.can('finance.approve')) a.push({ label: 'Remove office check', href: `/transactions/${r.id}/uncheck`, post: true, confirm: 'Remove the office check from this entry?' });
     if (app.can('finance.approve')) {
       if (r.status === 'draft') a.push({ label: 'Approve', href: `/transactions/${r.id}/approve`, post: true, style: 'p' });
       if (['draft', 'approved'].includes(r.status)) a.push({ label: r.status === 'draft' ? 'Reject' : 'Void', href: `/transactions/${r.id}/reject`, post: true, style: 'd', confirm: 'This reverses any linked invoice/fee/salary update. Continue?' });

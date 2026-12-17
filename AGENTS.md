@@ -161,3 +161,13 @@ The schedules are in `wrangler.toml` under `[triggers]` and are in UTC. The hand
 - `src/services/autopresent.ts`: one `WITH RECURSIVE … INSERT OR IGNORE` (UNIQUE assignment_id+date). Auto rows: `notes = 'Auto: present by default'`, `office_verified = 0`. Call `autoPresent` before anything that counts days; `clearAutoAfter` when a duty ends. Tests that assumed "no marks = no attendance" were updated.
 - `POST /duties/:id/end` (`kind` = stop | emergency_exit). The old "Close duty" button is gone (route kept).
 - `src/services/daybookmd.ts`: dates come from the `### YYYY-MM-DD` headings; `legacy_ref = DB:<Record ID>`; new advances carry `DB:<id>` at the start of `notes`. Test: `tests/attendance_daybook_test.py`.
+
+## Round: leave ranges / active staff / completeness / office check / phone app
+
+- Range marks: `POST /duties/:id/leave-range`, `POST /staff/:id/leave-range` (UPSERT on assignment_id+date, office_verified = 1).
+- Staff state: `POST /staff/:id/active|inactive`; duties `beforeSave` refuses inactive/leave staff for a new or changed staff member.
+- Completeness rules live in `src/lib/completeness.ts` (page `/complete-details`, badge `src/views/completeness.tsx`, dashboard count).
+- Office check: migration 0009 (`office_checked_by/at/name`), permission `finance.check` (reception, finance, branch_manager), `src/views/ticks.tsx`. Resources can declare `customFilters` for filters handled in `where`.
+- Phone home `/app` (`src/routes/quick.tsx`); manifest `start_url` is `/app`; service-worker cache `psg-v4`.
+- Android TWA in `android/` (package `com.psglobalhub.app`), built only by `.github/workflows/android.yml`; `/.well-known/assetlinks.json` from `app_settings.android_sha256` (migration 0010, owner page `/android-app`). Pushing workflow files needs a GitHub token with the `workflow` scope.
+- Test: `tests/mobile_features_test.py`.

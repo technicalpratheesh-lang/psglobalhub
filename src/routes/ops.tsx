@@ -120,6 +120,75 @@ r.post('/duties/:id/attendance', need('care'), async (c) => {
   return app.back({ ok: `Attendance saved for ${dmy(date)}.` });
 });
 
+/** Mark a range of days (e.g. leave from the 20th to the 25th) for one duty, or for every running duty of a staff member.
+ *  Office marks win over the automatic "present", also for planned leave in the future (up to 60 days ahead). */
+async function markRange(app: any, duties: any[], from: string, to: string, status: string, reason: string | null) {
+  const stmts: D1PreparedStatement[] = [];
+  let days = 0;
+  for (const d of duties) {
+    const s = maxDate(from, d.start_date), e = minDate(to, d.end_date ?? to);
+    for (let day = s; day <= e; day = addDays(day, 1)) {
+      days++;
+      stmts.push(app.db.d1.prepare(`INSERT INTO attendances (assignment_id, staff_member_id, date, status, leave_reason, notes, office_verified, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, 'Marked for a date range by office', 1, datetime('now'), datetime('now'))
+        ON CONFLICT(assignment_id, date) DO UPDATE SET status = excluded.status, leave_reason = excluded.leave_reason, notes = excluded.notes, office_verified = 1, updated_at = datetime('now')`)
+        .bind(d.id, d.staff_member_id, day, status, reason));
+    }
+  }
+  for (let i = 0; i < stmts.length; i += 100) await app.db.batch(stmts.slice(i, i + 100));
+  return days;
+}
+
+async function rangeForm(c: any) {
+  const f = await form(c);
+  const from = String(f.get('from') ?? ''), to = String(f.get('to') ?? '') || String(f.get('from') ?? '');
+  const status = String(f.get('status') ?? '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new UserError('Choose the from and to dates.');
+  if (to < from) throw new UserError('The "to" date is before the "from" date.');
+  if (to > addDays(today(), 60)) throw new UserError('Leave can be planned at most 60 days ahead.');
+  if (Math.round((Date.parse(to) - Date.parse(from)) / 86400000) > 92) throw new UserError('Mark at most about 3 months at a time.');
+  if (!['absent', 'leave', 'half_day', 'present'].includes(status)) throw new UserError('Choose absent, leave, half day or present.');
+  const reason = str(f.get('reason'));
+  if (status !== 'present' && !reason) throw new UserError('Write a reason (e.g. sick, family function).');
+  return { from, to, status, reason };
+}
+
+r.post('/duties/:id/leave-range', need('care'), async (c) => {
+  const app = c.get('app');
+  const d = await get(c, 'duties', c.req.param('id'));
+  const { from, to, status, reason } = await rangeForm(c);
+  if (to < d.start_date || (d.end_date && from > d.end_date)) throw new UserError('These dates are outside this duty.');
+  const n = await markRange(app, [d], from, to, status, reason);
+  await app.audit('range_mark', 'assignments', d.id, null, { from, to, status, reason, days: n }, d.entity_id);
+  return app.back({ ok: `${n} day(s) marked ${label(status).toLowerCase()} (${dmy(from)} – ${dmy(to)}).` });
+});
+
+r.post('/staff/:id/leave-range', need('care'), async (c) => {
+  const app = c.get('app');
+  const st = await get(c, 'staff', c.req.param('id'));
+  const { from, to, status, reason } = await rangeForm(c);
+  const duties = await app.db.all(`SELECT * FROM assignments WHERE staff_member_id = ? AND status = 'active' AND start_date <= ? AND (end_date IS NULL OR end_date >= ?)`, st.id, to, from);
+  if (!duties.length) throw new UserError('This staff member has no running duty in those dates.');
+  const n = await markRange(app, duties, from, to, status, reason);
+  await app.audit('range_mark', 'staff_members', st.id, null, { from, to, status, reason, days: n }, st.entity_id);
+  return app.back({ ok: `${st.name}: ${n} day(s) marked ${label(status).toLowerCase()} across ${duties.length} duty(ies).` });
+});
+
+r.post('/staff/:id/:state{active|inactive}', need('care'), async (c) => {
+  const app = c.get('app');
+  const st = await get(c, 'staff', c.req.param('id'));
+  const state = c.req.param('state');
+  if (state === 'inactive') {
+    const running = await app.db.value<number>(`SELECT COUNT(*) FROM assignments WHERE staff_member_id = ? AND status = 'active'`, st.id);
+    if (running) throw new UserError(`${st.name} has ${running} running duty(ies). End or replace them first.`);
+    await app.patch('staff_members', st.id, { status: 'inactive' }, st);
+    return app.back({ ok: `${st.name} is now inactive and cannot be given duties.` });
+  }
+  const busy = await app.db.value(`SELECT id FROM assignments WHERE staff_member_id = ? AND status = 'active'`, st.id);
+  await app.patch('staff_members', st.id, { status: busy ? 'on_duty' : 'available' }, st);
+  return app.back({ ok: `${st.name} is active again.` });
+});
+
 r.post('/duties/:id/fill-present', need('care'), async (c) => {
   const app = c.get('app');
   const d = await get(c, 'duties', c.req.param('id'));
@@ -182,7 +251,7 @@ r.get('/attendance-board', need('care'), async (c) => {
                 <td><form method="post" action={`/duties/${d.id}/attendance`} class="flex gap-1"><input type="hidden" name="date" value={date} />
                   {([['present', 'P'], ['half_day', '½'], ['absent', 'A'], ['leave', 'L']] as const).map(([s2, l]) => <button name="status" value={s2} title={label(s2)} class={`h-7 w-7 rounded border text-xs ${d.att_status === s2 ? 'bg-teal-700 text-white' : 'bg-white hover:bg-slate-100'}`}>{l}</button>)}
                 </form></td>
-                <td><a href={`/m/duties/${d.id}#end`} class="whitespace-nowrap text-xs font-medium text-rose-700 hover:underline">{t('End…')}</a></td>
+                <td class="whitespace-nowrap text-xs"><a href={`/m/duties/${d.id}#leave`} class="mr-2 font-medium text-amber-700 hover:underline">{t('Leave…')}</a><a href={`/m/duties/${d.id}#end`} class="font-medium text-rose-700 hover:underline">{t('End…')}</a></td>
               </tr>
             ))}
           </tbody>

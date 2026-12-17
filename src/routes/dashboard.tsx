@@ -1,4 +1,5 @@
 // Owner / manager home: greeting + quick actions, one card per entity, KPIs, today's progress, charts and attention lists.
+import { LIVE, missingCountSql } from '../lib/completeness';
 import { raw } from 'hono/html';
 import { router, auth } from './_shared';
 import { page } from '../lib/render';
@@ -59,6 +60,8 @@ r.get('/', auth, async (c) => {
       cnt('docs', `staff_documents d JOIN staff_members t ON t.id = d.staff_member_id`, `d.status = 'valid' AND d.expires_on <= ? AND t.status != 'inactive'
         AND NOT EXISTS (SELECT 1 FROM staff_documents n WHERE n.staff_member_id = d.staff_member_id AND n.doc_type = d.doc_type AND n.status = 'valid' AND COALESCE(n.expires_on,'9999') > d.expires_on)`, {}, addDays(td, 30));
       cnt('stopping', 'assignments', `t.status = 'active' AND t.auto_renew = 0 AND t.end_date BETWEEN ? AND ?`, {}, td, addDays(td, 7));
+      cnt('incClients', 'clients', `${LIVE.clients} AND (${missingCountSql('clients')}) > 0`);
+      cnt('incStaff', 'staff_members', `${LIVE.staff} AND (${missingCountSql('staff')}) > 0`);
     }
   }
   if (fin) {
@@ -111,6 +114,7 @@ r.get('/', auth, async (c) => {
   // owner checklist: things that need a decision, each linking to its tool
   const todo: [string, string, string, string][] = []; // [icon, text, href, tone]
   if (k.docs) todo.push(['file-badge', t('Staff documents expired or expiring: {n}', { n: k.docs }), '/staff-documents', 'amber']);
+  if (k.incClients || k.incStaff) todo.push(['user-check', t('Profiles with missing details: {c} clients, {s} staff', { c: k.incClients ?? 0, s: k.incStaff ?? 0 }), `/complete-details?type=${k.incClients ? 'clients' : 'staff'}`, 'amber']);
   if (k.stopping) todo.push(['calendar-x', t('Plans ending this week: {n}', { n: k.stopping }), '/m/duties?status=active&auto_renew=0', 'amber']);
   if (app.access.isOwner && (!lastBackup || Date.now() - lastBackup > 2 * 86400_000)) todo.push(['database-backup', lastBackup ? t('Last backup is more than 2 days old') : t('No backup yet'), '/backups', 'red']);
 

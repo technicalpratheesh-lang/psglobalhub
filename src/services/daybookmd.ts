@@ -140,7 +140,7 @@ export async function importDaybookMd(app: App, rows: Record<string, string>[], 
       if (i >= 0) { sheetAdv = openSheetAdv[i]; openSheetAdv.splice(i, 1); }
     }
     plan.push({ legacy, date, direction, category, amount, mode: MODE(clean(r['mode bank']) ?? ''), account: accountFor(clean(r['mode bank']) ?? ''),
-      reference: clean(r.ref), party_name: party?.name ?? payee, party_type, party_id: party?.id ?? null, newKey, description: held ? `HELD — possible duplicate, check before approving · ${desc}` : desc, held, sheetAdv: held ? null : sheetAdv, staffName: party?.name ?? payee });
+      reference: clean(r.ref), checker: clean(r['cross approval']), party_name: party?.name ?? payee, party_type, party_id: party?.id ?? null, newKey, description: held ? `HELD — possible duplicate, check before approving · ${desc}` : desc, held, sheetAdv: held ? null : sheetAdv, staffName: party?.name ?? payee });
     if (held && sheetAdv) openSheetAdv.push(sheetAdv);
   }
   for (const p of plan) if (p.newKey && !newStaff.has(p.newKey)) {
@@ -191,6 +191,7 @@ export async function importDaybookMd(app: App, rows: Record<string, string>[], 
       category: p.category, amount: p.amount, mode: p.mode, reference: p.reference, party_name: p.party_name, party_type: p.party_type, party_id: p.party_id,
       link_type: advId ? 'advance' : null, link_id: advId, description: p.description, status: p.held ? 'draft' : 'approved', created_by: app.user?.id ?? null,
       approved_by: p.held ? null : app.user?.id ?? null, approved_at: p.held ? null : now, legacy_ref: p.legacy,
+      ...(p.checker ? { office_checked_name: p.checker, office_checked_at: now } : {}),
     });
   });
   for (let i = 0; i < stmts.length; i += 100) await app.db.batch(stmts.slice(i, i + 100));

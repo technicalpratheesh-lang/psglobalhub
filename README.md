@@ -214,3 +214,11 @@ Organisation → Data import → **Download Excel template** (`public/templates/
 ## Daybook report (.md)
 
 Upload the owner-review report (with a "Full saved Daybook register" table) on Data import. Final entries of the chosen business become approved Daybook entries (vouchers, account by Office cash / SIB / IOB / Federal, client or staff linked by old number, or by name when unique). Drafts, personal / unassigned and other businesses' rows are skipped and listed; rows *held as possible duplicates* come in as **drafts** for approval. Salary advances also become advances (recovered from salary) — an advance already loaded from the duty sheet for the same staff and amount is linked, not doubled; someone not on file gets a basic staff record. Re-importing changes nothing.
+
+## Leave ranges, active staff, complete details, office check, phone app
+
+- **Absent / leave for several days**: duty page (one duty) or staff page (all their running duties) → from, to, mark as Leave / Absent / Half day / Present (undo), reason. Up to 60 days ahead; planned leave is never overwritten by the automatic "present". *Leave…* links on the attendance board.
+- **Active / inactive staff**: staff page → *Make inactive* (refused while a duty is running) / *Make active*. Inactive or on-leave staff are not offered in the duty form and a duty for them is refused.
+- **Complete details** (Care → Complete details, dashboard to-do, the bar on each client/staff page): clients being served and active staff with empty details, worst first; each card shows only the missing fields. Scans/photos are uploaded on the full form.
+- **Office check + approval**: Finance → *Office check* (also for reception) — step 1, someone other than the maker ticks each entry against the cash/bank proof; step 2 is the existing approval. Both done = green double tick in the Day book (filter *Office check*). Imported Daybook reports keep their "Cross approval" name as the office check.
+- **Phone app**: `/app` is the phone home (big tiles, who is absent today, duties ending soon); the installed app and the bottom bar open it. **Android app**: Organisation → *Android app* (owner) explains the one-time signing key, and GitHub Actions → *Build Android app* produces the `.apk` (phones) and `.aab` (Play Store). See `android/README.md`.

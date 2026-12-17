@@ -19,9 +19,9 @@ export const ROLES: Record<string, string> = {
  */
 export const MODULES: Record<string, string[]> = {
   entity_admin: ['*'],
-  branch_manager: ['dashboard', 'live', 'care', 'reception', 'field', 'finance', 'finance.approve', 'payroll', 'reports', 'academy', 'website', 'users'],
-  finance: ['dashboard', 'finance', 'finance.approve', 'payroll', 'reports'],
-  reception: ['dashboard', 'care', 'reception'],
+  branch_manager: ['dashboard', 'live', 'care', 'reception', 'field', 'finance', 'finance.approve', 'finance.check', 'payroll', 'reports', 'academy', 'website', 'users'],
+  finance: ['dashboard', 'finance', 'finance.approve', 'finance.check', 'payroll', 'reports'],
+  reception: ['dashboard', 'care', 'reception', 'finance.check'],
   care_coordinator: ['dashboard', 'live', 'care', 'reception', 'field'],
   field_coordinator: ['field.self'],
   faculty: ['academy.teach'],

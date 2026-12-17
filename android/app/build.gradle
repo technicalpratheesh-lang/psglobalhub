@@ -1,0 +1,49 @@
+plugins { id 'com.android.application' }
+
+def host = project.findProperty('twaHost') ?: 'psglobalhub.psglobalhub.workers.dev'
+def startPath = project.findProperty('twaStartPath') ?: '/app'
+// versionCode grows with every CI run so the Play Store accepts each upload
+def ciRun = (System.getenv('GITHUB_RUN_NUMBER') ?: '1') as Integer
+
+android {
+    namespace 'com.psglobalhub.app'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.psglobalhub.app'
+        minSdk 21
+        targetSdk 34
+        versionCode ciRun
+        versionName "1.0.${ciRun}"
+        manifestPlaceholders = [hostName: host, defaultUrl: "https://${host}${startPath}", launcherName: 'PSGlobalHub']
+        resValue 'string', 'app_name', 'PSGlobalHub'
+        // quotes escaped for Android string resources (unescaped quotes are dropped by aapt)
+        resValue 'string', 'asset_statements', """[{ \\"relation\\": [\\"delegate_permission/common.handle_all_urls\\"], \\"target\\": { \\"namespace\\": \\"web\\", \\"site\\": \\"https://${host}\\" } }]"""
+    }
+
+    signingConfigs {
+        release {
+            def ks = System.getenv('ANDROID_KEYSTORE_FILE')
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('ANDROID_KEY_ALIAS') ?: 'psglobalhub'
+                keyPassword System.getenv('ANDROID_KEY_PASSWORD') ?: System.getenv('ANDROID_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (System.getenv('ANDROID_KEYSTORE_FILE')) signingConfig signingConfigs.release
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0'
+}

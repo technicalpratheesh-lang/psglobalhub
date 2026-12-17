@@ -1,5 +1,7 @@
 // Care operations: enquiries, clients, staff, duties, invoices, reviews.
 import { autoPresent, clearAutoAfter } from '../../services/autopresent';
+import { LeaveRange } from '../../views/leaverange';
+import { Completeness } from '../../views/completeness';
 import { F } from '../fields';
 import { Opt } from '../options';
 import { resource } from '../types';
@@ -144,6 +146,8 @@ export const clients = resource({
     const reviews = await app.db.all('SELECT v.*, s.name AS staff_name FROM client_reviews v LEFT JOIN staff_members s ON s.id = v.staff_member_id WHERE v.client_id = ? ORDER BY v.reviewed_on DESC LIMIT 20', r.id);
     const outstanding = Number(await app.db.value(`SELECT COALESCE(SUM(amount - paid_amount),0) FROM invoices WHERE client_id = ? AND status IN ('issued','partly_paid')`, r.id));
     return (
+      <>
+      <Completeness type="clients" row={r} />
       <div class="grid gap-4 xl:grid-cols-2">
         <Card title="Duties" right={<a href={`/m/duties/new?client_id=${r.id}`} class="text-sm text-teal-700">+ New duty</a>} cls="overflow-x-auto">
           <table class="tbl w-full"><thead><tr><th>Duty</th><th>Staff</th><th>Period</th><th>Rate/day</th><th>Status</th></tr></thead><tbody>
@@ -161,6 +165,7 @@ export const clients = resource({
           </tbody></table>
         </Card>
       </div>
+      </>
     );
   },
 });
@@ -231,7 +236,10 @@ export const staff = resource({
   },
   display: (r) => `${r.name} · ${r.staff_code}`,
   actions: (app, r) => {
-    const a: any[] = [{ label: 'Assign duty', href: `/m/duties/new?staff_member_id=${r.id}`, style: 'p' }];
+    const a: any[] = r.status === 'inactive' || r.status === 'leave'
+      ? [{ label: 'Make active', href: `/staff/${r.id}/active`, post: true, style: 'p', confirm: 'Make this staff member active so duties can be assigned?' }]
+      : [{ label: 'Assign duty', href: `/m/duties/new?staff_member_id=${r.id}`, style: 'p' },
+         { label: 'Make inactive', href: `/staff/${r.id}/inactive`, post: true, style: 'd', confirm: 'Make this staff member inactive? They cannot be given new duties until made active again.' }];
     if (!r.user_id && (app.can('users') || app.can('care'))) a.push({ label: 'Create field-app login', href: `/people/staff/${r.id}/login`, post: true, confirm: 'Create a login for this staff member using their phone number?' });
     return a;
   },
@@ -251,7 +259,9 @@ export const staff = resource({
     const docsCard = await StaffDocs({ app, staff: r });
     return (
       <>
+        <Completeness type="staff" row={r} />
         {docsCard}
+        {duties.some((d) => d.status === 'active') ? <LeaveRange action={`/staff/${r.id}/leave-range`} note={tt('Marks the days on every running duty of this staff member (planned leave up to 60 days ahead).')} /> : null}
         <div class="grid gap-3 sm:grid-cols-4">
           <div class="card p-4"><div class="text-xs text-slate-500">Days worked (45 days)</div><div class="text-2xl font-semibold">{worked}</div></div>
           <div class="card p-4"><div class="text-xs text-slate-500">Average review</div><div class={`text-2xl font-semibold ${avg !== null && avg < 60 ? 'text-rose-600' : 'text-emerald-700'}`}>{avg ?? '—'}<span class="text-sm text-slate-400">/100</span></div></div>
@@ -328,6 +338,9 @@ export const duties = resource({
     const s = await app.db.find('staff_members', d.staff_member_id);
     if (!c || !s || c.entity_id !== d.entity_id || s.entity_id !== d.entity_id) throw new UserError('Client, staff and duty must belong to the same entity.');
     if (d.end_date && d.end_date < d.start_date) throw new UserError('End date is before the start date.');
+    // only active staff get duties (a duty already running with someone keeps them when other details are edited)
+    if (d.status === 'active' && (!rec || rec.staff_member_id !== d.staff_member_id) && (s.status === 'inactive' || s.status === 'leave'))
+      throw new UserError(`${s.name} is ${s.status === 'leave' ? 'on leave' : 'inactive'}. Only active staff can be given a duty — make them active on their page first.`);
     if (d.billing_mode === 'fixed') {
       if (!(Number(d.plan_amount) > 0)) throw new UserError('Enter the fixed plan amount per cycle.');
       d.client_rate ??= Math.round((Number(d.plan_amount) / Number(d.cycle_days)) * 100) / 100;
@@ -419,6 +432,7 @@ export const duties = resource({
     return (
       <>
         {endCard}
+        {r.status === 'active' ? <LeaveRange action={`/duties/${r.id}/leave-range`} min={r.start_date} /> : null}
         <div class="grid gap-4 xl:grid-cols-3">
           <div class="card p-4 xl:col-span-2">
             <div class="mb-3 flex flex-wrap items-center gap-2">

@@ -29,6 +29,7 @@ export const MENU: MenuSection[] = [
     { key: 'duties', href: '/m/duties', icon: 'calendar-check', label: 'Duties', can: (a) => a.can('care'), kinds: care },
     { key: 'match', href: '/match', icon: 'user-search', label: 'Find a nurse', can: (a) => a.can('care'), kinds: care },
     { key: 'attendance', href: '/attendance-board', icon: 'clipboard-check', label: 'Attendance board', can: (a) => a.can('care'), kinds: care },
+    { key: 'complete', href: '/complete-details', icon: 'user-check', label: 'Complete details', can: (a) => a.can('care'), kinds: care },
     { key: 'staff_docs', href: '/staff-documents', icon: 'file-badge', label: 'Staff documents', can: (a) => a.can('care'), kinds: care },
     { key: 'reviews', href: '/m/reviews', icon: 'star', label: 'Reviews & complaints', can: (a) => a.can('care'), kinds: care },
   ] },
@@ -53,6 +54,7 @@ export const MENU: MenuSection[] = [
   { title: 'Finance', items: [
     { key: 'daybook', href: '/m/transactions', icon: 'receipt-indian-rupee', label: 'Day book', can: (a) => a.can('finance') },
     { key: 'approvals', href: '/finance/approvals', icon: 'badge-check', label: 'Approvals', can: (a) => a.can('finance'), fixed: true },
+    { key: 'office_check', href: '/daybook-check', icon: 'check-check', label: 'Office check', can: (a) => a.can('finance.check') },
     { key: 'transfer', href: '/finance/transfer', icon: 'arrow-left-right', label: 'Contra / inter-entity', can: (a) => a.can('finance') },
     { key: 'invoices', href: '/m/invoices', icon: 'file-text', label: 'Client invoices', can: (a) => a.can('finance'), kinds: care },
     { key: 'accounts', href: '/m/accounts', icon: 'landmark', label: 'Cash & bank', can: (a) => a.can('finance') },
@@ -88,6 +90,7 @@ export const MENU: MenuSection[] = [
     { key: 'audit', href: '/audit', icon: 'scroll-text', label: 'Audit log', can: owner, fixed: true },
     { key: 'import', href: '/import', icon: 'upload', label: 'Data import', can: owner },
     { key: 'backups', href: '/backups', icon: 'database-backup', label: 'Backups', can: owner, fixed: true },
+    { key: 'android', href: '/android-app', icon: 'smartphone', label: 'Android app', can: owner, fixed: true },
     { key: 'test_users', href: '/test-users', icon: 'flask-conical', label: 'Test users', can: owner, fixed: true },
   ] },
 ];

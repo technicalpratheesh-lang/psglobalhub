@@ -57,6 +57,8 @@ export type Resource = {
   fields: (app: App, record?: any) => Field[];
   columns: Column[];
   filters?: Record<string, [string, OptionSource]>;
+  /** filter names handled by `where` instead of a plain `t.<name> = ?` */
+  customFilters?: string[];
   /** extra WHERE for the list, from query string */
   where?: (app: App, q: URLSearchParams) => { sql: string; params: any[] } | null;
   /** replaces the default access scope (e.g. users) */

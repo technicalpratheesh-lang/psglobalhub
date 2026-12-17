@@ -16,7 +16,7 @@ export async function opts(app: App, src: OptionSource | undefined): Promise<Opt
 
 const writable = (app: App, r: Resource) => app.can(r.writeModule ?? r.module);
 
-function scopeOf(app: App, r: Resource) {
+export function scopeOf(app: App, r: Resource) {
   if (r.scopeSql) return r.scopeSql(app);
   if (!r.hasEntity) return { sql: '1=1', params: [] };
   return app.access.scope('t', { hasBranch: r.hasBranch, headOffice: r.headOffice });
@@ -73,7 +73,7 @@ export async function listPage(app: App, r: Resource) {
   }
   for (const name of Object.keys(r.filters ?? {})) {
     const v = q.get(name);
-    if (v) {
+    if (v && !(r.customFilters ?? []).includes(name)) {
       where.push(`t.${name} = ?`);
       params.push(v);
     }

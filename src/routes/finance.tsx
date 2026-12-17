@@ -1,4 +1,5 @@
 // Finance: approvals, contra & inter-entity transfers, daily closing, payroll runs, salaries.
+import { Ticks } from '../views/ticks';
 import { t } from '../i18n';
 import { raw } from 'hono/html';
 import { router, need, form, num, str, notFound } from './_shared';
@@ -89,7 +90,9 @@ r.get('/finance/approvals', need('finance', 'academy'), async (c) => {
         {tx.map((x) => <Card kind="tx" color={x.color} icon={x.direction === 'in' ? 'arrow-down-left' : 'arrow-up-right'} open={`/m/transactions/${x.id}`}
           title={x.party_name || (ALL_CATEGORIES[x.category] ?? label(x.category))} amount={Number(x.amount)} dir={x.direction}
           lines={[`${ALL_CATEGORIES[x.category] ?? label(x.category)} · ${x.account_name}`, `${x.voucher_no} · ${dmy(x.date)} · ${x.entity_code}${x.branch_name ? ' · ' + x.branch_name : ''}`, `${x.creator_name ?? ''}${x.reference ? ' · ref ' + x.reference : ''}`]}
-          extra={urls.get(x.id) ? <a target="_blank" href={urls.get(x.id)!} class="mt-2 inline-flex items-center gap-1 text-xs text-teal-700 underline"><i data-lucide="paperclip" class="h-3 w-3"></i>Proof</a> : null}
+          extra={<div class="mt-2 flex flex-wrap items-center gap-2"><Ticks tx={x} />
+            {!x.office_checked_at && app.can('finance.check') && (x.created_by !== me || app.access.isOwner) ? <form method="post" action={`/transactions/${x.id}/check`}><button class="text-xs font-medium text-teal-700 underline">{t('Mark office-checked')}</button></form> : null}
+            {urls.get(x.id) ? <a target="_blank" href={urls.get(x.id)!} class="inline-flex items-center gap-1 text-xs text-teal-700 underline"><i data-lucide="paperclip" class="h-3 w-3"></i>Proof</a> : null}</div>}
           approve={canApprove ? `/transactions/${x.id}/approve` : undefined} reject={canApprove ? `/transactions/${x.id}/reject` : undefined}
           blocked={!canApprove ? 'Waiting for an approver.' : x.created_by === me && !app.access.isOwner ? 'You made this entry — someone else must approve it.' : undefined} />)}
         {sal.map((x) => <Card kind="sal" color={x.color} icon="banknote" open={`/m/salaries/${x.id}`} title={x.payee_name} amount={Number(x.net)}
@@ -122,6 +125,93 @@ r.get('/finance/approvals', need('finance', 'academy'), async (c) => {
   })});
 })();
 </script>`) });
+});
+
+/* ---------- Office check (step 1 of 2): someone other than the maker ticks each entry against the cash / bank proof ---------- */
+async function officeCheck(app: any, ids: number[]) {
+  const s = app.access.scope('t', { headOffice: true });
+  const rows = await app.db.all(`SELECT t.* FROM transactions t WHERE ${s.sql} AND t.id IN (${ids.map(() => '?').join(',') || '0'}) AND t.status IN ('draft','approved') AND t.office_checked_at IS NULL`, ...s.params, ...ids);
+  const mine = rows.filter((x: any) => x.created_by === app.user!.id && !app.access.isOwner);
+  const ok = rows.filter((x: any) => !mine.includes(x));
+  const now = app.now();
+  if (ok.length) await app.db.batch(ok.map((x: any) => app.db.d1.prepare(`UPDATE transactions SET office_checked_by = ?, office_checked_at = ?, office_checked_name = ?, updated_at = ? WHERE id = ?`).bind(app.user!.id, now, app.user!.name, now, x.id)));
+  if (ok.length) await app.audit('office_check', 'transactions', ok[0].id, null, { ids: ok.map((x: any) => x.id) }, ok[0].entity_id);
+  return { done: ok.length, mine: mine.length };
+}
+
+r.get('/daybook-check', need('finance.check'), async (c) => {
+  const app = c.get('app');
+  const show = c.req.query('show') === 'all' ? 'all' : 'pending';
+  const from = c.req.query('from') || addDays(today(), -30), to = c.req.query('to') || today();
+  const s = app.access.scope('t', { headOffice: true });
+  const rows = await app.db.all(`SELECT t.*, a.name AS account_name, u.name AS creator_name, e.code AS entity_code, e.color FROM transactions t JOIN accounts a ON a.id = t.account_id
+    JOIN entities e ON e.id = t.entity_id LEFT JOIN users u ON u.id = t.created_by
+    WHERE ${s.sql} AND t.status IN ('draft','approved') AND t.date BETWEEN ? AND ? ${show === 'pending' ? 'AND t.office_checked_at IS NULL' : ''} ORDER BY t.date DESC, t.id DESC LIMIT 300`, ...s.params, from, to);
+  const pending = rows.filter((x) => !x.office_checked_at);
+  const me = app.user!.id;
+  const both = rows.filter((x) => x.office_checked_at && x.status === 'approved').length;
+  return page(app, 'Office check', (
+    <>
+      <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
+        <div><h1 class="text-xl font-semibold">{t('Office check')}</h1>
+          <p class="text-sm text-slate-500">{t('Step 1 of 2: tick each entry after matching it with the cash, bank SMS or bill. Step 2 is the approval. Both done = green double tick.')}</p></div>
+        <form method="get" class="flex flex-wrap items-end gap-2">
+          <input type="date" name="from" value={from} class="inp !w-auto" /><input type="date" name="to" value={to} class="inp !w-auto" />
+          <select name="show" class="inp !w-auto"><option value="pending" selected={show === 'pending'}>{t('Not checked yet')}</option><option value="all" selected={show === 'all'}>{t('All entries')}</option></select>
+          <button class="btn btn-g">{t('Show')}</button>
+        </form>
+      </div>
+      {pending.length ? (
+        <form method="post" action="/daybook-check/all" class="mb-3" data-confirm={t('Mark all {n} entries shown as office-checked?', { n: pending.length })}>
+          {pending.map((x) => <input type="hidden" name="id" value={String(x.id)} />)}
+          <button class="btn btn-p"><i data-lucide="check-check"></i>{t('Office-check all {n} shown', { n: pending.length })}</button>
+          <span class="ml-2 text-xs text-slate-500">{t('Your own entries are skipped — someone else must check them.')}</span>
+        </form>) : null}
+      {show === 'all' ? <p class="mb-2 text-sm text-slate-500">{t('{n} of {m} entries checked and approved', { n: both, m: rows.length })}</p> : null}
+      {!rows.length ? <div class="card p-8 text-center text-slate-500">{t('Nothing waiting for an office check.')} 🎉</div> : null}
+      <div class="grid grid-cols-1 gap-2 lg:grid-cols-2">
+        {rows.map((x) => (
+          <div class="card flex min-w-0 items-start gap-3 p-3" style={`border-left:4px solid ${x.color}`} data-qf-item>
+            <div class="min-w-0 flex-1">
+              <a href={`/m/transactions/${x.id}`} class="block truncate font-medium hover:text-teal-700">{x.party_name || (ALL_CATEGORIES[x.category] ?? label(x.category))}</a>
+              <div class="truncate text-xs text-slate-500">{dmy(x.date)} · {x.voucher_no} · {ALL_CATEGORIES[x.category] ?? label(x.category)} · {x.account_name}{x.reference ? ' · ref ' + x.reference : ''}</div>
+              <div class="mt-1"><Ticks tx={x} /></div>
+            </div>
+            <div class="text-right">
+              <div class={`whitespace-nowrap font-semibold ${x.direction === 'in' ? 'text-emerald-700' : 'text-rose-700'}`}>{x.direction === 'in' ? '+' : '−'}{inr(x.amount)}</div>
+              {!x.office_checked_at ? (x.created_by === me && !app.access.isOwner
+                ? <div class="mt-1 text-[11px] text-slate-400">{t('your entry')}</div>
+                : <form method="post" action={`/transactions/${x.id}/check`} class="mt-1"><button class="btn btn-g !px-2 !py-1 text-xs"><i data-lucide="check"></i>{t('Checked')}</button></form>)
+                : <div class="mt-1 text-[11px] text-slate-500">{x.office_checked_name}</div>}
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
+  ));
+});
+
+r.post('/transactions/:id/check', need('finance.check'), async (c) => {
+  const app = c.get('app');
+  const res = await officeCheck(app, [Number(c.req.param('id'))]);
+  if (res.mine) throw new UserError('You made this entry — someone else must do the office check.');
+  return app.back(res.done ? { ok: 'Office check done.' } : { warn: 'Already checked, or not found.' });
+});
+
+r.post('/daybook-check/all', need('finance.check'), async (c) => {
+  const app = c.get('app');
+  const f = await form(c);
+  const ids = f.getAll('id').map(Number).filter((n) => n > 0).slice(0, 300);
+  const res = await officeCheck(app, ids);
+  return app.back({ ok: `${res.done} entr${res.done === 1 ? 'y' : 'ies'} office-checked.${res.mine ? ` ${res.mine} of your own skipped.` : ''}` });
+});
+
+r.post('/transactions/:id/uncheck', need('finance.approve'), async (c) => {
+  const app = c.get('app');
+  const x = await app.db.find('transactions', Number(c.req.param('id')));
+  if (!x || !app.access.entities.some((e: any) => e.id === x.entity_id) && !app.access.allEntities.some((e: any) => e.id === x.entity_id)) throw notFound();
+  await app.patch('transactions', x.id, { office_checked_by: null, office_checked_at: null, office_checked_name: null }, x);
+  return app.back({ ok: 'Office check removed.' });
 });
 
 r.post('/transactions/:id/approve', need('finance.approve'), async (c) => {
@@ -273,7 +363,7 @@ r.get('/payroll', need('payroll'), async (c) => {
         <form method="post" action="/payroll/faculty" class="card p-4">
           <h2 class="font-semibold">DearCare Academy — faculty payroll</h2>
           <p class="mb-3 text-xs text-slate-500">Monthly faculty get their fixed rate; per-session / per-hour faculty are paid from that month's teaching log.</p>
-          <div class="flex items-end gap-2"><div><label class="text-xs text-slate-500">Month</label><input type="month" name="month" value={lastMonth} class="inp" /></div><button class="btn btn-p">Prepare faculty salaries</button></div>
+          <div class="flex flex-wrap items-end gap-2"><div><label class="text-xs text-slate-500">Month</label><input type="month" name="month" value={lastMonth} class="inp" /></div><button class="btn btn-p">Prepare faculty salaries</button></div>
           <table class="tbl mt-3 w-full"><tbody>{fac.map((f) => <tr><td>{f.name}</td><td>{label(f.pay_type)}</td><td>{inr(f.rate)}</td></tr>)}</tbody></table>
         </form>
         <div class="card p-4">

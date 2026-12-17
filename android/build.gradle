@@ -1,0 +1,4 @@
+// PSGlobalHub Android app: a Trusted Web Activity that opens the live dashboard full screen.
+plugins {
+    id 'com.android.application' version '8.5.2' apply false
+}
