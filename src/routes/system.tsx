@@ -9,6 +9,7 @@ import { ago, dmy, label, today, truncate, uuid } from '../lib/util';
 import { Badge, Empty } from '../views/ui';
 import { detect, importRows, parseRows, templateRows } from '../services/importer';
 import { dutySheetRows, importDutySheet } from '../services/dutysheet';
+import { daybookMdRows, importDaybookMd } from '../services/daybookmd';
 import { isXlsx, readXlsx } from '../lib/xlsx';
 import { detectHistory, flattenHistory, importHistory, jsonFromTarGz, HISTORY_LABEL, type HistoryKind } from '../services/import_v1';
 import { seedDemo } from '../services/demo';
@@ -139,7 +140,7 @@ r.get('/import', role('owner'), async (c) => {
         </div>
       ) : null}
       <form method="post" enctype="multipart/form-data" action="/import" class="card grid max-w-2xl gap-4 p-5 sm:grid-cols-2">
-        <div class="sm:col-span-2"><label class="mb-1 block text-sm font-medium">File (Excel template .xlsx, .json, .csv or Daybook .tar.gz)</label><input type="file" name="file" required class="inp" accept=".xlsx,.json,.csv,.gz,.tgz,application/json,text/csv,application/gzip,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" /></div>
+        <div class="sm:col-span-2"><label class="mb-1 block text-sm font-medium">File (Excel template or duty sheet .xlsx, Daybook report .md, .json, .csv or Daybook .tar.gz)</label><input type="file" name="file" required class="inp" accept=".xlsx,.md,.json,.csv,.gz,.tgz,application/json,text/csv,application/gzip,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" /></div>
         <div><label class="mb-1 block text-sm font-medium">Type</label><select name="type" class="inp"><option value="">Detect automatically</option><option value="staff">Staff / nurses</option><option value="clients">Clients</option></select></div>
         <div><label class="mb-1 block text-sm font-medium">Into branch</label><select name="branch_id" id="importBranch" class="inp" required>{app.access.branches.map((b) => <option value={b.id}>{b.entity_code} · {b.name}</option>)}</select></div>
         <div class="flex gap-2 sm:col-span-2"><button name="mode" value="preview" class="btn btn-g">Preview</button><button name="mode" value="import" class="btn btn-p" data-confirm={t('Import now?')}>Import</button></div>
@@ -156,7 +157,7 @@ if(!r||!r.ok||!d){this.tries++;this.size=Math.max(20,Math.floor(this.size/2));
 if(this.tries>8){this.stopped=true;this.errors.push('Stopped at row '+this.offset+' after several server errors. Press Resume to continue from here.');break}
 await new Promise(ok=>setTimeout(ok,1500*this.tries));continue}
 this.tries=0;if(this.size<100)this.size=Math.min(100,this.size+20);
-this.total=d.total;this.offset=d.next;this.created+=d.created;this.updated+=d.updated;this.skipped+=d.skipped;this.errors.push(...d.errors);if(d.duties!=null)this.info=d.clients+' clients · '+d.staff+' staff · '+d.duties+' duties · '+d.advances+' staff advances';if(d.next>=d.total)this.done=true}},
+this.total=d.total;this.offset=d.next;this.created+=d.created;this.updated+=d.updated;this.skipped+=d.skipped;this.errors.push(...d.errors);if(d.entries!=null)this.info=d.entries+' Daybook entries ('+d.receipts+' receipts, '+d.payments+' payments'+(d.drafts?', '+d.drafts+' held as drafts for approval':'')+') · '+d.advances+' salary advances ('+d.linkedAdvances+' matched to duty-sheet advances'+(d.staffAdded?', '+d.staffAdded+' staff records added':'')+')'+(d.accountsAdded&&d.accountsAdded.length?' · new accounts: '+d.accountsAdded.join(', '):'');if(d.duties!=null)this.info=d.clients+' clients · '+d.staff+' staff · '+d.duties+' duties · '+d.advances+' staff advances';if(d.next>=d.total)this.done=true}},
 resume(){this.tries=0;this.errors=this.errors.filter(e=>!e.startsWith('Stopped at row'));this.run()}}}
 document.addEventListener('DOMContentLoaded',function(){var b=document.getElementById('importBranch');if(!b)return;try{var v=localStorage.getItem('ch_import_branch');if(v&&b.querySelector('option[value="'+v+'"]'))b.value=v;b.addEventListener('change',function(){localStorage.setItem('ch_import_branch',b.value)})}catch(e){}});
 </script>`),
@@ -193,6 +194,12 @@ r.post('/import', role('owner'), async (c) => {
       if (!rows.length) throw new UserError('No rows found. Use the PSGlobalHub import template and fill the "Staff" and/or "Clients" sheets.');
       payload = { type: 'template', rows };
     }
+  } else if (/\.(md|markdown|txt)$/.test(name)) {
+    // owner-review report with a "Full saved Daybook register" table
+    const rows = daybookMdRows(await upload.text());
+    if (!rows) throw new UserError('This text file has no "Full saved Daybook register" table.');
+    if (!rows.length) throw new UserError('The Daybook register table is empty.');
+    payload = { type: 'daybookmd', rows };
   } else {
     const text = await upload.text();
     let json: any = null;
@@ -222,29 +229,32 @@ r.post('/import/chunk', role('owner'), async (c) => {
   const job = String(f.get('job') ?? '').replace(/[^a-f0-9-]/g, '');
   const metaObj = await app.env.FILES.get(`imports/${job}/meta.json`);
   if (!metaObj) return c.json({ gone: true, message: t('This import has finished or expired. Upload the file again.') }, 410);
-  const meta = await metaObj.json<{ type: 'staff' | 'clients' | 'history' | 'template' | 'dutysheet'; kind: HistoryKind | null; viewDate?: string | null; branch_id: number; entity_id: number; total: number }>();
+  const meta = await metaObj.json<{ type: 'staff' | 'clients' | 'history' | 'template' | 'dutysheet' | 'daybookmd'; kind: HistoryKind | null; viewDate?: string | null; branch_id: number; entity_id: number; total: number }>();
   const offset = Math.max(0, Math.min(meta.total, Number(f.get('offset') ?? 0)));
   const want = Math.max(10, Math.min(200, Number(f.get('size') ?? 0) || (meta.type === 'history' ? 100 : 200)));
   const pageNo = Math.floor(offset / IMPORT_PAGE);
   const page = (await (await app.env.FILES.get(`imports/${job}/p${pageNo}.json`))?.json<any[]>()) ?? [];
   const from = offset - pageNo * IMPORT_PAGE;
   // a duty sheet is read whole: rows of the same client or staff member are merged across the sheet
-  const slice = meta.type === 'dutysheet' ? page : page.slice(from, from + want); // never crosses a page
+  const whole = meta.type === 'dutysheet' || meta.type === 'daybookmd';
+  const slice = whole ? page : page.slice(from, from + want); // never crosses a page
   const dry = f.get('mode') !== 'import';
   const where = { id: meta.branch_id, entity_id: meta.entity_id };
   let stats;
   if (meta.type === 'dutysheet') {
     stats = await importDutySheet(app, slice, meta.viewDate ?? today(), where, dry);
+  } else if (meta.type === 'daybookmd') {
+    stats = await importDaybookMd(app, slice, where, dry);
   } else if (meta.type === 'template') {
     // staff and client rows from the Excel template, each with its own Excel row number
     const a = await importRows(app, 'staff', slice.filter((x) => x.__type === 'staff'), where, dry);
     const b = await importRows(app, 'clients', slice.filter((x) => x.__type === 'clients'), where, dry);
     stats = { created: a.created + b.created, updated: a.updated + b.updated, skipped: a.skipped + b.skipped, errors: [...a.errors, ...b.errors] };
   } else stats = meta.type === 'history' ? await importHistory(app, slice, where, dry, offset) : await importRows(app, meta.type, slice, where, dry);
-  if (meta.type !== 'dutysheet') stats.errors = stats.errors.map((e) => e.replace(/Row (\d+)/, (_m, n) => `Row ${Number(n) + offset}`));
-  const next = meta.type === 'dutysheet' ? meta.total : offset + Math.max(1, slice.length);
+  if (!whole) stats.errors = stats.errors.map((e) => e.replace(/Row (\d+)/, (_m, n) => `Row ${Number(n) + offset}`));
+  const next = whole ? meta.total : offset + Math.max(1, slice.length);
   if (next >= meta.total && !dry) await removeJob(app, job);
-  return c.json({ ...stats, next, total: meta.total, label: meta.type === 'history' ? HISTORY_LABEL[meta.kind!] : meta.type === 'template' ? 'Excel template (staff & clients)' : meta.type === 'dutysheet' ? 'Duty sheet (clients, staff & duties)' : meta.type });
+  return c.json({ ...stats, next, total: meta.total, label: meta.type === 'history' ? HISTORY_LABEL[meta.kind!] : meta.type === 'template' ? 'Excel template (staff & clients)' : meta.type === 'dutysheet' ? 'Duty sheet (clients, staff & duties)' : meta.type === 'daybookmd' ? 'Daybook register (report)' : meta.type });
 });
 
 /** Delete an import's stored pieces (also run nightly for imports left unfinished) */

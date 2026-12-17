@@ -1,4 +1,6 @@
 // Care-operations actions: enquiry conversion, duty close/attendance, cycles, receipts, reception actions, logins, prints.
+import { AUTO_NOTE, autoPresent, clearAutoAfter } from '../services/autopresent';
+import { t } from '../i18n';
 import { router, need, auth, form, num, str, forbid, notFound } from './_shared';
 import { page } from '../lib/render';
 import { UserError } from '../lib/app';
@@ -61,6 +63,35 @@ r.post('/duties/:id/close', need('care'), async (c) => {
   return app.back({ ok: 'Duty closed. Generate the last cycle salary and invoice below.' });
 });
 
+/** End a running duty: "stop" (planned end) or "emergency_exit" (staff left suddenly). Days after the last day lose
+ *  their automatic present mark; the office can go straight on to a replacement. */
+r.post('/duties/:id/end', need('care'), async (c) => {
+  const app = c.get('app');
+  const d = await get(c, 'duties', c.req.param('id'));
+  if (d.status !== 'active') throw new UserError('This duty is no longer active.');
+  const f = await form(c);
+  const kind = String(f.get('kind') ?? '');
+  if (!['stop', 'emergency_exit'].includes(kind)) throw new UserError('Choose Stop or Emergency exit.');
+  const last = String(f.get('last_day') ?? '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(last) || last > today()) throw new UserError('Choose the last day worked (today or earlier).');
+  if (last < addDays(d.start_date, -1)) throw new UserError('The last day cannot be before the duty started.');
+  const reason = str(f.get('reason'));
+  if (kind === 'emergency_exit' && !reason) throw new UserError('Write what happened (reason for the emergency exit).');
+  const label = kind === 'emergency_exit' ? 'Emergency exit' : 'Stopped';
+  await app.patch('assignments', d.id, {
+    status: 'completed', end_date: last, auto_renew: 0, stop_reason: `${label}${reason ? ': ' + reason : ''}`, stopped_by: app.user!.id, stopped_at: app.now(),
+    notes: `${d.notes ? d.notes + ' ' : ''}${label} on ${dmy(today())}, last day ${dmy(last)}${reason ? ' — ' + reason : ''}.`,
+  }, d);
+  await clearAutoAfter(app, d.id, last);
+  if (!(await app.db.value(`SELECT id FROM assignments WHERE staff_member_id = ? AND status = 'active'`, d.staff_member_id))) await app.db.run(`UPDATE staff_members SET status = 'available' WHERE id = ?`, d.staff_member_id);
+  await app.alert('exit_review', `${label}: ${d.client_name} · ${d.staff_name}`, { level: kind === 'emergency_exit' ? 'critical' : 'info', entity_id: d.entity_id, branch_id: d.branch_id, dedupe_key: `exit-${d.id}`, url: `/m/duties/${d.id}` });
+  if (kind === 'emergency_exit' && f.get('replace')) {
+    const carry = new URLSearchParams({ client_id: String(d.client_id), client_rate: String(d.client_rate), staff_rate: String(d.staff_rate), shift: d.shift, cycle_days: String(d.cycle_days), billing_mode: d.billing_mode, auto_renew: String(d.auto_renew), start_date: addDays(last, 1), ...(d.plan_amount ? { plan_amount: String(d.plan_amount) } : {}), ...(d.service_type ? { service_type: d.service_type } : {}) });
+    return app.back({ warn: `Emergency exit saved (last day ${dmy(last)}). Now choose the replacement staff.` }, `/m/duties/new?${carry}`);
+  }
+  return app.back({ ok: `${label}. Duty ended on ${dmy(last)}; no attendance is marked after that. Generate the last salary and invoice below.` });
+});
+
 r.post('/duties/:id/plan', need('care'), async (c) => {
   const app = c.get('app');
   const d = await get(c, 'duties', c.req.param('id'));
@@ -121,9 +152,10 @@ r.post('/duties/:id/generate/:what', need('payroll', 'finance'), async (c) => {
 r.get('/attendance-board', need('care'), async (c) => {
   const app = c.get('app');
   const date = c.req.query('date') ?? today();
+  for (const e of app.access.entities) await autoPresent(app, { entityId: e.id });
   const s = app.access.scope('a');
   const rows = await app.db.all(
-    `SELECT a.*, c.name AS client_name, st.name AS staff_name, st.phone AS staff_phone, b.name AS branch_name, x.id AS att_id, x.status AS att_status, x.check_in_at, x.check_out_at, x.check_in_distance, x.geo_flag, x.office_verified
+    `SELECT a.*, c.name AS client_name, st.name AS staff_name, st.phone AS staff_phone, b.name AS branch_name, x.id AS att_id, x.status AS att_status, x.notes AS att_notes, x.check_in_at, x.check_out_at, x.check_in_distance, x.geo_flag, x.office_verified
      FROM assignments a JOIN clients c ON c.id = a.client_id JOIN staff_members st ON st.id = a.staff_member_id LEFT JOIN branches b ON b.id = a.branch_id
      LEFT JOIN attendances x ON x.assignment_id = a.id AND x.date = ?
      WHERE a.status = 'active' AND a.start_date <= ? AND ${s.sql} ORDER BY a.branch_id, st.name`, date, date, ...s.params,
@@ -132,12 +164,13 @@ r.get('/attendance-board', need('care'), async (c) => {
   return page(app, 'Attendance board', (
     <>
       <div class="mb-5 flex flex-wrap items-end gap-3">
-        <div><h1 class="text-xl font-semibold">Attendance board</h1><p class="text-sm text-slate-500">{rows.length} active duties · {marked} with attendance on {dmy(date)}</p></div>
+        <div><h1 class="text-xl font-semibold">Attendance board</h1><p class="text-sm text-slate-500">{rows.length} active duties · {marked} with attendance on {dmy(date)}</p>
+          <p class="mt-1 text-xs text-slate-500">{t('Everyone on a running duty is present by default. Tap A, ½ or L only for exceptions; use End… for a stop or an emergency exit.')}</p></div>
         <form class="ml-auto"><input type="date" name="date" value={date} max={today()} class="inp" onchange="this.form.submit()" /></form>
       </div>
       <div class="card overflow-x-auto">
         <table class="tbl w-full">
-          <thead><tr><th>Branch</th><th>Staff</th><th>Client</th><th>Shift</th><th>Check-in</th><th>Distance</th><th>Status</th><th>Mark</th></tr></thead>
+          <thead><tr><th>Branch</th><th>Staff</th><th>Client</th><th>Shift</th><th>Check-in</th><th>Distance</th><th>Status</th><th>Mark</th><th></th></tr></thead>
           <tbody>
             {rows.map((d) => (
               <tr class={!d.att_id ? 'bg-amber-50/40' : ''}>
@@ -145,10 +178,11 @@ r.get('/attendance-board', need('care'), async (c) => {
                 <td><a class="text-teal-700" href={`/m/duties/${d.id}`}>{d.client_name}</a></td><td>{label(d.shift)}</td>
                 <td>{d.check_in_at ? timeIst(d.check_in_at) : '—'}{d.check_out_at ? ` → ${timeIst(d.check_out_at)}` : ''}</td>
                 <td class={d.geo_flag ? 'font-medium text-rose-600' : ''}>{d.check_in_distance != null ? `${d.check_in_distance} m` : '—'}</td>
-                <td>{d.att_id ? <Badge v={d.att_status} /> : <Badge v="not marked" tone="amber" />} {d.office_verified ? <span class="text-xs text-slate-500">office</span> : null}</td>
+                <td>{d.att_id ? <Badge v={d.att_status} /> : <Badge v="not marked" tone="amber" />} {d.office_verified ? <span class="text-xs text-slate-500">{t('office')}</span> : d.att_notes === AUTO_NOTE ? <span class="text-xs text-slate-400">{t('auto')}</span> : null}</td>
                 <td><form method="post" action={`/duties/${d.id}/attendance`} class="flex gap-1"><input type="hidden" name="date" value={date} />
                   {([['present', 'P'], ['half_day', '½'], ['absent', 'A'], ['leave', 'L']] as const).map(([s2, l]) => <button name="status" value={s2} title={label(s2)} class={`h-7 w-7 rounded border text-xs ${d.att_status === s2 ? 'bg-teal-700 text-white' : 'bg-white hover:bg-slate-100'}`}>{l}</button>)}
                 </form></td>
+                <td><a href={`/m/duties/${d.id}#end`} class="whitespace-nowrap text-xs font-medium text-rose-700 hover:underline">{t('End…')}</a></td>
               </tr>
             ))}
           </tbody>

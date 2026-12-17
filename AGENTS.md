@@ -155,3 +155,9 @@ The schedules are in `wrangler.toml` under `[triggers]` and are in UTC. The hand
 
 - `src/services/reset.ts`: one D1 batch (all-or-nothing, `PRAGMA defer_foreign_keys = on`). D1 rejects compound SELECTs with many UNIONs — keep each query to one SELECT. Bind only the parameters a statement uses. A reset requires a backup from the last 30 minutes (separate request, so each stays under the free plan's query limit). Add any new entity-scoped table to the delete list.
 - `src/services/dutysheet.ts`: whole sheet in one request (rows are merged across the sheet). Duties use `legacy_ref = XL:<old client no>:<old staff no>:<staff start>`; advances carry it at the start of `notes`. Test: `tests/dutysheet_test.py` (fictitious data). Never commit real duty sheets.
+
+## Present by default / Daybook report
+
+- `src/services/autopresent.ts`: one `WITH RECURSIVE … INSERT OR IGNORE` (UNIQUE assignment_id+date). Auto rows: `notes = 'Auto: present by default'`, `office_verified = 0`. Call `autoPresent` before anything that counts days; `clearAutoAfter` when a duty ends. Tests that assumed "no marks = no attendance" were updated.
+- `POST /duties/:id/end` (`kind` = stop | emergency_exit). The old "Close duty" button is gone (route kept).
+- `src/services/daybookmd.ts`: dates come from the `### YYYY-MM-DD` headings; `legacy_ref = DB:<Record ID>`; new advances carry `DB:<id>` at the start of `notes`. Test: `tests/attendance_daybook_test.py`.

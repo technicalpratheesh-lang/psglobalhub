@@ -1,0 +1,121 @@
+"""Present by default, Stop / Emergency exit, and the Daybook report (.md) import. Fictitious names, 90000xxxxx numbers only.
+Usage: DEV_STATE=../devstate python3 tests/attendance_daybook_test.py"""
+import os, re, sqlite3, sys
+sys.path.insert(0, os.path.dirname(__file__))
+from flows_lib import BASE, H, DBF, q, one, val, ok, login, post, loc_id, today, summary  # noqa: E402
+
+T = today()
+d = lambda n: val("SELECT date(?, ?)", T, f"{n} days")
+owner = login("owner@demo.test", "OwnerPass@123")
+mgr = login("manager@demo.test")
+KKD = 1
+cl = val("SELECT id FROM clients WHERE entity_id=1 AND status='active' ORDER BY id LIMIT 1")
+mk = lambda n, ph: loc_id(post(mgr, "/m/staff", {"branch_id": KKD, "name": n, "phone": ph, "employment": "temporary", "status": "available", "verification": "verified", "daily_rate": "800", "gender": "female"}))
+duty = lambda st, start: loc_id(post(mgr, "/m/duties", {"branch_id": KKD, "client_id": cl, "staff_member_id": st, "shift": "day_12h", "start_date": start, "cycle_days": "28",
+                                                        "client_rate": "1000", "staff_rate": "700", "status": "active", "auto_renew": "1", "billing_mode": "per_day"}))
+marks = lambda a: {r["date"]: r for r in q("SELECT date, status, notes, office_verified FROM attendances WHERE assignment_id=?", a)}
+
+print("1. Present by default")
+s1 = mk("Default Present Nurse", "9000077001"); a1 = duty(s1, d(-9))
+ok(a1 > 0, "duty created 9 days ago")
+m = marks(a1)
+ok(len(m) == 10 and all(x["status"] == "present" for x in m.values()), f"every day from the start to today is present ({len(m)} days)")
+ok(all(x["notes"] == "Auto: present by default" and x["office_verified"] == 0 for x in m.values()), "marked as automatic")
+post(mgr, f"/duties/{a1}/attendance", {"date": d(-3), "status": "absent", "leave_reason": "fever"})
+board = mgr.get(BASE + "/attendance-board", headers=H).text
+ok("End…" in board and "auto" in board and "present by default" in board, "attendance board shows auto marks, the rule and End… links")
+ok(marks(a1)[d(-3)]["status"] == "absent", "an absent mark by the office stays (not overwritten)")
+ok(val("SELECT COUNT(*) FROM attendances WHERE assignment_id=?", a1) == 10, "re-running adds no duplicates")
+mgr.get(BASE + f"/m/duties/{a1}", headers=H)
+ok(val("SELECT COUNT(*) FROM attendances WHERE assignment_id=? AND status='present'", a1) == 9, "9 present + 1 absent")
+
+print("2. Stop duty")
+page = mgr.get(BASE + f"/m/duties/{a1}", headers=H).text
+ok("Stop duty" in page and "Emergency exit" in page and 'id="end"' in page, "duty page has Stop duty and Emergency exit")
+r = post(mgr, f"/duties/{a1}/end", {"kind": "stop", "last_day": d(1)})
+ok(val("SELECT status FROM assignments WHERE id=?", a1) == "active", "a last day in the future is refused")
+r = post(mgr, f"/duties/{a1}/end", {"kind": "stop", "last_day": d(-2), "reason": "Family stopped the service"})
+row = one("SELECT * FROM assignments WHERE id=?", a1)
+ok(row["status"] == "completed" and row["end_date"] == d(-2) and row["auto_renew"] == 0 and row["stop_reason"].startswith("Stopped"), "duty ended on the last day, plan stopped")
+m = marks(a1)
+ok(d(-1) not in m and T not in m and m[d(-3)]["status"] == "absent" and m[d(-2)]["status"] == "present", "auto marks after the last day removed; office marks kept")
+ok(val("SELECT status FROM staff_members WHERE id=?", s1) == "available", "staff is available again")
+mgr.get(BASE + "/attendance-board", headers=H)
+ok(val("SELECT COUNT(*) FROM attendances WHERE assignment_id=? AND date > ?", a1, d(-2)) == 0, "no new marks after the duty ended")
+
+print("3. Emergency exit")
+s2 = mk("Exit Test Nurse", "9000077002"); a2 = duty(s2, d(-5))
+post(mgr, f"/duties/{a2}/end", {"kind": "emergency_exit", "last_day": d(-1)})
+ok(val("SELECT status FROM assignments WHERE id=?", a2) == "active", "emergency exit needs a reason")
+r = post(mgr, f"/duties/{a2}/end", {"kind": "emergency_exit", "last_day": d(-1), "reason": "Left without notice", "replace": "1"})
+loc = r.headers.get("location", "")
+ok("/m/duties/new?" in loc and f"client_id={cl}" in loc and f"start_date={T}" in loc, "goes straight to a replacement duty from the next day")
+row = one("SELECT * FROM assignments WHERE id=?", a2)
+ok(row["status"] == "completed" and row["end_date"] == d(-1) and "Emergency exit: Left without notice" in row["stop_reason"], "emergency exit recorded with the reason")
+ok(T not in marks(a2), "no mark for days after the exit")
+ok(val("SELECT level FROM alerts WHERE dedupe_key=?", f"exit-{a2}") == "critical", "critical alert for the office")
+s3 = mk("Replacement Nurse", "9000077003")
+a3 = loc_id(post(mgr, "/m/duties", {"branch_id": KKD, "client_id": cl, "staff_member_id": s3, "shift": "day_12h", "start_date": T, "cycle_days": "28", "client_rate": "1000", "staff_rate": "700", "status": "active", "auto_renew": "1", "billing_mode": "per_day"}))
+ok(a3 > 0 and marks(a3).get(T, {}).get("status") == "present", "replacement duty is present from its first day")
+
+print("4. Daybook report import (.md)")
+con = sqlite3.connect(DBF)
+con.execute("DELETE FROM clients WHERE legacy_id IN ('9990','9991')"); con.execute("DELETE FROM staff_members WHERE legacy_id IN ('8880','8881','8882')")
+con.execute("INSERT INTO clients (entity_id, branch_id, client_code, legacy_id, name, phone, status, kind) VALUES (1, 1, 'TST-CL-1', '9990', 'Testpayer Alpha', '9000077101', 'active', 'family')")
+con.execute("INSERT INTO staff_members (entity_id, branch_id, staff_code, legacy_id, name, phone, status, verification, employment) VALUES (1, 1, 'TST-ST-1', '8880', 'Teststaff One', '9000077201', 'on_duty', 'pending', 'temporary')")
+sid = con.execute("SELECT id FROM staff_members WHERE legacy_id='8880'").fetchone()[0]
+con.execute("INSERT INTO advances (entity_id, branch_id, payee_type, payee_id, payee_name, date, amount, recovered, kind, notes) VALUES (1, 1, 'staff', ?, 'Teststaff One', ?, 3000, 0, 'advance', 'XL:9990:8880:x Staff advance for this duty (from duty sheet).')", (sid, d(-4)))
+con.commit(); con.close()
+D1, D2 = d(-4), d(-3)
+HEAD = "| State | Business | Kind | Registered client / payee | Patient / client field | Reg no. | Amount ₹ | Payment type | Mode / bank | Duty | Start | End | Status | Ref | V1 transfer / reference | Profile / duty link | Cross approval | Notes | Record ID |\n" + "| --- " * 19 + "|\n"
+row = lambda *c: "| " + " | ".join(c) + " |\n"
+MD = f"""# Test owner review
+
+## Final Tata accounts
+
+| Date | Client receipts (₹) |
+| --- | --- |
+| {D1} | 1.00 |
+
+## Full saved Daybook register (8 rows)
+
+### {D1}
+
+{HEAD}{row('final', 'Tata Home Nursing', 'Client Receipt', 'Testpayer Alpha', 'Patient X', '9990', '24,000.00', 'Service payment', 'UPI / IOB', 'Patient care', D1, d(23), '', '6340001', 'Transferred — TX-1', 'Pending', 'Office', '', 'tst-rec-1')}{row('final', 'Tata Home Nursing', 'Staff Payment', 'Teststaff One', 'Testpayer Alpha', '8880', '3,000.00', 'Salary advance', 'Office cash', 'Patient care', D1, d(23), '', '', 'Transferred — TX-2', 'Pending', 'Office', '', 'tst-adv-1')}{row('draft', 'Tata Home Nursing', 'Client Receipt', 'Testpayer Draft', '', '9991', '23,000.00', 'Service payment', 'UPI / IOB', '', '', '', '', '', '', '', '', '', 'tst-draft-1')}{row('final', '(not assigned)', 'Personal Expense', 'Some Shop', '', '', '213.00', '', 'UPI / SIB', '', '', '', '', '1341', 'Transferred — TX-3', 'Not required', '', 'personal', 'tst-pers-1')}
+
+### {D2}
+
+{HEAD}{row('final', 'Tata Home Nursing', 'Office Expense', 'Test Landlord', '', '', '11,000.00', '', 'Office cash', '', '', '', '', '', 'Transferred — TX-4', 'Not required', 'Office', 'Rent', 'tst-rent-1')}{row('final', 'Tata Home Nursing', 'Staff Payment', 'Newstaff Zeta', 'Testpayer Alpha', '8882', '1,500.00', 'Salary advance', 'UPI / SIB', 'Patient care', D2, d(24), '', '6711', 'Transferred — TX-5', 'Pending', 'Office', '', 'tst-adv-2')}{row('final', 'Tata Home Nursing', 'Client Receipt', 'Testpayer Alpha', 'Patient X', '9990', '24,000.00', 'Service payment', 'Office cash', 'Patient care', D2, d(24), '', '', 'Held — A matching payment already exists.', '', 'Office', '', 'tst-held-1')}{row('final', 'DearCare Services', 'Office Expense', 'Allowance', '', '', '300.00', '', 'Bank transfer / SIB', '', '', '', '', '6349', 'Held — DearCare entry retained separately', '', '', '', 'tst-dcs-1')}
+
+## V1 daily recorded entries (0 rows)
+
+| Date | Entry type |
+| --- | --- |
+"""
+owner.get(BASE + "/workspace/1?to=/import", headers=H)
+def up(mode):
+    r = owner.post(BASE + "/import", data={"branch_id": KKD, "mode": mode}, files={"file": ("Tata_Complete_Data.md", MD.encode())}, headers=H, allow_redirects=False)
+    job = re.search(r"job=([a-f0-9-]+)", r.headers.get("location", "")).group(1)
+    return owner.post(BASE + "/import/chunk", data={"job": job, "offset": 0, "mode": mode, "size": 20}, headers=H).json()
+before = val("SELECT COUNT(*) FROM transactions WHERE entity_id=1")
+p = up("preview")
+ok(p["entries"] == 5 and p["drafts"] == 1 and val("SELECT COUNT(*) FROM transactions WHERE entity_id=1") == before, f"preview: 5 Tata entries (1 held as draft), nothing saved ({p['entries']})")
+errs = " | ".join(p["errors"])
+ok("draft — not imported" in errs and "personal / unassigned" in errs and "belongs to DearCare Services" in errs, "draft, personal and DearCare rows listed and skipped")
+p = up("import")
+tx = {r["legacy_ref"]: r for r in q("SELECT * FROM transactions WHERE legacy_ref LIKE 'DB:tst-%'")}
+ok(len(tx) == 5, f"5 entries saved ({len(tx)})")
+rec = tx.get("DB:tst-rec-1", {})
+ok(rec.get("status") == "approved" and rec.get("direction") == "in" and rec.get("category") == "client_receipt" and rec.get("party_type") == "client" and rec.get("amount") == 24000 and rec.get("date") == D1, "receipt: approved, linked to the client by old number, dated from the heading")
+ok(rec.get("voucher_no", "").startswith("TATA-RV-") and rec.get("mode") == "upi" and rec.get("reference") == "6340001", "voucher number, UPI mode and bank reference kept")
+ok(tx.get("DB:tst-rent-1", {}).get("category") == "rent", "office expense 'Rent' → Rent category")
+ok(tx.get("DB:tst-held-1", {}).get("status") == "draft" and "HELD" in tx.get("DB:tst-held-1", {}).get("description", ""), "held receipt saved as a draft for approval")
+adv = one("SELECT * FROM advances WHERE payee_id=? AND amount=3000", sid)
+ok(val("SELECT COUNT(*) FROM advances WHERE payee_id=?", sid) == 1 and adv["transaction_id"] == tx["DB:tst-adv-1"]["id"] and tx["DB:tst-adv-1"]["link_type"] == "advance", "advance from the duty sheet linked to its payment, not added twice")
+z = one("SELECT * FROM staff_members WHERE legacy_id='8882'")
+ok(z and "Daybook" in (z["notes"] or "") and val("SELECT COUNT(*) FROM advances WHERE payee_id=? AND amount=1500 AND transaction_id IS NOT NULL", z["id"]) == 1, "unknown staff with an advance gets a staff record so the advance is recovered")
+ok(val("SELECT COUNT(*) FROM accounts WHERE entity_id=1 AND name LIKE '%IOB%'") == 1, "bank account named in the report exists")
+p = up("import")
+ok(p["created"] == 0 and val("SELECT COUNT(*) FROM transactions WHERE legacy_ref LIKE 'DB:tst-%'") == 5 and val("SELECT COUNT(*) FROM staff_members WHERE legacy_id='8882'") == 1, "importing the same report again adds nothing")
+ok(owner.get(BASE + "/finance/approvals", headers=H).status_code == 200, "approvals page opens with the held draft")
+summary()

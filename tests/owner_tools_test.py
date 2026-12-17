@@ -47,14 +47,14 @@ cron()
 ok(val("SELECT end_date FROM assignments WHERE id=?", fx) == d(20), f"end date pushed forward one cycle to {d(20)}")
 ok(val("SELECT amount FROM invoices WHERE assignment_id=?", fx) == 30000, "fixed plan billed ₹30,000 regardless of attendance")
 ok(val("SELECT status FROM assignments WHERE id=?", fx) == "active", "plan still active")
-ok(val("SELECT COUNT(*) FROM salaries WHERE assignment_id=?", fx) == 0, "no ₹0 salary for a cycle without attendance")
+ok(val("SELECT gross FROM salaries WHERE assignment_id=?", fx) == 28 * 700, "present by default: salary drafted for 28 days × ₹700")
 
-# per-day plan with no attendance: waits, reminds the office, bills once marked
+# per-day plan with nothing marked: every day counts as present by default, so the cycle is billed
 st3 = mk("Unmarked Plan Nurse", "9000008803")
 r = post(mgr, "/m/duties", {"branch_id": KKD, "client_id": cl, "staff_member_id": st3, "shift": "day_12h", "start_date": d(-35), "cycle_days": "28",
                             "client_rate": "1000", "staff_rate": "700", "status": "active", "auto_renew": "1"})
 um = loc_id(r); cron()
-ok(val("SELECT COUNT(*) FROM invoices WHERE assignment_id=?", um) == 0 and val("SELECT COUNT(*) FROM alerts WHERE type='plan_unmarked' AND url=?", f"/m/duties/{um}") == 1, "cycle without attendance not billed; office alerted")
+ok(val("SELECT amount FROM invoices WHERE assignment_id=?", um) == 28 * 1000 and val("SELECT COUNT(*) FROM alerts WHERE type='plan_unmarked' AND url=?", f"/m/duties/{um}") == 0, "present by default: cycle billed 28 days × ₹1,000, no 'unmarked' alert")
 post(mgr, f"/duties/{um}/fill-present", {"date": d(-35)}); cron()
 ok(val("SELECT amount FROM invoices WHERE assignment_id=?", um) == 28 * 1000 and val("SELECT renewed_cycles FROM assignments WHERE id=?", um) == 1, "billed the morning after attendance is marked")
 

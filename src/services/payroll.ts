@@ -1,3 +1,4 @@
+import { autoPresent } from './autopresent';
 // Duty cycles, nurse salaries, client invoices and faculty payroll.
 import type { App } from '../lib/app';
 import { addDays, diffDays, inr, label, minDate, monthEnd, monthStart, round2 } from '../lib/util';
@@ -29,6 +30,7 @@ function cycleEnd(duty: any, start: string) {
 
 /** Salary for one cycle (payable the day after it ends). Returns the salary id (existing one if already made). */
 export async function staffCycle(app: App, dutyId: number, start: string): Promise<number> {
+  await autoPresent(app, { assignmentId: dutyId });
   const duty = await app.db.first('SELECT a.*, c.name AS client_name, s.name AS staff_name FROM assignments a JOIN clients c ON c.id = a.client_id JOIN staff_members s ON s.id = a.staff_member_id WHERE a.id = ?', dutyId);
   const existing = await app.db.value<number>(`SELECT id FROM salaries WHERE assignment_id = ? AND period_start = ? AND status != 'cancelled'`, dutyId, start);
   if (existing) return existing;
@@ -46,6 +48,7 @@ export async function staffCycle(app: App, dutyId: number, start: string): Promi
 
 /** Client invoice for the same cycle */
 export async function clientCycle(app: App, dutyId: number, start: string): Promise<number> {
+  await autoPresent(app, { assignmentId: dutyId });
   const duty = await app.db.find('assignments', dutyId);
   const existing = await app.db.value<number>(`SELECT id FROM invoices WHERE assignment_id = ? AND period_start = ? AND status != 'cancelled'`, dutyId, start);
   if (existing) return existing;

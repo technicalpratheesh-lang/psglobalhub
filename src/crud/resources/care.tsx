@@ -1,4 +1,5 @@
 // Care operations: enquiries, clients, staff, duties, invoices, reviews.
+import { autoPresent, clearAutoAfter } from '../../services/autopresent';
 import { F } from '../fields';
 import { Opt } from '../options';
 import { resource } from '../types';
@@ -350,7 +351,9 @@ export const duties = resource({
     if (creating && d.replaces_id) {
       const old = await app.db.find('assignments', d.replaces_id);
       if (old?.status === 'active') await app.patch('assignments', old.id, { status: 'replaced', end_date: addDays(d.start_date, -1) }, old);
+      if (old) await clearAutoAfter(app, old.id, addDays(d.start_date, -1));
     }
+    if (d.status === 'active') await autoPresent(app, { assignmentId: id });
     void id;
   },
   actions: (_app, r) => {
@@ -359,13 +362,14 @@ export const duties = resource({
       const carry = new URLSearchParams({ client_id: String(r.client_id), replaces_id: String(r.id), client_rate: String(r.client_rate), staff_rate: String(r.staff_rate), shift: r.shift, cycle_days: String(r.cycle_days), billing_mode: r.billing_mode, auto_renew: String(r.auto_renew), ...(r.plan_name ? { plan_name: r.plan_name } : {}), ...(r.plan_amount ? { plan_amount: String(r.plan_amount) } : {}) });
       a.push({ label: 'Find replacement', href: `/match?duty_id=${r.id}`, style: 'p' });
       a.push({ label: 'Replace staff', href: `/m/duties/new?${carry}` });
-      a.push({ label: 'Close duty', href: `/duties/${r.id}/close`, post: true, style: 'd', confirm: 'Close this duty today?' });
+      a.push({ label: 'End duty…', href: '#end', style: 'd' });
     }
     a.push({ label: 'Add review', href: `/m/reviews/new?client_id=${r.client_id}&staff_member_id=${r.staff_member_id}&assignment_id=${r.id}` });
     return a;
   },
   panels: async (app, r) => {
     const t = today();
+    if (r.status === 'active') await autoPresent(app, { assignmentId: r.id });
     const end = r.end_date && r.end_date < t ? r.end_date : t;
     const cycles: any[] = [];
     let cs = r.start_date;
@@ -387,8 +391,34 @@ export const duties = resource({
     for (let d = curStart; d <= curEnd; d = addDays(d, 1)) days.push(d);
     const tone: Record<string, string> = { present: 'bg-emerald-50 border-emerald-200', half_day: 'bg-amber-50 border-amber-200', absent: 'bg-rose-50 border-rose-200', leave: 'bg-slate-100', replacement: 'bg-sky-50' };
     const gen = (what: string, start: string, text: string) => <form method="post" action={`/duties/${r.id}/generate/${what}`}><input type="hidden" name="start" value={start} /><button class="text-sm text-teal-700 underline">{text}</button></form>;
+    const endCard = r.status === 'active' ? (
+      <div id="end" class="card mb-4 p-4">
+        <h2 class="mb-1 font-semibold">{tt('End this duty')}</h2>
+        <p class="mb-3 text-xs text-slate-500">{tt('Every day from the start is marked present automatically. Mark single days absent or on leave in the calendar below; use these to end the duty.')}</p>
+        <div class="grid gap-3 md:grid-cols-2">
+          <form method="post" action={`/duties/${r.id}/end`} class="rounded-xl border border-slate-200 p-3" data-confirm={tt('Stop this duty? No attendance is marked after the last day.')}>
+            <input type="hidden" name="kind" value="stop" />
+            <div class="mb-2 flex items-center gap-2 font-medium"><i data-lucide="square" class="h-4 w-4 text-slate-500"></i>{tt('Stop duty')}</div>
+            <label class="mb-1 block text-xs text-slate-500">{tt('Last day worked')}</label>
+            <input type="date" name="last_day" value={t} max={t} min={r.start_date} required class="inp mb-2" />
+            <input name="reason" class="inp mb-2" placeholder={tt('Reason (e.g. family stopped the service)')} />
+            <button class="btn btn-g w-full">{tt('Stop duty')}</button>
+          </form>
+          <form method="post" action={`/duties/${r.id}/end`} class="rounded-xl border border-rose-200 bg-rose-50/40 p-3" data-confirm={tt('Record an emergency exit? The duty ends on the last day worked.')} data-danger>
+            <input type="hidden" name="kind" value="emergency_exit" />
+            <div class="mb-2 flex items-center gap-2 font-medium text-rose-800"><i data-lucide="siren" class="h-4 w-4"></i>{tt('Emergency exit')}</div>
+            <label class="mb-1 block text-xs text-slate-500">{tt('Last day worked')}</label>
+            <input type="date" name="last_day" value={t} max={t} min={r.start_date} required class="inp mb-2" />
+            <input name="reason" required class="inp mb-2" placeholder={tt('What happened? (required)')} />
+            <label class="mb-2 flex items-center gap-2 text-sm"><input type="checkbox" name="replace" value="1" checked class="h-4 w-4 accent-teal-600" />{tt('Assign a replacement next')}</label>
+            <button class="btn w-full bg-rose-600 text-white hover:bg-rose-700">{tt('Record emergency exit')}</button>
+          </form>
+        </div>
+      </div>
+    ) : null;
     return (
       <>
+        {endCard}
         <div class="grid gap-4 xl:grid-cols-3">
           <div class="card p-4 xl:col-span-2">
             <div class="mb-3 flex flex-wrap items-center gap-2">

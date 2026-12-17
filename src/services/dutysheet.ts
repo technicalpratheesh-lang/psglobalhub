@@ -4,6 +4,7 @@
 import type { App } from '../lib/app';
 import { addDays } from '../lib/util';
 import { idLast4 } from './importer';
+import { autoPresent } from './autopresent';
 
 type Book = Record<string, { row: number; cells: string[] }[]>;
 
@@ -225,5 +226,6 @@ export async function importDutySheet(app: App, rows: Record<string, any>[], vie
     amount: a.amount, recovered: 0, kind: 'advance', notes: `${a.legacy_ref} Staff advance for this duty (from duty sheet).`,
   }));
   for (let i = 0; i < s3.length; i += 100) await app.db.batch(s3.slice(i, i + 100));
+  await autoPresent(app, { entityId: E }); // present by default from each duty's start
   return stats;
 }

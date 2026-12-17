@@ -119,12 +119,12 @@ export class App {
   }
 
   /** Reserve n consecutive numbers in one query (bulk imports) */
-  async reserveCodes(entityId: number, type: string, n: number): Promise<string[]> {
-    const prefix = `${await this.entityCode(entityId)}-${type}-`;
+  async reserveCodes(entityId: number, type: string, n: number, yearly = false): Promise<string[]> {
+    const prefix = `${await this.entityCode(entityId)}-${type}-${yearly ? new Date().getUTCFullYear() + '-' : ''}`;
     const last = await this.db.value<number>(
       'INSERT INTO sequences (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = value + ? RETURNING value', prefix, n, n,
     );
-    return Array.from({ length: n }, (_, i) => prefix + String(last! - n + 1 + i).padStart(6, '0'));
+    return Array.from({ length: n }, (_, i) => prefix + String(last! - n + 1 + i).padStart(yearly ? 5 : 6, '0'));
   }
 
   /* ---------- alerts ---------- */

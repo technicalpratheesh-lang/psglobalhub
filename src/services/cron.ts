@@ -1,3 +1,4 @@
+import { autoPresent } from './autopresent';
 // Daily jobs run by Cloudflare Cron Triggers (see wrangler.toml [triggers]).
 import type { App } from '../lib/app';
 import { SALARY_REMINDER_DAYS, TRACKING } from '../lib/config';
@@ -109,7 +110,7 @@ export async function prune(app: App) {
 
 export async function runCron(app: App, cron: string) {
   switch (cron) {
-    case '0 2 * * *': return [await runPlans(app), await reminders(app), await documentAlerts(app)].join(' · ');
+    case '0 2 * * *': return [`${await autoPresent(app)} day(s) auto-marked present`, await runPlans(app), await reminders(app), await documentAlerts(app)].join(' · ');
     case '15 21 * * *': return runBackup(app, 'nightly');
     case '30 2 * * *': return dailySummary(app);
     case '0 5 * * *': return missedCheckins(app);
