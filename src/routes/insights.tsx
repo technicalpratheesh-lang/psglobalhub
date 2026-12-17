@@ -13,6 +13,7 @@ import { runChecks } from '../services/risk';
 import { docLabel, expiring, missing } from '../services/documents';
 import { expiryTone } from '../views/staffdocs';
 import { BACKUP_PREFIX, listBackups, runBackup } from '../services/backup';
+import { recentBackup, resetCounts, resetEntity } from '../services/reset';
 import { dayBookCsv, gstCsv, tallyXml } from '../services/exports';
 import { t } from '../i18n';
 import { NON_PL_CATEGORIES } from '../lib/config';
@@ -312,7 +313,8 @@ r.post('/backups/run', role('owner'), async (c) => {
   const app = c.get('app');
   const msg = await runBackup(app, 'manual');
   await app.audit('backup', 'database', 0, null, { msg }, null);
-  return app.back({ ok: 'Backup saved.' }, '/backups');
+  const to = String((await form(c).catch(() => null))?.get('to') ?? '');
+  return app.back({ ok: 'Backup saved.' }, /^\/entities\/\d+\/reset$/.test(to) ? to : '/backups');
 });
 
 r.get('/backups/download', role('owner'), async (c) => {
@@ -497,6 +499,57 @@ r.post('/entities/:id/menu', role('owner'), async (c) => {
   }
   await app.patch('entities', e.id, { menu }, e);
   return app.back({ ok: t('Menu tabs saved for {name}.', { name: e.name }) });
+});
+
+/* ======================= Owner: start fresh for one business ======================= */
+r.get('/entities/:id/reset', role('owner'), async (c) => {
+  const app = c.get('app');
+  const e = await app.db.find('entities', Number(c.req.param('id')));
+  if (!e) throw notFound();
+  const [n, backup] = await Promise.all([resetCounts(app, e.id), recentBackup(app)]);
+  const rows: [string, number][] = [['Clients', n.clients], ['Staff / nurses', n.staff], ['Duties', n.duties], ['Attendance marks', n.attendance], ['Invoices', n.invoices],
+    ['Daybook entries', n.money], ['Salaries', n.salaries], ['Advances & loans', n.advances], ['Enquiries', n.enquiries], ['Students', n.students],
+    ['Office & staff logins', n.users], ['Calls, visitors, visits, reviews, documents, alerts', n.other]];
+  return page(app, 'Start fresh', (
+    <div class="mx-auto max-w-2xl">
+      <h1 class="text-xl font-semibold">{t('Start fresh: {name}', { name: e.name })}</h1>
+      <p class="mb-4 text-sm text-slate-500">{t('Deletes every record of this business so you can load clean data. A full backup is taken first and kept under Organisation → Backups.')}</p>
+      <div class="card mb-4 overflow-hidden">
+        <div class="border-b border-rose-100 bg-rose-50 px-4 py-2.5 text-sm font-semibold text-rose-800">{t('Will be deleted')}</div>
+        <table class="tbl w-full" data-no-qf><tbody>{rows.map(([k, v]) => <tr><td>{t(k)}</td><td class="text-right font-semibold tabular-nums">{v}</td></tr>)}</tbody></table>
+      </div>
+      <div class="card mb-4 p-4 text-sm text-slate-600">
+        <b class="text-slate-800">{t('Kept')}:</b> {t('the business, its branches, shifts and account names, settings, your owner login, and everything of the other businesses.')}
+        <br /><span class="text-xs">{t('Uploaded documents of this business (ID scans, photos, bills) are deleted too.')}</span>
+      </div>
+      <div class={`card mb-4 flex flex-wrap items-center gap-3 p-4 ${backup ? 'border-emerald-200 bg-emerald-50' : ''}`}>
+        <span class={`grid h-8 w-8 place-items-center rounded-full text-sm font-bold ${backup ? 'bg-emerald-600 text-white' : 'bg-slate-200'}`}>1</span>
+        <div class="min-w-0 flex-1 text-sm">{backup
+          ? <><b class="text-emerald-800">{t('Backup saved')}</b> · {backup.uploaded.toISOString().slice(11, 16)} UTC · {Math.round(backup.size / 1024)} KB<br /><span class="text-xs text-slate-500">{t('Delete within 30 minutes of the backup.')}</span></>
+          : <><b>{t('Take a backup first')}</b><br /><span class="text-xs text-slate-500">{t('A copy of the whole database, kept under Organisation → Backups. You can download it.')}</span></>}</div>
+        <form method="post" action="/backups/run"><input type="hidden" name="to" value={`/entities/${e.id}/reset`} /><button class={`btn ${backup ? 'btn-g' : 'btn-p'}`}><i data-lucide="database-backup"></i>{backup ? t('Back up again') : t('Back up now')}</button></form>
+      </div>
+      <form method="post" action={`/entities/${e.id}/reset`} class={`card space-y-3 p-4 ${backup ? '' : 'pointer-events-none opacity-50'}`} data-confirm={t('Delete all data of {name}? This cannot be undone (a backup is taken first).', { name: e.name })} data-danger>
+        <div class="flex items-center gap-3"><span class="grid h-8 w-8 place-items-center rounded-full bg-rose-100 text-sm font-bold text-rose-700">2</span>
+        <label class="block text-sm font-medium">{t('Type {code} to confirm', { code: e.code })}</label></div>
+        <input name="confirm" required autocomplete="off" class="inp font-mono uppercase" placeholder={e.code} />
+        <button class="btn bg-rose-600 text-white hover:bg-rose-700" disabled={!backup}><i data-lucide="trash-2"></i>{t('Delete all data of {name}', { name: e.name })}</button>
+      </form>
+    </div>
+  ));
+});
+
+r.post('/entities/:id/reset', role('owner'), async (c) => {
+  const app = c.get('app');
+  const e = await app.db.find('entities', Number(c.req.param('id')));
+  if (!e) throw notFound();
+  const f = await form(c);
+  if (String(f.get('confirm') ?? '').trim().toUpperCase() !== String(e.code).toUpperCase()) throw new UserError(t('Type {code} exactly to confirm.', { code: e.code }));
+  let res;
+  try { res = await resetEntity(app, e.id, e.code); }
+  catch (err: any) { throw new UserError(t('Nothing was deleted: {why}', { why: String(err?.message ?? err).slice(0, 200) })); }
+  const b = res.before;
+  return app.back({ ok: t('{name} is now empty: removed {c} clients, {s} staff, {d} duties, {m} Daybook entries and {u} logins. Backup kept. Now upload your Excel file.', { name: e.name, c: b.clients, s: b.staff, d: b.duties, m: b.money, u: b.users }) }, `/workspace/${e.id}?to=/import`);
 });
 
 /* ======================= Owner: test logins for every role ======================= */

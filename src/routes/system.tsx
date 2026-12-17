@@ -5,9 +5,10 @@ import { router, auth, role, form, forbid, notFound } from './_shared';
 import { page } from '../lib/render';
 import { UserError } from '../lib/app';
 import { verifyFileUrl } from '../lib/files';
-import { ago, dmy, label, truncate, uuid } from '../lib/util';
+import { ago, dmy, label, today, truncate, uuid } from '../lib/util';
 import { Badge, Empty } from '../views/ui';
 import { detect, importRows, parseRows, templateRows } from '../services/importer';
+import { dutySheetRows, importDutySheet } from '../services/dutysheet';
 import { isXlsx, readXlsx } from '../lib/xlsx';
 import { detectHistory, flattenHistory, importHistory, jsonFromTarGz, HISTORY_LABEL, type HistoryKind } from '../services/import_v1';
 import { seedDemo } from '../services/demo';
@@ -133,7 +134,8 @@ r.get('/import', role('owner'), async (c) => {
           <button type="button" class="btn btn-p mt-3" x-show="stopped" x-cloak {...{ '@click': 'resume()' }}>Resume</button>
           <p class="mt-2 text-xs text-slate-500" x-show="!done" x-cloak>Keep this tab open until it reaches 100%. A failed batch is retried automatically; rows already imported are skipped, never duplicated.</p>
           <div class="mt-2 text-sm"><span class="text-emerald-700" x-text="created + ' new'"></span> · <span x-text="updated + ' updated'"></span> · <span x-text="skipped + ' skipped'"></span></div>
-          <ul class="mt-2 list-disc pl-5 text-xs text-rose-700"><template x-for="e in errors.slice(0,50)"><li x-text="e"></li></template></ul>
+          <div class="mt-1 text-sm text-slate-600" x-show="info" x-cloak x-text="info"></div>
+          <ul class="mt-2 list-disc pl-5 text-xs text-rose-700"><template x-for="e in errors.slice(0,80)"><li x-text="e" {...{ ':class': "e.startsWith('⚠') ? 'text-amber-700' : ''" }}></li></template></ul>
         </div>
       ) : null}
       <form method="post" enctype="multipart/form-data" action="/import" class="card grid max-w-2xl gap-4 p-5 sm:grid-cols-2">
@@ -145,7 +147,7 @@ r.get('/import', role('owner'), async (c) => {
     </>
   ), {
     scripts: raw(`<script>
-function importer(job, mode){return{job,mode,offset:0,total:0,created:0,updated:0,skipped:0,errors:[],done:false,stopped:false,size:100,tries:0,
+function importer(job, mode){return{job,mode,info:'',offset:0,total:0,created:0,updated:0,skipped:0,errors:[],done:false,stopped:false,size:100,tries:0,
 pct(){return this.total?Math.min(100,Math.round(this.offset*100/this.total)):0},
 async run(){this.stopped=false;while(!this.done&&!this.stopped){let r=null,d=null;
 try{r=await fetch('/import/chunk',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({job:this.job,offset:this.offset,mode:this.mode,size:this.size})});d=await r.json().catch(()=>null)}catch(e){}
@@ -154,7 +156,7 @@ if(!r||!r.ok||!d){this.tries++;this.size=Math.max(20,Math.floor(this.size/2));
 if(this.tries>8){this.stopped=true;this.errors.push('Stopped at row '+this.offset+' after several server errors. Press Resume to continue from here.');break}
 await new Promise(ok=>setTimeout(ok,1500*this.tries));continue}
 this.tries=0;if(this.size<100)this.size=Math.min(100,this.size+20);
-this.total=d.total;this.offset=d.next;this.created+=d.created;this.updated+=d.updated;this.skipped+=d.skipped;this.errors.push(...d.errors);if(d.next>=d.total)this.done=true}},
+this.total=d.total;this.offset=d.next;this.created+=d.created;this.updated+=d.updated;this.skipped+=d.skipped;this.errors.push(...d.errors);if(d.duties!=null)this.info=d.clients+' clients · '+d.staff+' staff · '+d.duties+' duties · '+d.advances+' staff advances';if(d.next>=d.total)this.done=true}},
 resume(){this.tries=0;this.errors=this.errors.filter(e=>!e.startsWith('Stopped at row'));this.run()}}}
 document.addEventListener('DOMContentLoaded',function(){var b=document.getElementById('importBranch');if(!b)return;try{var v=localStorage.getItem('ch_import_branch');if(v&&b.querySelector('option[value="'+v+'"]'))b.value=v;b.addEventListener('change',function(){localStorage.setItem('ch_import_branch',b.value)})}catch(e){}});
 </script>`),
@@ -181,9 +183,16 @@ r.post('/import', role('owner'), async (c) => {
     // the PSGlobalHub Excel template: sheets "Staff" and "Clients"
     let book;
     try { book = readXlsx(new Uint8Array(await upload.arrayBuffer())); } catch { throw new UserError('Could not read this Excel file. Save it as .xlsx and try again.'); }
-    const rows = templateRows(book);
-    if (!rows.length) throw new UserError('No rows found. Use the PSGlobalHub import template and fill the "Staff" and/or "Clients" sheets.');
-    payload = { type: 'template', rows };
+    const duty = dutySheetRows(book);
+    if (duty) {
+      // Tata duty intake sheet: one row per running duty (client + staff on the same line)
+      if (!duty.rows.length) throw new UserError('The "Duty Entry" sheet has no filled rows.');
+      payload = { type: 'dutysheet', rows: duty.rows, viewDate: duty.viewDate };
+    } else {
+      const rows = templateRows(book);
+      if (!rows.length) throw new UserError('No rows found. Use the PSGlobalHub import template and fill the "Staff" and/or "Clients" sheets.');
+      payload = { type: 'template', rows };
+    }
   } else {
     const text = await upload.text();
     let json: any = null;
@@ -203,7 +212,7 @@ r.post('/import', role('owner'), async (c) => {
   const pages = Math.ceil(rows.length / IMPORT_PAGE);
   const json = { httpMetadata: { contentType: 'application/json' } };
   for (let i = 0; i < pages; i++) await app.env.FILES.put(`imports/${job}/p${i}.json`, JSON.stringify(rows.slice(i * IMPORT_PAGE, (i + 1) * IMPORT_PAGE)), json);
-  await app.env.FILES.put(`imports/${job}/meta.json`, JSON.stringify({ type: payload.type, kind: payload.kind ?? null, branch_id: branch.id, entity_id: branch.entity_id, total: rows.length }), json);
+  await app.env.FILES.put(`imports/${job}/meta.json`, JSON.stringify({ type: payload.type, kind: payload.kind ?? null, viewDate: payload.viewDate ?? null, branch_id: branch.id, entity_id: branch.entity_id, total: rows.length }), json);
   return c.redirect(`/import?job=${job}&mode=${f.get('mode') === 'import' ? 'import' : 'preview'}`);
 });
 
@@ -213,26 +222,29 @@ r.post('/import/chunk', role('owner'), async (c) => {
   const job = String(f.get('job') ?? '').replace(/[^a-f0-9-]/g, '');
   const metaObj = await app.env.FILES.get(`imports/${job}/meta.json`);
   if (!metaObj) return c.json({ gone: true, message: t('This import has finished or expired. Upload the file again.') }, 410);
-  const meta = await metaObj.json<{ type: 'staff' | 'clients' | 'history' | 'template'; kind: HistoryKind | null; branch_id: number; entity_id: number; total: number }>();
+  const meta = await metaObj.json<{ type: 'staff' | 'clients' | 'history' | 'template' | 'dutysheet'; kind: HistoryKind | null; viewDate?: string | null; branch_id: number; entity_id: number; total: number }>();
   const offset = Math.max(0, Math.min(meta.total, Number(f.get('offset') ?? 0)));
   const want = Math.max(10, Math.min(200, Number(f.get('size') ?? 0) || (meta.type === 'history' ? 100 : 200)));
   const pageNo = Math.floor(offset / IMPORT_PAGE);
   const page = (await (await app.env.FILES.get(`imports/${job}/p${pageNo}.json`))?.json<any[]>()) ?? [];
   const from = offset - pageNo * IMPORT_PAGE;
-  const slice = page.slice(from, from + want); // never crosses a page
+  // a duty sheet is read whole: rows of the same client or staff member are merged across the sheet
+  const slice = meta.type === 'dutysheet' ? page : page.slice(from, from + want); // never crosses a page
   const dry = f.get('mode') !== 'import';
   const where = { id: meta.branch_id, entity_id: meta.entity_id };
   let stats;
-  if (meta.type === 'template') {
+  if (meta.type === 'dutysheet') {
+    stats = await importDutySheet(app, slice, meta.viewDate ?? today(), where, dry);
+  } else if (meta.type === 'template') {
     // staff and client rows from the Excel template, each with its own Excel row number
     const a = await importRows(app, 'staff', slice.filter((x) => x.__type === 'staff'), where, dry);
     const b = await importRows(app, 'clients', slice.filter((x) => x.__type === 'clients'), where, dry);
     stats = { created: a.created + b.created, updated: a.updated + b.updated, skipped: a.skipped + b.skipped, errors: [...a.errors, ...b.errors] };
   } else stats = meta.type === 'history' ? await importHistory(app, slice, where, dry, offset) : await importRows(app, meta.type, slice, where, dry);
-  stats.errors = stats.errors.map((e) => e.replace(/Row (\d+)/, (_m, n) => `Row ${Number(n) + offset}`));
-  const next = offset + Math.max(1, slice.length);
+  if (meta.type !== 'dutysheet') stats.errors = stats.errors.map((e) => e.replace(/Row (\d+)/, (_m, n) => `Row ${Number(n) + offset}`));
+  const next = meta.type === 'dutysheet' ? meta.total : offset + Math.max(1, slice.length);
   if (next >= meta.total && !dry) await removeJob(app, job);
-  return c.json({ ...stats, next, total: meta.total, label: meta.type === 'history' ? HISTORY_LABEL[meta.kind!] : meta.type === 'template' ? 'Excel template (staff & clients)' : meta.type });
+  return c.json({ ...stats, next, total: meta.total, label: meta.type === 'history' ? HISTORY_LABEL[meta.kind!] : meta.type === 'template' ? 'Excel template (staff & clients)' : meta.type === 'dutysheet' ? 'Duty sheet (clients, staff & duties)' : meta.type });
 });
 
 /** Delete an import's stored pieces (also run nightly for imports left unfinished) */

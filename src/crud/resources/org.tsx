@@ -31,7 +31,7 @@ export const entities = resource({
     { key: 'active', label: 'Active', render: (r) => <Badge v={r.active ? 'active' : 'inactive'} /> },
   ],
   beforeSave: async (_a, d) => { d.code = String(d.code).toUpperCase(); },
-  actions: (_a, r) => [{ label: 'Menu tabs', href: `/entities/${r.id}/menu`, style: 'p' }, { label: 'Open workspace', href: `/workspace/${r.id}?to=/` }, { label: 'Add branch', href: `/m/branches/new?entity_id=${r.id}` }],
+  actions: (_a, r) => [{ label: 'Menu tabs', href: `/entities/${r.id}/menu`, style: 'p' }, { label: 'Open workspace', href: `/workspace/${r.id}?to=/` }, { label: 'Add branch', href: `/m/branches/new?entity_id=${r.id}` }, { label: 'Start fresh…', href: `/entities/${r.id}/reset` }],
   display: (r) => r.name,
 });
 

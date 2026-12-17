@@ -158,7 +158,8 @@
     if (!main || main.hasAttribute('data-no-qf') || location.pathname === '/') return;
     if (main.querySelector('form input[name=q]')) return; // page already has a real search
     var sel = 'table.tbl > tbody > tr, [data-qf-item]';
-    var items = main.querySelectorAll(sel);
+    var all = function () { return [].slice.call(main.querySelectorAll(sel)).filter(function (el) { return !el.closest('[data-no-qf]'); }); };
+    var items = all();
     if (items.length < 6) return;
     if (!document.getElementById('qf-style')) {
       var st = document.createElement('style'); st.id = 'qf-style';
@@ -173,14 +174,15 @@
     var input = wrap.querySelector('input'), count = wrap.querySelector('.qf-count');
     input.placeholder = T['Filter this list — name, phone, code…'] || 'Filter this list — name, phone, code…';
     input.setAttribute('aria-label', input.placeholder);
-    // place it under the page heading
-    var h = main.querySelector('h1'), anchor = null;
-    if (h) { anchor = h; while (anchor.parentElement && anchor.parentElement !== main) anchor = anchor.parentElement; }
-    if (anchor && anchor.parentElement === main) main.insertBefore(wrap, anchor.nextSibling); else main.insertBefore(wrap, main.firstChild);
+    // place it just above the list it filters
+    var first = items[0], target = first.closest('.card') || first.closest('table') || first;
+    if (target.parentElement && target.parentElement.closest('[data-qf-item]')) target = first;
+    if (first.hasAttribute('data-qf-item')) target = first.parentElement;
+    target.parentElement.insertBefore(wrap, target);
     var timer;
     function run() {
       var ws = words(input.value), shown = 0, total = 0;
-      main.querySelectorAll(sel).forEach(function (el) {
+      all().forEach(function (el) {
         if (el.querySelector('td[colspan]') && el.children.length === 1) return; // "nothing here" rows
         total++;
         var ok = !ws.length || matches(el, ws);
