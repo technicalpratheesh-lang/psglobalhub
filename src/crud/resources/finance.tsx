@@ -5,6 +5,10 @@ import { PayParts } from '../../views/payparts';
 import { F } from '../fields';
 import { Opt } from '../options';
 import { resource } from '../types';
+import { t } from '../../i18n';
+import { ShareBox } from '../../views/sharebox';
+import { receiptLink } from '../../services/invoicing';
+import { waNumber } from '../../services/bills';
 import { UserError } from '../../lib/app';
 import { ALL_CATEGORIES, INCOME_CATEGORIES } from '../../lib/config';
 import { dmy, enumOptions, inr, label, round2, today } from '../../lib/util';
@@ -158,7 +162,9 @@ export const transactions = resource({
     await app.db.run(`UPDATE transactions SET split_group = ? WHERE id = ?`, id, id2);
   },
   actions: (app, r) => {
-    const a: any[] = [{ label: 'Print voucher', href: `/transactions/${r.id}/print`, blank: true }];
+    const a: any[] = r.direction === 'in' && r.status !== 'rejected'
+      ? [{ label: 'Receipt (print / PDF)', href: `/transactions/${r.id}/receipt`, blank: true }, ...(['draft', 'approved'].includes(r.status) ? [{ label: 'Share receipt', href: '#share' }] : [])]
+      : [{ label: 'Print voucher', href: `/transactions/${r.id}/print`, blank: true }];
     if (['draft', 'approved'].includes(r.status) && !r.office_checked_at && app.can('finance.check') && (r.created_by !== app.user?.id || app.access.isOwner))
       a.push({ label: 'Mark office-checked', href: `/transactions/${r.id}/check`, post: true, style: 'p' });
     if (r.office_checked_at && app.can('finance.approve')) a.push({ label: 'Remove office check', href: `/transactions/${r.id}/uncheck`, post: true, confirm: 'Remove the office check from this entry?' });
@@ -169,6 +175,14 @@ export const transactions = resource({
     return a;
   },
   display: (r) => `${r.voucher_no} · ${inr(r.amount)}`,
+  panels: async (app, r) => {
+    if (r.direction !== 'in' || !['draft', 'approved'].includes(r.status)) return null;
+    const ent = await app.db.find('entities', r.entity_id);
+    const phone = r.party_type === 'client' && r.party_id ? await app.db.value<string>('SELECT phone FROM clients WHERE id = ?', r.party_id)
+      : r.party_type === 'student' && r.party_id ? await app.db.value<string>('SELECT phone FROM students WHERE id = ?', r.party_id) : null;
+    const link = await receiptLink(app, r, new URL(app.c!.req.url).origin);
+    return <div id="share" class="space-y-2">{r.status === 'draft' ? <div class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900">{t('Pending verification — the customer\'s receipt says "Received"; in the system this payment counts only after the owner, a manager or an accountant approves it. If it is rejected, the customer\'s link shows the receipt as cancelled.')}</div> : null}<ShareBox url={link} wa={waNumber(phone)} title={`Receipt ${r.voucher_no}`} text={`${ent.name} — Receipt ${r.voucher_no}: ${inr(r.amount)} received${r.party_name ? ` from ${r.party_name}` : ''} on ${dmy(r.date)}. Thank you.`} /></div>;
+  },
 });
 
 export const salaries = resource({

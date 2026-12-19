@@ -61,7 +61,9 @@ export const MENU: MenuSection[] = [
     { key: 'office_check', href: '/daybook-check', icon: 'check-check', label: 'Office check', can: (a) => a.can('finance.check') },
     { key: 'transfer', href: '/finance/transfer', icon: 'arrow-left-right', label: 'Contra / inter-entity', can: (a) => a.can('finance') },
     { key: 'staff_bills', href: '/staff-bills', icon: 'receipt', label: 'Staff bills', can: (a) => a.can('finance') || a.can('care'), kinds: care },
-    { key: 'invoices', href: '/m/invoices', icon: 'file-text', label: 'Client invoices', can: (a) => a.can('finance'), kinds: care },
+    { key: 'service_invoice', href: '/invoices/service/new', icon: 'file-plus-2', label: 'New service invoice', can: (a) => a.can('finance') || a.can('care'), kinds: care },
+    { key: 'service_list', href: '/invoices/services', icon: 'list', label: 'Service list & rates', can: (a) => a.can('finance') || a.can('care'), kinds: care },
+    { key: 'invoices', href: '/m/invoices', icon: 'file-text', label: 'Client invoices', can: (a) => a.can('finance') || a.can('care'), kinds: care },
     { key: 'accounts', href: '/m/accounts', icon: 'landmark', label: 'Cash & bank', can: (a) => a.can('finance') },
   ] },
   { title: 'Payroll', items: [

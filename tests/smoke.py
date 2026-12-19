@@ -44,7 +44,7 @@ def run(role, login, pw):
     for p in PAGES:
         hit(s, p, (200,) if role == "owner" else (200, 302, 403), role)
     for slug in SLUGS:
-        allowed = mods is None or MODULE[slug] in mods
+        allowed = mods is None or MODULE[slug] in mods or (slug == 'invoices' and 'care' in mods)  # care staff view/share invoices
         if not allowed:
             hit(s, f"/m/{slug}", (403,), role)
             continue

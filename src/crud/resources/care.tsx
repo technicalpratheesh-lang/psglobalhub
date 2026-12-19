@@ -143,7 +143,7 @@ export const clients = resource({
   filters: { status: ['Status', enumOptions(['active', 'prospect', 'paused', 'closed'])], service_type: ['Service', SERVICE_TYPES], kind: ['Type', enumOptions(['family', 'institution'])] },
   display: (r) => `${r.name} · ${r.client_code}`,
   actions: (_app, r) => {
-    const a: any[] = [{ label: 'Find a nurse', href: `/match?client_id=${r.id}`, style: 'p' }, { label: 'New duty', href: `/m/duties/new?client_id=${r.id}` }, { label: 'Post open duty', href: `/open-duties/new?client_id=${r.id}` }, { label: 'Patient care card', href: `/care/start?client_id=${r.id}` }, { label: 'Add review', href: `/m/reviews/new?client_id=${r.id}` }];
+    const a: any[] = [{ label: 'Find a nurse', href: `/match?client_id=${r.id}`, style: 'p' }, { label: 'New duty', href: `/m/duties/new?client_id=${r.id}` }, { label: 'Post open duty', href: `/open-duties/new?client_id=${r.id}` }, { label: 'Service invoice', href: `/invoices/service/new?client_id=${r.id}` }, { label: 'Patient care card', href: `/care/start?client_id=${r.id}` }, { label: 'Add review', href: `/m/reviews/new?client_id=${r.id}` }];
     if (r.lat && r.lng) a.push({ label: 'Map', href: `https://www.google.com/maps?q=${r.lat},${r.lng}`, blank: true });
     return a;
   },
@@ -542,7 +542,7 @@ async function PlanCard({ app, r }: { app: any; r: any }) {
 
 /* ============================ INVOICES ============================ */
 export const invoices = resource({
-  slug: 'invoices', table: 'invoices', title: 'Client invoices', singular: 'Invoice', module: 'finance',
+  slug: 'invoices', table: 'invoices', title: 'Client invoices', singular: 'Invoice', module: 'finance', alsoModules: ['care'], writeModule: 'finance',
   search: ['t.invoice_no', 'c.name', 'c.phone', 'c.client_code', 'c.patient_name'], codeField: 'invoice_no', codeType: 'INV',
   select: ', c.name AS client_name, c.kind AS client_kind', joins: 'JOIN clients c ON c.id = t.client_id',
   fields: () => [
@@ -568,7 +568,8 @@ export const invoices = resource({
   filters: { status: ['Status', enumOptions(['draft', 'issued', 'partly_paid', 'paid', 'cancelled'])] },
   where: (_a, q) => q.get('outstanding') ? { sql: `t.status IN ('issued','partly_paid')`, params: [] } : null,
   display: (r) => `${r.invoice_no}${r.client_name ? ' · ' + r.client_name : ''}`,
-  actions: (_a, r) => [{ label: 'Print', href: `/invoices/${r.id}/print`, blank: true }, ...(r.status !== 'draft' ? [{ label: 'Share / WhatsApp', href: '#share' }] : [])],
+  actions: (_a, r) => [{ label: 'Invoice (print / PDF)', href: `/invoices/${r.id}/print`, blank: true }, ...(r.status !== 'draft' ? [{ label: 'Share / WhatsApp', href: '#share' }] : []),
+    ...(r.kind === 'service' && !(Number(r.paid_amount) > 0) && r.status !== 'cancelled' ? [{ label: 'Edit services & rates', href: `/invoices/${r.id}/edit-service` }] : [])],
   panels: async (app, r) => {
     const payments = await app.db.all(`SELECT * FROM transactions WHERE link_type = 'invoice' AND link_id = ? ORDER BY date DESC`, r.id);
     const accounts = await Opt.accounts(app);
@@ -578,9 +579,17 @@ export const invoices = resource({
     const link = r.status !== 'draft' ? await invoiceLink(app, r, new URL(app.c!.req.url).origin) : null;
     return (
       <div class="grid gap-4 lg:grid-cols-2">
+        {r.kind === 'service' && r.items_json ? (
+          <Card title="Services" cls="overflow-x-auto lg:col-span-2">
+            <table class="tbl w-full"><thead><tr><th>Service</th><th class="text-right">Qty</th><th class="text-right">Rate</th><th class="text-right">Amount</th></tr></thead><tbody>
+              {(JSON.parse(r.items_json) as any[]).map((x) => <tr><td>{x.name}</td><td class="text-right">{x.qty}</td><td class="text-right">{inr(x.rate)}</td><td class="text-right">{inr(x.amount)}</td></tr>)}
+              {Number(r.discount) > 0 ? <tr><td colspan={3} class="text-right">Discount</td><td class="text-right">− {inr(r.discount)}</td></tr> : null}
+              <tr><td colspan={3} class="text-right font-semibold">Total</td><td class="text-right font-bold">{inr(r.amount)}</td></tr>
+            </tbody></table>
+          </Card>) : null}
         {link ? <div id="share" class="lg:col-span-2"><ShareBox url={link} wa={waNumber(cl?.phone)} title={`Invoice ${r.invoice_no}`}
           text={`${ent.name} — Invoice ${r.invoice_no} for ${cl?.name ?? ''}${r.period_start ? ` (${dmy(r.period_start)} to ${dmy(r.period_end)})` : ''}: ${inr(r.amount)}${bal > 0 ? `, balance due ${inr(bal)}` : ' — paid'}. View / pay:`} /></div> : null}
-        {bal > 0 && !['cancelled', 'draft'].includes(r.status) ? (
+        {bal > 0 && !['cancelled', 'draft'].includes(r.status) && app.can('finance') ? (
           <form method="post" action={`/invoices/${r.id}/receive`} class="card space-y-3 p-4">
             <h2 class="font-semibold">Record payment received</h2>
             <div><label class="text-xs text-slate-500">Date</label><input type="date" name="date" value={today()} class="inp !w-auto" required /></div>

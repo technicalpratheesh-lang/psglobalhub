@@ -1,0 +1,156 @@
+// Branded documents for customers: payment receipt (the DearCare receipt design: navy band, logo, coloured "RECEIPT No."
+// tab, amount box, Acct./Paid/Due, payment mode, signatures) and invoice. Plain HTML with inline styles so they print
+// the same everywhere and look right when opened from a WhatsApp link.
+import { amountInWords } from '../services/invoicing';
+import { dmy, inr, label } from '../lib/util';
+import { ALL_CATEGORIES } from '../lib/config';
+
+const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+
+type Brand = { navy: string; accent: string; logo: string; onWhite: boolean };
+/** Logo and colours per business (code) — DearCare logos are the white ones from the printed receipt books */
+export function brandOf(ent: any): Brand {
+  const code = String(ent?.code ?? '').toUpperCase();
+  if (code === 'DCS') return { navy: '#24476b', accent: '#f58220', logo: '/brand/logo-dcs-white.webp', onWhite: false };
+  if (code === 'DCA') return { navy: '#24476b', accent: '#6ab43e', logo: '/brand/logo-dca-white.webp', onWhite: false };
+  if (code === 'TATA') return { navy: '#0f3b52', accent: '#14a38b', logo: '/brand/ent-tata.webp', onWhite: true };
+  return { navy: '#24476b', accent: ent?.color ?? '#14a38b', logo: '/brand/logo-mark.webp', onWhite: true };
+}
+
+const CSS = (b: Brand) => `<style>
+*{box-sizing:border-box}body{margin:0;background:#eef2f6;font:14px/1.45 "Segoe UI",Roboto,Arial,"Noto Sans Malayalam",sans-serif;color:#1f2d3d}
+.sheet{max-width:820px;margin:18px auto;background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 8px 30px -12px rgba(15,23,42,.25)}
+.hd{position:relative;display:flex;justify-content:space-between;gap:16px;background:${b.navy};color:#fff;padding:22px 26px;overflow:hidden;min-height:132px}
+.hd .swoosh{position:absolute;right:-60px;top:-80px;width:330px;height:300px;border-radius:50%;background:${b.accent};opacity:.95}
+.hd .left{position:relative;z-index:1;max-width:60%}.hd img{height:${b.onWhite ? '46px' : '54px'};${b.onWhite ? 'background:#fff;border-radius:10px;padding:6px 10px;' : ''}}
+.hd .addr{margin-top:8px;font-size:11px;line-height:1.45;text-transform:uppercase;opacity:.95}
+.hd .right{position:relative;z-index:1;display:flex;flex-direction:column;align-items:flex-end;justify-content:center;gap:6px;min-width:220px}
+.tab{display:inline-flex;align-items:center;gap:10px;font-size:18px;letter-spacing:.5px}.tab b{background:${b.accent};color:#fff;font-weight:500;padding:6px 14px;border-radius:10px 10px 0 0;${b.onWhite ? '' : 'filter:brightness(.97);'}}
+.tab span{color:#fff}.nobox{background:#fff;color:#1f2d3d;border-radius:10px;min-width:220px;padding:10px 14px;font-weight:700;font-size:17px;text-align:right}
+.bd{padding:22px 26px}.row{display:grid;grid-template-columns:1fr 1.4fr;gap:26px}
+.f{display:flex;align-items:flex-end;gap:10px;margin:12px 0}.f label{font-weight:700;font-size:12px;color:#24476b;white-space:nowrap;min-width:52px}.f .v{flex:1;border-bottom:1px solid #b8c4d6;padding:0 2px 3px;min-height:22px}
+.amt{display:flex;align-items:center;gap:10px;border:1.5px solid #b8c4d6;border-radius:12px;padding:8px 14px;font-size:22px;font-weight:700;margin-top:6px}.amt i{color:${b.accent};font-style:normal;font-size:24px}
+.words{font-size:12px;color:#475569;margin-top:6px}
+.apd{display:grid;grid-template-columns:auto 1fr;gap:8px 8px;margin-top:16px}.apd .k{border:1px solid #b8c4d6;border-radius:6px;padding:5px 10px;font-weight:700;font-size:12px;color:#24476b;text-align:center}
+.apd .x{border:1px solid #b8c4d6;border-radius:6px;padding:5px 10px;text-align:right;font-weight:600}
+.modes{display:grid;gap:8px;margin-top:16px}.mode{display:flex;align-items:center;gap:8px;font-size:13px}.mode .c{width:14px;height:14px;border-radius:50%;border:1.5px solid #8a9bb4;display:inline-block}.mode .c.on{background:${b.accent};border-color:${b.accent};box-shadow:inset 0 0 0 2px #fff}
+.sig{display:grid;grid-template-columns:1fr 1fr;gap:30px;margin-top:30px;text-align:center;font-size:12px;color:#24476b;font-weight:600}.sig div{border-top:1px solid #b8c4d6;padding-top:6px}.sig .n{font-weight:400;color:#475569;display:block;margin-bottom:22px}
+.foot{background:#eceff2;border-radius:12px;margin:0 26px 22px;padding:12px 16px;font-size:12px;color:#475569}.foot b{color:#24476b}
+.course{display:flex;flex-wrap:wrap;gap:14px;align-items:center;font-size:12px}.course .cb{display:inline-block;width:20px;height:12px;border:1.5px solid #8a9bb4;border-radius:6px;vertical-align:middle;margin-left:4px}.course .cb.on{background:${b.accent};border-color:${b.accent}}
+table.it{width:100%;border-collapse:collapse;margin-top:14px}table.it th{background:#f3f6fa;color:#24476b;font-size:11px;text-transform:uppercase;letter-spacing:.4px;text-align:left;padding:8px 10px;border-bottom:2px solid ${b.accent}}
+table.it td{padding:8px 10px;border-bottom:1px solid #e5eaf1}table.it .r{text-align:right}table.it tfoot td{border:0;padding:5px 10px}table.it tfoot .tot td{font-size:16px;font-weight:700;border-top:2px solid #24476b}
+.stamp{display:inline-block;padding:3px 10px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:.4px}
+.bar{max-width:820px;margin:12px auto 0;display:flex;gap:8px;justify-content:flex-end}.bar a,.bar button{font:inherit;cursor:pointer;border:0;border-radius:10px;padding:9px 14px;background:${b.accent};color:#fff;text-decoration:none}
+.bar .g{background:#fff;color:#24476b;border:1px solid #cbd5e1}
+@media (max-width:640px){.hd{flex-direction:column}.hd .left{max-width:100%}.hd .right{align-items:flex-start}.row{grid-template-columns:1fr}.nobox{min-width:0;width:100%;text-align:left}.sheet{margin:0;border-radius:0}}
+@media print{body{background:#fff}.sheet{box-shadow:none;margin:0;max-width:none;border-radius:0}.bar{display:none}@page{size:A4;margin:10mm}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+</style>`;
+
+function header(ent: any, b: Brand, docTitle: string, no: string) {
+  return `<div class="hd"><span class="swoosh"></span>
+  <div class="left"><img src="${esc(b.logo)}" alt="${esc(ent.name)}"><div class="addr">${esc(ent.legal_name && ent.legal_name !== ent.name ? ent.legal_name + ' · ' : '')}${esc(ent.address ?? '')}${ent.phone ? '<br>Phone: ' + esc(ent.phone) : ''}${ent.email || ent.website ? '<br>' + [ent.email, ent.website].filter(Boolean).map(esc).join(' · ') : ''}${ent.gstin ? '<br>GSTIN ' + esc(ent.gstin) : ''}</div></div>
+  <div class="right"><div class="tab"><b>${esc(docTitle)}</b><span>No.</span></div><div class="nobox">${esc(no)}</div></div></div>`;
+}
+
+const page = (title: string, b: Brand, body: string, bar: string) =>
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)}</title>${CSS(b)}</head><body>${bar}<div class="sheet">${body}</div></body></html>`;
+
+export function actionBar(opts: { back?: string; extra?: string } = {}) {
+  return `<div class="bar">${opts.back ? `<a class="g" href="${esc(opts.back)}">← Back</a>` : ''}${opts.extra ?? ''}<button onclick="window.print()">Print / Save PDF</button></div>`;
+}
+
+/* ---------------- receipt ---------------- */
+export type ReceiptData = {
+  ent: any; tx: any; receivedBy: string | null;
+  acct?: number | null; paid?: number | null; due?: number | null;   // the bill / invoice / fee this pays, when linked
+  paymentFor: string; course?: string | null; status: string;
+  total?: number; modes?: string[];     // a split payment (e.g. cash + UPI) shows as one receipt
+  customer?: boolean;                   // the customer's copy: "Received" (the office copy says pending until verified)
+};
+
+export function receiptHtml(d: ReceiptData, bar = '') {
+  const b = brandOf(d.ent), t = d.tx;
+  const modes = (d.modes ?? [String(t.mode ?? '')]).map((x) => x.toLowerCase());
+  const amount = d.total ?? Number(t.amount);
+  const m = (k: string, l: string, on: boolean) => `<div class="mode"><span class="c ${on ? 'on' : ''}"></span>${l}</div>`;
+  const courseRow = d.ent?.code === 'DCA' && d.course !== undefined
+    ? `<div class="course"><b style="color:#24476b">COURSE</b>${['ANM', 'GDA', 'Care Giver'].map((c) => `<span>${c}<span class="cb ${d.course && new RegExp(c.replace(' ', '\\s*'), 'i').test(d.course) ? 'on' : ''}"></span></span>`).join('')}<span>Other<span class="cb ${d.course && !/anm|gda|care\s*giver/i.test(d.course) ? 'on' : ''}"></span></span>${d.course ? `<span style="color:#475569">· ${esc(d.course)}</span>` : ''}</div>`
+    : '';
+  const cancelled = ['rejected', 'void'].includes(d.status);
+  const stamp = cancelled ? `<span class="stamp" style="background:#fde8e8;color:#8a1c1c">CANCELLED — this receipt is not valid</span>`
+    : d.status === 'approved' || d.customer ? `<span class="stamp" style="background:#e4f4ec;color:#145c3c">RECEIVED</span>${d.customer && modes.some((x) => ['cheque', 'upi', 'neft', 'card'].includes(x)) && d.status !== 'approved' ? ' <span style="font-size:11px">Subject to realisation.</span>' : ''}`
+    : `<span class="stamp" style="background:#fff3d9;color:#795619">PENDING VERIFICATION — office copy</span>`;
+  const body = `${header(d.ent, b, 'RECEIPT', t.voucher_no)}
+  <div class="bd"><div class="row">
+    <div>
+      <div class="f"><label>Date</label><div class="v">${esc(dmy(t.date))}</div></div>
+      <div class="f"><label>From</label><div class="v">${esc(t.party_name ?? '')}</div></div>
+      ${t.reference ? `<div class="f"><label>Ref.</label><div class="v">${esc(t.reference)}</div></div>` : ''}
+      <div class="apd">
+        <span class="k">Acct.</span><span class="x">${d.acct != null ? esc(inr(d.acct)) : ''}</span>
+        <span class="k">Paid</span><span class="x">${d.paid != null ? esc(inr(d.paid)) : ''}</span>
+        <span class="k">Due</span><span class="x">${d.due != null ? esc(inr(d.due)) : ''}</span>
+      </div>
+    </div>
+    <div>
+      <div class="f" style="margin-top:0"><label>Amount</label><div class="v"></div></div>
+      <div class="amt"><i>₹</i>${esc(inr(amount, false))}</div>
+      <div class="words">${esc(amountInWords(amount))}${d.modes && d.modes.length > 1 ? ' · paid in ' + d.modes.length + ' parts' : ''}</div>
+      <div class="f"><label>Payment For:</label><div class="v">${esc(d.paymentFor)}</div></div>
+      <div style="display:grid;grid-template-columns:1fr 1.3fr;gap:16px">
+        <div class="modes">${m('cash', 'Cash', modes.includes('cash'))}${m('cheque', 'Cheque', modes.includes('cheque'))}${m('upi', 'UPI', modes.includes('upi'))}${m('card', 'Credit / Debit Card', modes.includes('card'))}${modes.includes('neft') ? m('neft', 'Bank transfer', true) : ''}</div>
+        <div class="sig" style="grid-template-columns:1fr 1fr;gap:14px;margin-top:22px"><div><span class="n">${esc(d.receivedBy ?? '')}</span>Received by</div><div><span class="n">&nbsp;</span>Client</div></div>
+      </div>
+    </div>
+  </div></div>
+  <div class="foot">${courseRow}${courseRow ? '<div style="height:8px"></div>' : ''}${stamp} &nbsp; Computer-generated receipt · ${esc(d.ent.name)}${t.description ? ` · ${esc(t.description)}` : ''}</div>`;
+  return page(`Receipt ${t.voucher_no}`, b, body, bar);
+}
+
+export const paymentForText = (t: any, extra: string | null) => [ALL_CATEGORIES[t.category] ?? label(t.category), extra].filter(Boolean).join(' — ');
+
+/* ---------------- invoice ---------------- */
+export type InvoiceData = { ent: any; inv: any; client: any; items: { name: string; qty: number; rate: number; amount: number }[]; upi?: string | null; upiId?: string | null; staffName?: string | null };
+
+export function invoiceHtml(d: InvoiceData, bar = '') {
+  const b = brandOf(d.ent), inv = d.inv;
+  const bal = Math.max(0, Number(inv.amount) - Number(inv.paid_amount));
+  const sub = d.items.reduce((a, x) => a + Number(x.amount), 0);
+  const status = inv.status === 'cancelled' ? ['CANCELLED', '#f1f5f9', '#475569'] : bal <= 0 ? ['PAID', '#e4f4ec', '#145c3c'] : Number(inv.paid_amount) > 0 ? ['PARTLY PAID', '#fff3d9', '#795619'] : ['DUE', '#fff3d9', '#795619'];
+  const body = `${header(d.ent, b, 'INVOICE', inv.invoice_no)}
+  <div class="bd"><div class="row">
+    <div>
+      <div class="f"><label>Bill to</label><div class="v"><b>${esc(d.client.name)}</b></div></div>
+      ${d.client.patient_name ? `<div class="f"><label>Patient</label><div class="v">${esc(d.client.patient_name)}</div></div>` : ''}
+      <div class="f"><label>Address</label><div class="v">${esc(d.client.address ?? d.client.location ?? '')}</div></div>
+      <div class="f"><label>Phone</label><div class="v">${esc(d.client.phone ?? '')}</div></div>
+    </div>
+    <div>
+      <div class="f"><label>Date</label><div class="v">${esc(dmy(inv.invoice_date ?? inv.created_at))}</div></div>
+      ${inv.period_start ? `<div class="f"><label>Period</label><div class="v">${esc(dmy(inv.period_start))} to ${esc(dmy(inv.period_end))}</div></div>` : ''}
+      <div class="f"><label>Due on</label><div class="v">${esc(dmy(inv.due_on))}</div></div>
+      <div style="margin-top:10px"><span class="stamp" style="background:${status[1]};color:${status[2]}">${status[0]}</span></div>
+    </div>
+  </div>
+  <table class="it"><thead><tr><th style="width:44px">#</th><th>Service</th><th class="r">Qty</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead><tbody>
+    ${d.items.map((x, i) => `<tr><td>${i + 1}</td><td>${esc(x.name)}</td><td class="r">${esc(x.qty)}</td><td class="r">${esc(inr(x.rate))}</td><td class="r">${esc(inr(x.amount))}</td></tr>`).join('')}
+  </tbody><tfoot>
+    ${Number(inv.discount) > 0 ? `<tr><td colspan="4" class="r">Subtotal</td><td class="r">${esc(inr(sub))}</td></tr><tr><td colspan="4" class="r">Discount</td><td class="r">− ${esc(inr(inv.discount))}</td></tr>` : ''}
+    <tr class="tot"><td colspan="4" class="r">Total</td><td class="r">${esc(inr(inv.amount))}</td></tr>
+    <tr><td colspan="4" class="r">Received</td><td class="r">${esc(inr(inv.paid_amount))}</td></tr>
+    <tr><td colspan="4" class="r"><b>Balance due</b></td><td class="r"><b>${esc(inr(bal))}</b></td></tr>
+  </tfoot></table>
+  <div class="words" style="margin-top:8px">${esc(amountInWords(Number(inv.amount)))}</div>
+  ${d.upi && bal > 0 && inv.status !== 'cancelled' ? `<p style="margin-top:14px"><a href="${esc(d.upi)}" style="display:inline-block;background:${b.accent};color:#fff;text-decoration:none;padding:10px 16px;border-radius:10px;font-weight:600">Pay ${esc(inr(bal))} by UPI</a> <span style="font-size:12px;color:#475569">UPI ID: ${esc(d.upiId ?? '')} · quote ${esc(inv.invoice_no)}</span></p>` : ''}
+  ${inv.notes ? `<p style="font-size:12px;color:#475569;white-space:pre-line">${esc(inv.notes)}</p>` : ''}
+  <div class="sig"><div><span class="n">${esc(d.staffName ?? '')}</span>For ${esc(d.ent.name)}</div><div><span class="n">&nbsp;</span>Client</div></div></div>
+  <div class="foot">Computer-generated invoice · Please quote <b>${esc(inv.invoice_no)}</b> with your payment.</div>`;
+  return page(`Invoice ${inv.invoice_no}`, b, body, bar);
+}
+
+/** Items of an invoice: service invoices store them; duty-cycle invoices are one line */
+export function invoiceItems(inv: any, serviceName: string) {
+  if (inv.items_json) { try { return JSON.parse(inv.items_json); } catch { /* fall through */ } }
+  const desc = `${serviceName}${inv.period_start ? ` (${dmy(inv.period_start)} to ${dmy(inv.period_end)})` : ''}`;
+  return [{ name: desc, qty: inv.days || 1, rate: inv.days ? Number(inv.rate) : Number(inv.amount), amount: Number(inv.amount) }];
+}

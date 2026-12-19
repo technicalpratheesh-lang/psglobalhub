@@ -91,7 +91,7 @@ r.post('/fees/:id/pay', need('finance', 'academy'), async (c) => {
     link_type: 'fee_installment', link_id: ins.id, description: `${adm.admission_no} instalment ${ins.seq}`, allow_duplicate: !!f.get('allow_duplicate'),
   }, parts);
   const v = (await app.db.all<any>(`SELECT voucher_no FROM transactions WHERE id IN (${ids.join(',')})`)).map((x) => x.voucher_no).join(' + ');
-  return app.back({ ok: `Fee receipt ${v} recorded${ids.length > 1 ? ` (split in ${ids.length})` : ''} — counted once finance approves it.` });
+  return app.back({ ok: `Fee receipt ${v} is ready — send it to the student now. It shows as pending verification until finance approves it.` }, app.can('finance') ? `/m/transactions/${ids[0]}#share` : undefined);
 });
 
 /* ---------- Certificates ---------- */

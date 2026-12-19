@@ -38,6 +38,7 @@ export type Resource = {
   title: string;
   singular: string;
   module: string;              // needed to open
+  alsoModules?: string[];      // any of these also opens it (read-only unless writeModule allows)
   writeModule?: string;        // needed to create / edit (defaults to module)
   entityKind?: string | null;  // limit the entity/branch picker to this kind (academy …)
   hasBranch?: boolean;         // table has branch_id (default true)

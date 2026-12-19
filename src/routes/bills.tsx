@@ -12,6 +12,8 @@ import { canReachClient, ensurePatient, myStaff, readGps, upload } from '../serv
 import { billDistance, billSettings, createBill, parsePriceList, readItems, saveBillSettings, travel, upiLink, verifyBill, waNumber, whatsappText } from '../services/bills';
 import { gpsScript } from '../views/careforms';
 import { ShareBox } from '../views/sharebox';
+import { invoiceDoc } from './invoicing';
+import { actionBar, brandOf } from '../views/docs';
 import { t } from '../i18n';
 
 const r = router();
@@ -217,7 +219,7 @@ r.get('/b/:token', async (c) => {
     <BarePage title={`Bill ${b.bill_no}`} appName={ent.name} lang={app.lang}>
       <div class="mx-auto max-w-md p-4">
         <div class="card overflow-hidden">
-          <div class="p-5 text-white" style={`background:${ent.color}`}><div class="text-xl font-bold">{ent.name}</div><div class="text-xs opacity-90">{ent.address}</div><div class="text-xs opacity-90">{ent.phone}{ent.gstin ? ` · GSTIN ${ent.gstin}` : ''}</div></div>
+          <div class="p-5 text-white" style={`background:${brandOf(ent).navy}`}><img src={brandOf(ent).logo} alt={ent.name} class={`mb-2 h-12 ${brandOf(ent).onWhite ? 'rounded-lg bg-white px-2 py-1' : ''}`} /><div class="text-xl font-bold">{ent.name}</div><div class="text-xs opacity-90">{ent.address}</div><div class="text-xs opacity-90">{ent.phone}{ent.gstin ? ` · GSTIN ${ent.gstin}` : ''}</div></div>
           <div class="p-5">
             <div class="flex justify-between text-sm"><span>Bill <b>{b.bill_no}</b></span><span>{dmy(b.bill_date)}</span></div>
             <div class="mt-1 text-sm">{b.client_name}{b.patient_name ? ` · Patient: ${b.patient_name}` : ''}</div>
@@ -384,38 +386,10 @@ r.get('/i/:token', async (c) => {
   const app = c.get('app');
   const tk = c.req.param('token');
   if (!/^[A-Za-z0-9_-]{16,40}$/.test(tk)) throw notFound();
-  const inv = await app.db.first('SELECT i.*, c.name AS client_name, c.address, c.patient_name FROM invoices i JOIN clients c ON c.id = i.client_id WHERE i.share_token = ?', tk);
+  const inv = await app.db.first('SELECT * FROM invoices WHERE share_token = ?', tk);
   if (!inv || inv.status === 'draft') throw notFound();
-  const ent = await app.db.find('entities', inv.entity_id);
-  const s = await billSettings(app, inv.entity_id);
-  const bal = Math.max(0, Number(inv.amount) - Number(inv.paid_amount));
-  const upi = bal > 0 && inv.status !== 'cancelled' ? upiLink(s, { total: bal, bill_no: inv.invoice_no }, ent.name) : null;
   c.header('Cache-Control', 'no-store'); c.header('X-Robots-Tag', 'noindex');
-  return c.html(
-    <BarePage title={`Invoice ${inv.invoice_no}`} appName={ent.name} lang={app.lang}>
-      <div class="mx-auto max-w-md p-4">
-        <div class="card overflow-hidden">
-          <div class="p-5 text-white" style={`background:${ent.color}`}><div class="text-xl font-bold">{ent.name}</div><div class="text-xs opacity-90">{ent.address}</div><div class="text-xs opacity-90">{ent.phone}{ent.gstin ? ` · GSTIN ${ent.gstin}` : ''}</div></div>
-          <div class="p-5">
-            <div class="flex justify-between text-sm"><span>Invoice <b>{inv.invoice_no}</b></span><span>{dmy(inv.created_at)}</span></div>
-            <div class="mt-1 text-sm">{inv.client_name}{inv.patient_name ? ` · Patient: ${inv.patient_name}` : ''}</div>
-            <table class="tbl mt-4 w-full text-sm">
-              <tr><td>Care service{inv.period_start ? <div class="text-xs text-slate-500">{dmy(inv.period_start)} to {dmy(inv.period_end)}</div> : null}</td><td class="text-right">{inv.days ? `${inv.days} days × ${inr(inv.rate)}` : ''}</td></tr>
-              <tr><td class="font-semibold">Total</td><td class="text-right text-lg font-bold">{inr(inv.amount)}</td></tr>
-              <tr><td>Received</td><td class="text-right">{inr(inv.paid_amount)}</td></tr>
-              <tr><td class="font-semibold">Balance due</td><td class="text-right text-xl font-bold">{inr(bal)}</td></tr>
-            </table>
-            {inv.notes ? <p class="mt-2 text-sm text-slate-600">{inv.notes}</p> : null}
-            <div class="mt-4 rounded-xl p-3 text-center text-sm font-medium" style={inv.status === 'cancelled' ? 'background:#f1f5f9' : bal > 0 ? 'background:#fff3d9;color:#795619' : 'background:#e4f4ec;color:#145c3c'}>
-              {inv.status === 'cancelled' ? 'This invoice was cancelled.' : bal > 0 ? `Due ${inv.due_on ? 'by ' + dmy(inv.due_on) : ''} · പണമടയ്ക്കാനുണ്ട്` : 'Paid — thank you · നന്ദി'}</div>
-            {upi ? <a href={upi} class="btn btn-p mt-3 w-full !py-3">Pay {inr(bal)} by UPI · UPI വഴി അടയ്ക്കുക</a> : null}
-            {upi ? <p class="mt-2 text-center text-xs text-slate-500">UPI ID: {s.upi_id}. Please quote {inv.invoice_no} and send the screenshot to our office.</p> : null}
-            <button onclick="window.print()" class="btn btn-g mt-3 w-full">Print / Save PDF</button>
-          </div>
-        </div>
-      </div>
-    </BarePage>,
-  );
+  return c.html(await invoiceDoc(app, inv, actionBar()));
 });
 
 export default r;

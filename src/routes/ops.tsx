@@ -280,7 +280,7 @@ r.post('/invoices/:id/receive', need('finance'), async (c) => {
     party_name: inv.client_name, party_type: 'client', party_id: inv.client_id, link_type: 'invoice', link_id: inv.id, description: `Against ${inv.invoice_no}`, allow_duplicate: !!f.get('allow_duplicate'),
   }, parts);
   const v = (await app.db.all<any>(`SELECT voucher_no FROM transactions WHERE id IN (${ids.join(',')})`)).map((x) => x.voucher_no).join(' + ');
-  return app.back({ ok: `Receipt ${v} recorded as draft${ids.length > 1 ? ` (split in ${ids.length})` : ''} — it updates the invoice once approved.` });
+  return app.back({ ok: `Receipt ${v} is ready — send it to the client now. It shows as pending verification until approved, then it updates the invoice.` }, `/m/transactions/${ids[0]}#share`);
 });
 
 /* ---------- Reception ---------- */
@@ -346,31 +346,7 @@ function Head({ e, doc, no, date }: { e: any; doc: string; no: string; date: str
   );
 }
 
-r.get('/invoices/:id/print', need('finance'), async (c) => {
-  const app = c.get('app');
-  const inv = await get(c, 'invoices', c.req.param('id'));
-  const e = await app.db.find('entities', inv.entity_id);
-  const cl = await app.db.find('clients', inv.client_id);
-  const duty = inv.assignment_id ? await app.db.first('SELECT a.*, s.name AS staff_name FROM assignments a JOIN staff_members s ON s.id = a.staff_member_id WHERE a.id = ?', inv.assignment_id) : null;
-  return c.html(
-    <PrintLayout title={inv.invoice_no}>
-      <Head e={e} doc="Invoice" no={inv.invoice_no} date={dmy(inv.created_at)} />
-      <div class="mb-6 grid grid-cols-2 gap-6 text-sm">
-        <div><div class="text-xs uppercase text-slate-500">Bill to</div><b>{cl.name}</b><div>{cl.address}</div><div>{cl.phone}</div></div>
-        <div class="text-right"><div class="text-xs uppercase text-slate-500">Due on</div><b>{dmy(inv.due_on)}</b>{duty ? <div class="mt-2 text-xs">Duty {duty.duty_code} · Staff: {duty.staff_name}</div> : null}</div>
-      </div>
-      <table class="w-full">
-        <tr><th>Description</th><th>Days</th><th>Rate</th><th class="text-right">Amount</th></tr>
-        <tr><td>{SERVICE_TYPES[duty?.service_type ?? cl.service_type] ?? 'Care service'}{inv.period_start ? <div class="text-xs text-slate-500">{dmy(inv.period_start)} to {dmy(inv.period_end)}</div> : null}</td><td>{inv.days}</td><td>{inr(inv.rate)}</td><td class="text-right">{inr(inv.amount)}</td></tr>
-        <tr><td colspan={3} class="text-right font-semibold">Total</td><td class="text-right font-semibold">{inr(inv.amount)}</td></tr>
-        <tr><td colspan={3} class="text-right">Received</td><td class="text-right">{inr(inv.paid_amount)}</td></tr>
-        <tr><td colspan={3} class="text-right font-bold">Balance due</td><td class="text-right font-bold">{inr(inv.amount - inv.paid_amount)}</td></tr>
-      </table>
-      {inv.notes ? <p class="mt-4 text-sm">{inv.notes}</p> : null}
-      <p class="mt-10 text-xs text-slate-500">This is a computer-generated invoice. Please quote {inv.invoice_no} with your payment.</p>
-    </PrintLayout>,
-  );
-});
+// invoice print: routes/invoicing.tsx (branded invoice with logo)
 
 r.get('/transactions/:id/print', need('finance'), async (c) => {
   const app = c.get('app');
