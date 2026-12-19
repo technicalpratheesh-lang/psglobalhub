@@ -67,7 +67,7 @@ r = post(mgr, "/m/duties", duty_form); duty = loc_id(r)
 ok(duty > 0, "duty created")
 ok(val("SELECT status FROM staff_members WHERE id=?", staff) == "on_duty", "staff marked on duty")
 r = post(mgr, "/m/duties", duty_form)
-ok(r.status_code == 422 and "already has an active" in r.text, "double 24h duty for the same nurse blocked")
+ok(r.status_code == 422 and "already has running duty" in r.text, "double 24h duty for the same nurse blocked")
 r = post(mgr, "/m/duties", {**duty_form, "client_rate": "abc"})
 ok(r.status_code == 422 and "must be a number" in r.text, "form validation shows field errors")
 

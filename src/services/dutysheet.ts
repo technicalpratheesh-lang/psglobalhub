@@ -1,8 +1,9 @@
 // Tata "Duty Intake" workbook: sheet "Duty Entry", one row per running duty with the client and the assigned staff
 // on the same line. Creates (or updates) clients and staff by their OLD registration numbers, then one duty per row,
 // plus the staff advance for that duty. Re-importing the same file updates instead of duplicating.
+import { datesOverlap, shiftsClash } from './dutyrules';
 import type { App } from '../lib/app';
-import { addDays } from '../lib/util';
+import { addDays, phone10 } from '../lib/util';
 import { idLast4 } from './importer';
 import { autoPresent } from './autopresent';
 
@@ -168,7 +169,7 @@ export function planDutySheet(rows: Record<string, any>[], viewDate: string, bra
       start_date: sStart.date, end_date: repeat ? null : addDays(sStart.date, cycle - 1), cycle_days: cycle,
       client_rate: per ? charge : Math.round((charge / cCycle) * 100) / 100, staff_rate: per ? pay : Math.round((pay / cycle) * 100) / 100,
       billing_mode: per ? 'per_day' : 'fixed', plan_amount: per ? null : charge, auto_renew: repeat ? 1 : 0,
-      status: ['active', 'completed', 'cancelled', 'replaced'].includes(status) ? status : 'active', notes,
+      status: ['active', 'completed', 'cancelled', 'replaced'].includes(status) ? status : 'active', notes, row: r.__row,
     });
     const adv = money(r['staff advance for this duty']);
     if (adv && adv > 0) p.advances.push({ staffKey: sKey, name: p.staff.get(sKey).name, branch_id: branch, date: sStart.date, amount: adv, legacy_ref: `XL:${cReg ?? cKey}:${sReg}:${sStart.date}` });
@@ -189,9 +190,11 @@ export async function importDutySheet(app: App, rows: Record<string, any>[], vie
   const exD = new Map((await app.db.all<any>(`SELECT id, legacy_ref FROM assignments WHERE entity_id = ? AND legacy_ref LIKE 'XL:%'`, E)).map((x) => [x.legacy_ref, x.id]));
   const newC = [...p.clients.values()].filter((c) => !c.legacy_id || !exC.has(c.legacy_id));
   const newS = [...p.staff.values()].filter((s) => !exS.has(s.legacy_id));
-  const newD = p.duties.filter((d) => !exD.has(d.legacy_ref));
+  let newD = p.duties.filter((d) => !exD.has(d.legacy_ref));
+  // no duplicate duties: a sheet row that clashes with a running duty (or an earlier row) is not loaded
+  newD = await dropDuplicates(app, E, p, newD, stats.errors);
   stats.created = newC.length + newS.length + newD.length;
-  stats.updated = (p.clients.size - newC.length) + (p.staff.size - newS.length) + (p.duties.length - newD.length);
+  stats.updated = (p.clients.size - newC.length) + (p.staff.size - newS.length) + p.duties.filter((d) => exD.has(d.legacy_ref)).length;
   if (dry) return stats;
 
   const [cc, sc, dc] = await Promise.all([
@@ -228,4 +231,35 @@ export async function importDutySheet(app: App, rows: Record<string, any>[], vie
   for (let i = 0; i < s3.length; i += 100) await app.db.batch(s3.slice(i, i + 100));
   await autoPresent(app, { entityId: E, force: true }); // present by default from each duty's start
   return stats;
+}
+
+/** Same rule as the Duties form (services/dutyrules.ts), checked before anything is written so the preview shows it */
+async function dropDuplicates(app: App, E: number, p: any, list: any[], errors: string[]) {
+  const existing = await app.db.all<any>(
+    `SELECT a.id, a.duty_code, a.legacy_ref, a.shift, a.start_date, a.end_date, a.position, s.legacy_id AS s_leg, s.phone AS s_phone, s.name AS staff_name,
+       c.legacy_id AS c_leg, c.phone AS c_phone, c.name AS client_name
+     FROM assignments a JOIN staff_members s ON s.id = a.staff_member_id JOIN clients c ON c.id = a.client_id WHERE a.entity_id = ? AND a.status = 'active'`, E);
+  type R = { code: string; legacy_ref?: string; shift: string; start_date: string; end_date: string | null; position?: string | null; sLeg: string | null; sPh: string | null; cLeg: string | null; cPh: string | null; staff: string; client: string };
+  const seen: R[] = existing.map((x) => ({ code: x.duty_code, legacy_ref: x.legacy_ref, shift: x.shift, start_date: x.start_date, end_date: x.end_date, position: x.position,
+    sLeg: x.s_leg, sPh: phone10(x.s_phone), cLeg: x.c_leg, cPh: phone10(x.c_phone), staff: x.staff_name, client: x.client_name }));
+  const kept: any[] = [];
+  for (const d of list) {
+    const st = p.staff.get(d.staffKey) ?? {}, cl = p.clients.get(d.clientKey) ?? {};
+    const me: R = { code: `sheet row ${d.row}`, shift: d.shift, start_date: d.start_date, end_date: d.end_date, sLeg: st.legacy_id ?? null, sPh: phone10(st.phone), cLeg: cl.legacy_id ?? null, cPh: phone10(cl.phone), staff: st.name, client: cl.name };
+    if (d.status !== 'active') { kept.push(d); continue; }
+    const clash = seen.find((o) => {
+      if (o.legacy_ref === d.legacy_ref || !datesOverlap(me, o)) return false;
+      const person = (me.sLeg && me.sLeg === o.sLeg) || (me.sPh && me.sPh === o.sPh), client = (me.cLeg && me.cLeg === o.cLeg) || (me.cPh && me.cPh === o.cPh);
+      if (person && client) return true;
+      return shiftsClash(me.shift, o.shift) && (person || (client && !o.position));
+    });
+    if (clash) {
+      const samePerson = (me.sLeg && me.sLeg === clash.sLeg) || (me.sPh && me.sPh === clash.sPh);
+      errors.push(`⚠ Row ${d.row}: not loaded — ${samePerson ? `${me.staff} already has ${clash.code} at ${clash.client}` : `${me.client} already has ${clash.code} with ${clash.staff}`} on an overlapping shift (${clash.start_date} → ${clash.end_date ?? 'ongoing'}). Duplicate duties are not allowed; end or replace the other duty first, then import again.`);
+      continue;
+    }
+    seen.push(me);
+    kept.push(d);
+  }
+  return kept;
 }

@@ -11,7 +11,7 @@ mgr, fin, rec, field = login("manager@demo.test"), login("finance@demo.test"), l
 KKD = 1
 cl = val("SELECT id FROM clients WHERE entity_id=1 AND status='active' ORDER BY id LIMIT 1")
 mk = lambda n, ph: loc_id(post(mgr, "/m/staff", {"branch_id": KKD, "name": n, "phone": ph, "employment": "temporary", "status": "available", "verification": "verified", "daily_rate": "800", "gender": "female"}))
-duty = lambda st, start, shift="day_12h": post(mgr, "/m/duties", {"branch_id": KKD, "client_id": cl, "staff_member_id": st, "shift": shift, "start_date": start, "cycle_days": "28",
+duty = lambda st, start, shift="day_12h": post(mgr, "/m/duties", {"position": "Test carer 1", "branch_id": KKD, "client_id": cl, "staff_member_id": st, "shift": shift, "start_date": start, "cycle_days": "28",
                                                                   "client_rate": "1000", "staff_rate": "700", "status": "active", "auto_renew": "1", "billing_mode": "per_day"})
 marks = lambda a: {r["date"]: r for r in q("SELECT date, status, leave_reason, office_verified FROM attendances WHERE assignment_id=?", a)}
 
@@ -35,7 +35,8 @@ ok(marks(a1)[T]["status"] == "leave", "automatic 'present' never overwrites the 
 post(mgr, f"/duties/{a1}/leave-range", {"from": d(2), "to": d(3), "status": "present"})
 ok(marks(a1)[d(2)]["status"] == "present", "'Present (undo)' reverses part of a range")
 # staff-level: all running duties of the staff
-s2 = mk("Two Duty Nurse", "9000078002"); a2 = loc_id(duty(s2, d(-3))); a3 = loc_id(post(mgr, "/m/duties", {"branch_id": KKD, "client_id": cl, "staff_member_id": s2, "shift": "night_12h", "start_date": d(-1), "cycle_days": "28", "client_rate": "900", "staff_rate": "600", "status": "active", "auto_renew": "1", "billing_mode": "per_day"}))
+s2 = mk("Two Duty Nurse", "9000078002"); a2 = loc_id(duty(s2, d(-3))); cl2 = val("SELECT id FROM clients WHERE entity_id=1 AND status='active' AND id != ? ORDER BY id LIMIT 1", cl)
+a3 = loc_id(post(mgr, "/m/duties", {"position": "Test carer 2", "branch_id": KKD, "client_id": cl2, "staff_member_id": s2, "shift": "night_12h", "start_date": d(-1), "cycle_days": "28", "client_rate": "900", "staff_rate": "600", "status": "active", "auto_renew": "1", "billing_mode": "per_day"}))
 ok(a2 > 0 and a3 > 0, "staff member with two running duties")
 ok('action="/staff/' in mgr.get(BASE + f"/m/staff/{s2}", headers=H).text, "staff page has the from–to form")
 post(mgr, f"/staff/{s2}/leave-range", {"from": d(-1), "to": T, "status": "absent", "reason": "Fever"})

@@ -4,6 +4,7 @@ import type { App } from '../lib/app';
 import { UserError } from '../lib/app';
 import { distanceM, inr, randomToken, round2, today } from '../lib/util';
 import * as Ledger from './ledger';
+import * as Field from './field';
 
 export type BillItem = { name: string; amount: number };
 export type BillSettings = { items: BillItem[]; free_km: number; per_km: number; upi_id: string; upi_name: string };
@@ -73,6 +74,7 @@ export async function createBill(app: App, d: { client: any; patientId: number |
   const dist = await billDistance(app, d.client, d.gps);
   const tr = travel(dist.km, s);
   const serviceTotal = round2(d.items.reduce((a, x) => a + x.amount, 0));
+  if (d.gps.lat != null && d.gps.lng != null) await Field.ping(app, app.user!, { lat: d.gps.lat, lng: d.gps.lng, accuracy: d.gps.accuracy }, 'report');
   const id = await app.insert('staff_bills', {
     entity_id: d.client.entity_id, branch_id: d.client.branch_id, bill_no: await app.nextCode(d.client.entity_id, 'SB'), share_token: randomToken(18),
     client_id: d.client.id, patient_id: d.patientId, user_id: app.user!.id, staff_member_id: d.staffId, bill_date: today(),
@@ -122,3 +124,11 @@ export async function verifyBill(app: App, bill: any, d: { account_id: number; d
   await app.patch('staff_bills', bill.id, { status: 'verified', verified_by: app.user!.id, verified_at: app.now(), transaction_id: txId, office_note: d.note }, bill);
   return txId;
 }
+
+/** Private customer link for a client invoice (made the first time someone shares it) */
+export async function invoiceLink(app: App, inv: any, origin: string) {
+  let tk = inv.share_token;
+  if (!tk) { tk = randomToken(18); await app.db.run('UPDATE invoices SET share_token = ? WHERE id = ? AND share_token IS NULL', tk, inv.id); tk = (await app.db.value('SELECT share_token FROM invoices WHERE id = ?', inv.id)) ?? tk; }
+  return `${origin}/i/${tk}`;
+}
+

@@ -37,7 +37,7 @@ r.get('/care/start', auth, async (c) => {
   if (!cl) throw forbid('This client is not one of yours.');
   const p = await ensurePatient(app, cl);
   if (!p) throw new UserError('Add the patient name on the client first.');
-  return c.redirect(`/care/patients/${p.id}`);
+  return c.redirect(`/care/patients/${p.id}${c.req.query('tab') ? `?tab=${Number(c.req.query('tab'))}` : ''}`);
 });
 
 /* ---------- patient care card ---------- */

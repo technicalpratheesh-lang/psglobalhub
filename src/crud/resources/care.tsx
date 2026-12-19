@@ -18,7 +18,10 @@ import { ID_PROOF_TYPES } from '../../lib/config';
 import { idLast4 } from '../../services/importer';
 import { t, t as tt } from '../../i18n';
 import { syncPatientFromClient } from '../../services/staffapp';
+import { dutyConflicts } from '../../services/dutyrules';
 import { CarePanel } from '../../views/carepanel';
+import { ShareBox } from '../../views/sharebox';
+import { invoiceLink, waNumber } from '../../services/bills';
 
 const two = (a: any, b: any) => <>{a ?? '—'}<div class="text-xs text-slate-500">{b ?? ''}</div></>;
 
@@ -324,6 +327,7 @@ export const duties = resource({
     F.number('staff_rate', 'Staff pay per day (₹)', { required: true }),
     F.select('status', 'Status', enumOptions(['active', 'completed', 'cancelled', 'replaced']), { required: true, default: 'active' }),
     F.select('replaces_id', 'Continues duty (replacement for)', Opt.duties),
+    F.text('position', 'Second carer / position', { maxLength: 80, placeholder: 'e.g. Second carer — night help', help: 'Only when the client really needs two carers on the same shift. Duplicate duties are refused otherwise.' }),
     F.section('Plan / scheme'),
     F.text('plan_name', 'Plan name', { placeholder: 'e.g. Monthly 24-hour care', maxLength: 120 }),
     F.bool('auto_renew', 'Repeat every cycle automatically until stopped', { default: 1, help: 'The plan continues into the next month by itself. Each finished cycle gets its invoice and a draft salary automatically. Stop it any time from the duty page.' }),
@@ -357,9 +361,12 @@ export const duties = resource({
       d.client_rate ??= Math.round((Number(d.plan_amount) / Number(d.cycle_days)) * 100) / 100;
     } else if (d.client_rate === null || d.client_rate === undefined) throw new UserError('Client charge per day is required.');
     if (d.auto_renew && rec && !rec.auto_renew) Object.assign(d, { stop_reason: null, stopped_by: null, stopped_at: null });
-    if (d.status === 'active' && d.shift === '24h') {
-      const clash = await app.db.value(`SELECT id FROM assignments WHERE staff_member_id = ? AND status = 'active' AND shift = '24h' AND id != ?`, d.staff_member_id, rec?.id ?? 0);
-      if (clash) throw new UserError(`${s.name} already has an active 24-hour duty. Close it or mark it replaced first.`);
+    // no duplicate duties (same person on two overlapping shifts, or two carers on one client's shift without a position)
+    const changed = !rec || rec.status !== 'active' || rec.staff_member_id !== d.staff_member_id || rec.client_id !== d.client_id || rec.shift !== d.shift
+      || d.start_date < rec.start_date || (d.end_date ?? '9999-12-31') > (rec.end_date ?? '9999-12-31') || (rec.position && !d.position);
+    if (d.status === 'active' && changed) {
+      const problems = await dutyConflicts(app, { id: rec?.id, entity_id: d.entity_id, client_id: d.client_id, staff_member_id: d.staff_member_id, shift: d.shift, start_date: d.start_date, end_date: d.end_date, position: d.position ?? null }, d.replaces_id ? [Number(d.replaces_id)] : []);
+      if (problems.length) throw new UserError(problems);
     }
     d.service_type ??= c.service_type;
   },
@@ -561,13 +568,18 @@ export const invoices = resource({
   filters: { status: ['Status', enumOptions(['draft', 'issued', 'partly_paid', 'paid', 'cancelled'])] },
   where: (_a, q) => q.get('outstanding') ? { sql: `t.status IN ('issued','partly_paid')`, params: [] } : null,
   display: (r) => `${r.invoice_no}${r.client_name ? ' · ' + r.client_name : ''}`,
-  actions: (_a, r) => [{ label: 'Print', href: `/invoices/${r.id}/print`, blank: true }],
+  actions: (_a, r) => [{ label: 'Print', href: `/invoices/${r.id}/print`, blank: true }, ...(r.status !== 'draft' ? [{ label: 'Share / WhatsApp', href: '#share' }] : [])],
   panels: async (app, r) => {
     const payments = await app.db.all(`SELECT * FROM transactions WHERE link_type = 'invoice' AND link_id = ? ORDER BY date DESC`, r.id);
     const accounts = await Opt.accounts(app);
     const bal = r.amount - r.paid_amount;
+    const cl = await app.db.find('clients', r.client_id);
+    const ent = await app.db.find('entities', r.entity_id);
+    const link = r.status !== 'draft' ? await invoiceLink(app, r, new URL(app.c!.req.url).origin) : null;
     return (
       <div class="grid gap-4 lg:grid-cols-2">
+        {link ? <div id="share" class="lg:col-span-2"><ShareBox url={link} wa={waNumber(cl?.phone)} title={`Invoice ${r.invoice_no}`}
+          text={`${ent.name} — Invoice ${r.invoice_no} for ${cl?.name ?? ''}${r.period_start ? ` (${dmy(r.period_start)} to ${dmy(r.period_end)})` : ''}: ${inr(r.amount)}${bal > 0 ? `, balance due ${inr(bal)}` : ' — paid'}. View / pay:`} /></div> : null}
         {bal > 0 && !['cancelled', 'draft'].includes(r.status) ? (
           <form method="post" action={`/invoices/${r.id}/receive`} class="card space-y-3 p-4">
             <h2 class="font-semibold">Record payment received</h2>

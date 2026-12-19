@@ -244,3 +244,16 @@ Upload the owner-review report (with a "Full saved Daybook register" table) on D
 - **Location**: recorded only when staff check in/out, submit a report, a work entry or a bill. Live sharing stays as an optional switch in the app.
 - **Staff bills**: staff pick services from the office price list; travel = free up to N km from the branch office (straight line), then ₹X per started km (default 5 km / ₹40, per business in `/staff-bills/settings`, with the UPI ID). "Send on WhatsApp" opens WhatsApp on the staff phone with the bill and a public link `/b/<token>` (UPI pay button). Staff mark it paid (cash / UPI + reference or screenshot); the office checks the money arrived and records it — a draft Day book receipt linked to the bill. Rejecting that receipt sends the bill back for verification.
 - Branch office locations (Branches & zones → Latitude/Longitude) are needed for the travel charge.
+
+## No duplicate duties (Dec 2026)
+- A running duty is refused (Duties form, open-duty approval, Excel duty-sheet import) when its dates overlap another running duty and:
+  - it is the same nurse at the same home (any shifts) — a duplicate; or
+  - it is the same nurse at another home on an overlapping shift (24 h = day + night; hourly never clashes); or
+  - the client already has a nurse on that shift and the new duty has no **Second carer / position** written.
+- The same person is also matched by mobile number across two staff records, and the same client by phone across two client records.
+- Replacing a nurse ("Replace staff" / replacement for) is not a clash: the old duty is closed.
+- The import skips clashing rows with a ⚠ warning in the preview; nothing half-loads.
+- **Duty review** (`/duty-review`, Care operations) lists clashing running duties already in the system, grouped: same duty twice, one nurse in two places, two carers on one shift. Per duty: *End here* (last day + reason), *Cancel as duplicate* (only when no invoices/salaries; removes its automatic attendance), or *Keep — save position*. Nothing is deleted; decisions are in the audit log. The dashboard warns while any group remains.
+- Side menu redesigned: light, icon section headers (open state remembered), business chip, user at the bottom, shrink-to-icons button (desktop).
+- **Sharing client invoices:** each invoice page has *WhatsApp* (to the client's number, with amount, balance and link), *Share…* (the phone's share list: SMS, Gmail, Telegram…) and *Copy link*. The link `/i/<token>` shows the invoice with the balance, a UPI pay button (business UPI ID from Staff bills settings) and Print / Save PDF. Staff bills have the same Share… / Copy link under "Other ways to share".
+- Staff app: nurses see a reminder when today's visit report is missing; internal staff can fill a new day with **Same as my last entry**.

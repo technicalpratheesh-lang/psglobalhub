@@ -28,6 +28,7 @@ export const MENU: MenuSection[] = [
     { key: 'staff', href: '/m/staff', icon: 'stethoscope', label: 'Staff / nurses', can: (a) => a.can('care'), kinds: care },
     { key: 'duties', href: '/m/duties', icon: 'calendar-check', label: 'Duties', can: (a) => a.can('care'), kinds: care },
     { key: 'match', href: '/match', icon: 'user-search', label: 'Find a nurse', can: (a) => a.can('care'), kinds: care },
+    { key: 'duty_review', href: '/duty-review', icon: 'copy-x', label: 'Duty review', can: (a) => a.can('care'), kinds: care },
     { key: 'open_duties', href: '/open-duties', icon: 'briefcase-medical', label: 'Open duties', can: (a) => a.can('care'), kinds: care },
     { key: 'attendance', href: '/attendance-board', icon: 'clipboard-check', label: 'Attendance board', can: (a) => a.can('care'), kinds: care },
     { key: 'care_reports', href: '/care-reports', icon: 'heart-pulse', label: 'Care reports', can: (a) => a.can('care'), kinds: care },

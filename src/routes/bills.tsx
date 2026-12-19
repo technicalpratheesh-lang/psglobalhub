@@ -11,6 +11,7 @@ import { BarePage } from '../views/layout';
 import { canReachClient, ensurePatient, myStaff, readGps, upload } from '../services/staffapp';
 import { billDistance, billSettings, createBill, parsePriceList, readItems, saveBillSettings, travel, upiLink, verifyBill, waNumber, whatsappText } from '../services/bills';
 import { gpsScript } from '../views/careforms';
+import { ShareBox } from '../views/sharebox';
 import { t } from '../i18n';
 
 const r = router();
@@ -145,6 +146,9 @@ r.get('/bills/:id{[0-9]+}', auth, async (c) => {
           <button class="btn w-full !bg-[#25D366] !py-3 text-white" disabled={!wa}><i data-lucide="message-circle" class="mr-1 inline h-5 w-5"></i>{t('Send on WhatsApp')}<span class="block text-[11px] font-normal">വാട്ട്‌സ്ആപ്പിൽ അയക്കുക</span></button>
           <p class="mt-2 text-center text-xs text-slate-500">{wa ? t('Opens WhatsApp on your phone with the bill and a link for the customer.') : t('This customer has no valid phone number. Ask the office to add it.')}{b.share_count ? ` · ${t('sent {n} time(s)', { n: b.share_count })}` : ''}</p>
         </form>) : null}
+      {b.status !== 'cancelled' ? await (async () => { const ent = await app.db.find('entities', b.entity_id); const link = `${new URL(c.req.url).origin}/b/${b.share_token}`;
+        return <details class="card p-4"><summary class="cursor-pointer text-sm font-medium text-teal-700">{t('Other ways to share (SMS, email, copy link)')}</summary><div class="mt-3">
+          <ShareBox url={link} text={`${ent.name} — Bill ${b.bill_no}: ${inr(b.total)}`} wa={waNumber(b.client_phone)} title={`Bill ${b.bill_no}`} /></div></details>; })() : null}
       {own && b.status === 'unpaid' ? (
         <form method="post" action={`/bills/${b.id}/paid`} enctype="multipart/form-data" class="card space-y-3 p-4">
           <div class="font-semibold">{t('Customer paid?')} · പണം ലഭിച്ചോ?</div>
@@ -373,6 +377,45 @@ r.post('/staff-bills/settings', need('staff.approve', 'finance'), async (c) => {
   if (upi && !/^[A-Za-z0-9._-]{2,}@[A-Za-z]{2,}$/.test(upi)) throw new UserError('UPI ID looks wrong (example: business@okaxis).');
   await saveBillSettings(app, ws.id, { items: parsePriceList(String(f.get('items') ?? '')), free_km: freeKm, per_km: perKm, upi_id: upi, upi_name: String(f.get('upi_name') ?? '').trim().slice(0, 60) });
   return app.back({ ok: 'Bill settings saved.' });
+});
+
+/* ============================ client invoices: share link ============================ */
+r.get('/i/:token', async (c) => {
+  const app = c.get('app');
+  const tk = c.req.param('token');
+  if (!/^[A-Za-z0-9_-]{16,40}$/.test(tk)) throw notFound();
+  const inv = await app.db.first('SELECT i.*, c.name AS client_name, c.address, c.patient_name FROM invoices i JOIN clients c ON c.id = i.client_id WHERE i.share_token = ?', tk);
+  if (!inv || inv.status === 'draft') throw notFound();
+  const ent = await app.db.find('entities', inv.entity_id);
+  const s = await billSettings(app, inv.entity_id);
+  const bal = Math.max(0, Number(inv.amount) - Number(inv.paid_amount));
+  const upi = bal > 0 && inv.status !== 'cancelled' ? upiLink(s, { total: bal, bill_no: inv.invoice_no }, ent.name) : null;
+  c.header('Cache-Control', 'no-store'); c.header('X-Robots-Tag', 'noindex');
+  return c.html(
+    <BarePage title={`Invoice ${inv.invoice_no}`} appName={ent.name} lang={app.lang}>
+      <div class="mx-auto max-w-md p-4">
+        <div class="card overflow-hidden">
+          <div class="p-5 text-white" style={`background:${ent.color}`}><div class="text-xl font-bold">{ent.name}</div><div class="text-xs opacity-90">{ent.address}</div><div class="text-xs opacity-90">{ent.phone}{ent.gstin ? ` · GSTIN ${ent.gstin}` : ''}</div></div>
+          <div class="p-5">
+            <div class="flex justify-between text-sm"><span>Invoice <b>{inv.invoice_no}</b></span><span>{dmy(inv.created_at)}</span></div>
+            <div class="mt-1 text-sm">{inv.client_name}{inv.patient_name ? ` · Patient: ${inv.patient_name}` : ''}</div>
+            <table class="tbl mt-4 w-full text-sm">
+              <tr><td>Care service{inv.period_start ? <div class="text-xs text-slate-500">{dmy(inv.period_start)} to {dmy(inv.period_end)}</div> : null}</td><td class="text-right">{inv.days ? `${inv.days} days × ${inr(inv.rate)}` : ''}</td></tr>
+              <tr><td class="font-semibold">Total</td><td class="text-right text-lg font-bold">{inr(inv.amount)}</td></tr>
+              <tr><td>Received</td><td class="text-right">{inr(inv.paid_amount)}</td></tr>
+              <tr><td class="font-semibold">Balance due</td><td class="text-right text-xl font-bold">{inr(bal)}</td></tr>
+            </table>
+            {inv.notes ? <p class="mt-2 text-sm text-slate-600">{inv.notes}</p> : null}
+            <div class="mt-4 rounded-xl p-3 text-center text-sm font-medium" style={inv.status === 'cancelled' ? 'background:#f1f5f9' : bal > 0 ? 'background:#fff3d9;color:#795619' : 'background:#e4f4ec;color:#145c3c'}>
+              {inv.status === 'cancelled' ? 'This invoice was cancelled.' : bal > 0 ? `Due ${inv.due_on ? 'by ' + dmy(inv.due_on) : ''} · പണമടയ്ക്കാനുണ്ട്` : 'Paid — thank you · നന്ദി'}</div>
+            {upi ? <a href={upi} class="btn btn-p mt-3 w-full !py-3">Pay {inr(bal)} by UPI · UPI വഴി അടയ്ക്കുക</a> : null}
+            {upi ? <p class="mt-2 text-center text-xs text-slate-500">UPI ID: {s.upi_id}. Please quote {inv.invoice_no} and send the screenshot to our office.</p> : null}
+            <button onclick="window.print()" class="btn btn-g mt-3 w-full">Print / Save PDF</button>
+          </div>
+        </div>
+      </div>
+    </BarePage>,
+  );
 });
 
 export default r;

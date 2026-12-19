@@ -11,7 +11,7 @@ mgr = login("manager@demo.test")
 KKD = 1
 cl = val("SELECT id FROM clients WHERE entity_id=1 AND status='active' ORDER BY id LIMIT 1")
 mk = lambda n, ph: loc_id(post(mgr, "/m/staff", {"branch_id": KKD, "name": n, "phone": ph, "employment": "temporary", "status": "available", "verification": "verified", "daily_rate": "800", "gender": "female"}))
-duty = lambda st, start: loc_id(post(mgr, "/m/duties", {"branch_id": KKD, "client_id": cl, "staff_member_id": st, "shift": "day_12h", "start_date": start, "cycle_days": "28",
+duty = lambda st, start: loc_id(post(mgr, "/m/duties", {"position": "Test carer 1", "branch_id": KKD, "client_id": cl, "staff_member_id": st, "shift": "day_12h", "start_date": start, "cycle_days": "28",
                                                         "client_rate": "1000", "staff_rate": "700", "status": "active", "auto_renew": "1", "billing_mode": "per_day"}))
 marks = lambda a: {r["date"]: r for r in q("SELECT date, status, notes, office_verified FROM attendances WHERE assignment_id=?", a)}
 
@@ -55,7 +55,7 @@ ok(row["status"] == "completed" and row["end_date"] == d(-1) and "Emergency exit
 ok(T not in marks(a2), "no mark for days after the exit")
 ok(val("SELECT level FROM alerts WHERE dedupe_key=?", f"exit-{a2}") == "critical", "critical alert for the office")
 s3 = mk("Replacement Nurse", "9000077003")
-a3 = loc_id(post(mgr, "/m/duties", {"branch_id": KKD, "client_id": cl, "staff_member_id": s3, "shift": "day_12h", "start_date": T, "cycle_days": "28", "client_rate": "1000", "staff_rate": "700", "status": "active", "auto_renew": "1", "billing_mode": "per_day"}))
+a3 = loc_id(post(mgr, "/m/duties", {"position": "Test carer 2", "branch_id": KKD, "client_id": cl, "staff_member_id": s3, "shift": "day_12h", "start_date": T, "cycle_days": "28", "client_rate": "1000", "staff_rate": "700", "status": "active", "auto_renew": "1", "billing_mode": "per_day"}))
 ok(a3 > 0 and marks(a3).get(T, {}).get("status") == "present", "replacement duty is present from its first day")
 
 print("4. Daybook report import (.md)")

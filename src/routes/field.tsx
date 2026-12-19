@@ -30,6 +30,7 @@ r.get('/field', auth, async (c) => {
   const internal = st?.staff_type === 'internal' && st.approval === 'approved';
   const todayLog = internal ? await app.db.first('SELECT * FROM work_logs WHERE staff_member_id = ? AND date = ?', st!.id, today()) : null;
   const month = internal ? summarise(await monthDays(app, st, today())) : null;
+  const reportedToday = duty ? await app.db.value(`SELECT id FROM patient_visits WHERE user_id = ? AND client_id = ? AND visit_at >= ? LIMIT 1`, u.id, duty.client_id, today()) : 1;
   const updates = await app.db.all(`SELECT * FROM alerts WHERE user_id = ? AND created_at >= ? ORDER BY id DESC LIMIT 5`, u.id, nowUtc(new Date(Date.now() - 14 * 86400_000)));
   const gps = (extra = '') => <><input type="hidden" name="lat" /><input type="hidden" name="lng" />{extra ? <input type="hidden" name="accuracy" /> : null}</>;
   const Tile = ({ href, icon, text, sub }: { href: string; icon: string; text: string; sub?: string }) => (
@@ -66,6 +67,7 @@ r.get('/field', auth, async (c) => {
             <form method="post" action="/field/check-out" class="gps-form">{gps()}
               <button class="btn btn-g w-full" disabled={!todayAtt?.check_in_at || !!todayAtt?.check_out_at}>{todayAtt?.check_out_at ? `${t('Checked out')} ${timeIst(todayAtt.check_out_at)}` : t('Check out')}</button></form>
           </div>
+          {!reportedToday ? <a href={`/care/start?client_id=${duty.client_id}&tab=1`} class="mt-3 flex items-center gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900"><i data-lucide="clipboard-plus" class="h-5 w-5 shrink-0"></i><span>{t('No visit report for today yet. Tap to record BP, sugar and care given.')}<span class="block text-xs">ഇന്നത്തെ വിസിറ്റ് റിപ്പോർട്ട് ഇതുവരെ നൽകിയിട്ടില്ല.</span></span></a> : null}
           <div class="mt-3 grid grid-cols-2 gap-3">
             <a href={`/care/start?client_id=${duty.client_id}`} class="btn btn-g w-full text-sm">{t('Patient care card')}<span class="block text-[11px] font-normal">പേഷ്യന്റ് കെയർ കാർഡ്</span></a>
             <a href={`/care/assess/new?client_id=${duty.client_id}`} class="btn btn-g w-full text-sm">{t('Care assessment')}<span class="block text-[11px] font-normal">വിലയിരുത്തൽ</span></a>

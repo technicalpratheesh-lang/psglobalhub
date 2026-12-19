@@ -17,11 +17,31 @@ html[lang=ml] body,html[lang=ta] body{line-height:1.6}
 [x-cloak]{display:none!important}
 @media (min-width:640px){.sm\\:hidden{display:none!important}}@media (min-width:768px){.md\\:hidden{display:none!important}}@media (min-width:1024px){.lg\\:hidden{display:none!important}}
 .form-sec{background:#f7f9fc;border-color:#eef2f6}html.dark .form-sec{background:#0f1828!important;border-color:#1f2b42!important}
-.brand-side{background:linear-gradient(180deg,#0b2a4a 0%,#0a2340 60%,#081c33 100%)}.brand-bar{background:linear-gradient(90deg,#0b2a4a,#0f4c75)}
-.nav-a{display:flex;align-items:center;gap:.65rem;padding:.46rem .75rem;border-radius:.6rem;font-size:.86rem;color:#c3d3e6;transition:background .15s,color .15s}.nav-a:hover{background:rgba(255,255,255,.07);color:#fff}
-.nav-a.on{background:linear-gradient(90deg,var(--brand),var(--brand-d));color:#fff;box-shadow:0 4px 14px -6px rgba(20,163,139,.7)}.nav-a svg{width:16px;height:16px;flex-shrink:0}
-.nav-h{display:flex;align-items:center;justify-content:space-between;width:100%;padding:.85rem .75rem .3rem;font-size:.66rem;letter-spacing:.09em;text-transform:uppercase;color:#7b97b7;cursor:pointer;list-style:none}.nav-h::-webkit-details-marker{display:none}
-details[open]>.nav-h .chev{transform:rotate(90deg)}.nav-h .chev{transition:transform .2s;width:12px;height:12px}
+.brand-bar{background:linear-gradient(90deg,#0b2a4a,#0f4c75)}
+/* ---------- side menu: light, simple; icon headers; shrinks to an icon rail on desktop ---------- */
+.side{background:#fff;border-right:1px solid #e6ebf1;--ws:#14a38b}
+.side-search{width:100%;border:1px solid #e3e9f0;border-radius:.7rem;background:#f6f8fb;padding:.5rem .7rem .5rem 2.1rem;font-size:.85rem;color:#0f172a;outline:none;transition:border-color .15s,background .15s}.side-search:focus{background:#fff;border-color:var(--ws)}
+.nav-a{position:relative;display:flex;align-items:center;gap:.7rem;padding:.5rem .7rem;border-radius:.65rem;font-size:.875rem;font-weight:500;color:#475569;transition:background .15s,color .15s}
+.nav-a:hover{background:#f1f5f9;color:#0f172a}.nav-a svg{width:18px;height:18px;flex-shrink:0;color:#94a3b8;transition:color .15s}.nav-a:hover svg{color:#475569}
+.nav-a.on{background:color-mix(in srgb,var(--ws) 11%,#fff);color:color-mix(in srgb,var(--ws) 80%,#000);font-weight:600}.nav-a.on svg{color:var(--ws)}
+.nav-a.on::before{content:'';position:absolute;left:-.75rem;top:.45rem;bottom:.45rem;width:3px;border-radius:0 3px 3px 0;background:var(--ws)}
+.nav-badge{margin-left:auto;min-width:1.25rem;border-radius:999px;padding:0 .4rem;text-align:center;font-size:.68rem;font-weight:700;line-height:1.15rem;color:#fff;background:#f59e0b}
+.nav-h{display:flex;align-items:center;gap:.6rem;width:100%;margin-top:.35rem;padding:.5rem .7rem;border-radius:.65rem;font-size:.8rem;font-weight:600;color:#334155;cursor:pointer;list-style:none;user-select:none}.nav-h:hover{background:#f6f8fb}
+.nav-h::-webkit-details-marker{display:none}.nav-h>svg:first-child{width:18px;height:18px;color:#64748b}.nav-h .chev{margin-left:auto;width:14px;height:14px;color:#94a3b8;transition:transform .2s}details[open]>.nav-h .chev{transform:rotate(90deg)}
+.nav-sub{margin:.1rem 0 .2rem 1.05rem;padding-left:.55rem;border-left:1px solid #e6ebf1}.nav-sub .nav-a{padding:.4rem .6rem;font-size:.84rem}.nav-sub .nav-a.on::before{left:-.62rem}
+.side-ws{display:flex;align-items:center;gap:.55rem;border-radius:.7rem;padding:.5rem .65rem;background:color-mix(in srgb,var(--ws) 9%,#fff);border:1px solid color-mix(in srgb,var(--ws) 22%,#fff)}
+.side-user{display:flex;align-items:center;gap:.6rem;border-radius:.7rem;padding:.45rem .5rem}.side-user:hover{background:#f6f8fb}
+@media (min-width:1024px){
+  html.nav-mini .side{width:4.6rem}html.nav-mini .side .nav-label,html.nav-mini .side .chev,html.nav-mini .side .nav-badge,html.nav-mini .side .side-hide{display:none!important}
+  html.nav-mini .side .nav-a,html.nav-mini .side .nav-h{justify-content:center;padding:.55rem}html.nav-mini .side .nav-sub{margin:0;padding:0;border:0}
+  html.nav-mini .side .nav-h{pointer-events:none;margin-top:.5rem;height:1px;padding:0;background:#e6ebf1;border-radius:0}html.nav-mini .side .nav-h svg{display:none}
+  html.nav-mini .side details>.nav-sub{display:block!important}html.nav-mini .side .side-ws,html.nav-mini .side .side-user{justify-content:center}
+  html.nav-mini .side .nav-a.on::before{left:-.55rem}html.nav-mini .side .mini-flip{transform:rotate(180deg)}
+}
+html.dark .side{background:#0d1626;border-color:#1c2940}html.dark .side-search{background:#111c2f;border-color:#22314b;color:#e6edf7}
+html.dark .nav-a{color:#b7c4d6}html.dark .nav-a:hover,html.dark .nav-h:hover,html.dark .side-user:hover{background:#16233a;color:#fff}html.dark .nav-h{color:#d5deea}
+html.dark .nav-a.on{background:color-mix(in srgb,var(--ws) 22%,#0d1626);color:#fff}html.dark .nav-sub{border-color:#1f2d47}
+html.dark .side-ws{background:color-mix(in srgb,var(--ws) 16%,#0d1626);border-color:color-mix(in srgb,var(--ws) 35%,#0d1626)}
 .inp{width:100%;border:1px solid #d5dde8;border-radius:.6rem;padding:.55rem .7rem;font-size:.875rem;background:#fff;color:#0f172a;transition:border-color .15s,box-shadow .15s}.inp:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 3px rgba(20,163,139,.18)}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:.4rem;border-radius:.6rem;padding:.52rem .95rem;font-size:.875rem;font-weight:500;transition:background .15s,box-shadow .15s,transform .05s;white-space:nowrap}.btn:active{transform:scale(.98)}.btn svg{width:16px;height:16px}.btn:disabled{opacity:.5}
 .btn-p{background:linear-gradient(180deg,#139a83,#0f8572);color:#fff;box-shadow:0 1px 2px rgba(0,0,0,.08),inset 0 1px 0 rgba(255,255,255,.12)}.btn-p:hover{background:#0e7a68}
@@ -149,11 +169,16 @@ export function Layout({ app, title, children, head, scripts, unread = 0, pendin
   const a = app.access;
   const path = app.c?.req.path ?? '/';
   const isOn = (href: string) => (href === '/' ? path === '/' : path === href || path.startsWith(href + '/') || (href.startsWith('/m/') && path.startsWith(href)));
-  const link = ([href, icon, text]: NavItem) => <a href={href} class={`nav-a ${isOn(href) ? 'on' : ''}`}><i data-lucide={icon}></i><span class="truncate">{t(text)}</span></a>;
-  const section = (title: string, items: NavItem[]) => (
-    <details open={items.some(([h]) => isOn(h)) || undefined} class="group">
-      <summary class="nav-h"><span>{t(title)}</span><i data-lucide="chevron-right" class="chev"></i></summary>
-      <div class="space-y-0.5">{items.map(link)}</div>
+  const badge = (href: string) => (href === '/finance/approvals' && pending ? pending : href === '/alerts' && unread ? unread : 0);
+  const link = ([href, icon, text]: NavItem) => (
+    <a href={href} title={t(text)} class={`nav-a ${isOn(href) ? 'on' : ''}`}><i data-lucide={icon}></i><span class="nav-label truncate">{t(text)}</span>
+      {badge(href) ? <span class="nav-badge" style={href === '/alerts' ? 'background:#e11d48' : ''}>{badge(href) > 99 ? '99+' : badge(href)}</span> : null}</a>
+  );
+  const SEC_ICON: Record<string, string> = { 'Care operations': 'heart-handshake', 'DearCare Academy': 'graduation-cap', 'Front office': 'phone', Finance: 'wallet-cards', Payroll: 'banknote', Reports: 'chart-column', 'Academy website': 'globe', Organisation: 'building-2' };
+  const section = (title: string, items: NavItem[], first: boolean) => (
+    <details open={items.some(([h]) => isOn(h)) || first || undefined} data-k={title} class="nav-sec">
+      <summary class="nav-h" title={t(title)}><i data-lucide={SEC_ICON[title] ?? 'folder'}></i><span class="nav-label">{t(title)}</span><i data-lucide="chevron-right" class="chev"></i></summary>
+      <div class="nav-sub space-y-0.5">{items.map(link)}</div>
     </details>
   );
   const ws = a.workspace;
@@ -202,31 +227,44 @@ export function Layout({ app, title, children, head, scripts, unread = 0, pendin
     <html lang={app.lang} class={`h-full bg-slate-50 ${app.theme === 'dark' ? 'dark' : ''}`}>
       <Head title={title} app={app} head={head} />
       <body class="h-full text-slate-800" x-data="{nav:false}">
+        {raw(`<script>try{if(localStorage.getItem('navMini')==='1')document.documentElement.classList.add('nav-mini')}catch(e){}
+function chMini(){var h=document.documentElement;h.classList.toggle('nav-mini');try{localStorage.setItem('navMini',h.classList.contains('nav-mini')?'1':'0')}catch(e){}}
+addEventListener('DOMContentLoaded',function(){document.querySelectorAll('aside details[data-k]').forEach(function(d){var k='navSec:'+d.dataset.k,v=null;try{v=localStorage.getItem(k)}catch(e){}
+if(v==='1')d.open=true;if(v==='0'&&!d.querySelector('.on'))d.open=false;d.addEventListener('toggle',function(){try{localStorage.setItem(k,d.open?'1':'0')}catch(e){}})})});</script>`)}
         <div class="min-h-full lg:flex">
-          <aside x-bind:class="nav?'translate-x-0':'-translate-x-full'" class="fixed inset-y-0 left-0 z-40 flex w-[17rem] -translate-x-full transform flex-col brand-side transition lg:sticky lg:top-0 lg:h-screen lg:translate-x-0">
-            <a href="/" class="flex items-center gap-3 border-b border-white/10 px-4 py-4">
-              <span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white p-1 shadow"><img src="/brand/logo-mark.webp" alt="" class="h-full w-full object-contain" /></span>
-              <span class="leading-tight"><span class="block text-[15px] font-bold tracking-wide text-white">PSGLOBAL<span class="text-[#2dd4bf]">HUB</span></span><span class="block text-[10px] uppercase tracking-[.14em] text-[#8fb3d6]">{t(app.env.APP_TAGLINE ?? 'Centralised ERP Platform')}</span></span>
-            </a>
+          <aside x-bind:class="nav?'translate-x-0':'-translate-x-full'" class="side fixed inset-y-0 left-0 z-40 flex w-[16.5rem] -translate-x-full transform flex-col transition-[transform,width] duration-200 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0" style={`--ws:${wsColor}`}>
+            <div class="flex items-center gap-2.5 px-4 pb-3 pt-4">
+              <a href="/" class="flex min-w-0 items-center gap-2.5">
+                <img src="/brand/logo-mark.webp" alt="" class="h-9 w-9 shrink-0 rounded-xl" />
+                <span class="nav-label leading-tight"><span class="block text-[15px] font-extrabold tracking-wide text-slate-900 dark:text-white">PSGLOBAL<span style="color:var(--ws)">HUB</span></span><span class="block truncate text-[10px] font-medium uppercase tracking-[.12em] text-slate-400">{t(app.env.APP_TAGLINE ?? 'Centralised ERP Platform')}</span></span>
+              </a>
+              <button type="button" class="ml-auto rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 lg:hidden" {...{ '@click': 'nav=false' }} aria-label={t('Close')}><i data-lucide="x" class="h-5 w-5"></i></button>
+            </div>
             {ws ? (
-              <div class="mx-3 mt-3 rounded-xl px-3 py-2.5 text-white shadow-inner" style={`background:linear-gradient(135deg,${wsColor},${wsColor}cc)`}>
-                <div class="text-[10px] uppercase tracking-[.14em] opacity-80">{t('Workspace')}</div>
-                <div class="truncate text-[15px] font-semibold">{ws.name}</div>
-                {multi ? <div class="mt-0.5 text-[11px] opacity-80">{t('Separate books, reports and staff')}</div> : null}
+              <div class="px-3">
+                <div class="side-ws" title={ws.name}>
+                  <span class="h-2.5 w-2.5 shrink-0 rounded-full" style="background:var(--ws)"></span>
+                  <span class="nav-label min-w-0"><span class="block truncate text-[13px] font-semibold text-slate-800 dark:text-white">{ws.name}</span>{a.scopeBranchId ? <span class="block truncate text-[11px] text-slate-500">{a.branchById(a.scopeBranchId)?.name}</span> : a.openBranches.length > 1 ? <span class="block text-[11px] text-slate-500">{t('All branches')}</span> : null}</span>
+                </div>
               </div>
             ) : null}
             {canSearch ? (
-              <form method="get" action="/search" role="search" class="relative mx-3 mt-3">
-                <i data-lucide="search" class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/50"></i>
-                <input id="gsearch" name="q" autocomplete="off" aria-label={t('Search')} placeholder={t('Search people, duties…  /')}
-                  class="w-full rounded-lg border border-white/10 bg-white/10 py-2 pl-9 pr-3 text-sm text-white placeholder-white/50 outline-none focus:border-teal-400 focus:bg-white/15" />
+              <form method="get" action="/search" role="search" class="side-hide relative mx-3 mt-3">
+                <i data-lucide="search" class="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"></i>
+                <input id="gsearch" name="q" autocomplete="off" aria-label={t('Search')} placeholder={t('Search people, duties…  /')} class="side-search" />
               </form>
             ) : null}
-            <nav class="flex-1 space-y-0.5 overflow-y-auto p-3 pb-6">
-              {visibleMenu(a).map((sec) => sec.title ? section(sec.title, sec.items.map((x) => [x.href, x.icon, x.label] as NavItem)) : sec.items.map((x) => link([x.href, x.icon, x.label])))}
-              {a.isOwner && ws ? <a href={`/entities/${ws.id}/menu`} class="nav-a mt-2 opacity-70"><i data-lucide="sliders-horizontal"></i><span class="truncate">{t('Menu tabs for {name}', { name: ws.code })}</span></a> : null}
+            <nav class="flex-1 space-y-0.5 overflow-y-auto px-3 pb-4 pt-3">
+              {(() => { let n = 0; return visibleMenu(a).map((sec) => sec.title ? section(sec.title, sec.items.map((x) => [x.href, x.icon, x.label] as NavItem), n++ === 0) : <div class="space-y-0.5">{sec.items.map((x) => link([x.href, x.icon, x.label]))}</div>); })()}
+              {a.isOwner && ws ? <a href={`/entities/${ws.id}/menu`} title={t('Customise this menu')} class="nav-a mt-3 !text-xs !font-normal opacity-70"><i data-lucide="sliders-horizontal"></i><span class="nav-label truncate">{t('Customise menu for {name}', { name: ws.code })}</span></a> : null}
             </nav>
-            <div class="border-t border-white/10 p-3 text-[11px] text-[#7b97b7]">PSGlobalHub · {t('Centralised ERP Platform')}</div>
+            <div class="flex items-center gap-1 border-t border-slate-100 p-2 dark:border-slate-800">
+              <a href="/password" class="side-user min-w-0 flex-1" title={`${u.name} · ${roleName}`}>
+                <span class="grid h-8 w-8 shrink-0 place-items-center rounded-full font-semibold text-white" style="background:var(--ws)">{u.name.slice(0, 1).toUpperCase()}</span>
+                <span class="nav-label min-w-0 leading-tight"><span class="block truncate text-[13px] font-semibold text-slate-800 dark:text-white">{u.name}</span><span class="block truncate text-[11px] text-slate-500">{roleName}</span></span>
+              </a>
+              <button type="button" onclick="chMini()" class="hidden rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700 lg:block" title={t('Shrink / expand menu')} aria-label={t('Shrink / expand menu')}><i data-lucide="panel-left-close" class="mini-flip h-[18px] w-[18px]"></i></button>
+            </div>
           </aside>
           <div x-show="nav" x-cloak {...{ '@click': 'nav=false' }} class="fixed inset-0 z-30 bg-black/40 backdrop-blur-sm lg:hidden"></div>
 

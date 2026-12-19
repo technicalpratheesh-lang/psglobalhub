@@ -1,9 +1,9 @@
 """Nurse sign-up + approval, open duties, internal staff daily work + monthly salary, care forms (assessment + patient
 care card) with patient IDs, GPS checks, staff bills (distance charge, WhatsApp, payment verification).
 Fictitious data only. Usage: DEV_STATE=../devstate python3 tests/staff_app_test.py"""
-import base64, json, os, re, sys, urllib.parse
+import base64, json, os, re, sys, urllib.parse, sqlite3
 sys.path.insert(0, os.path.dirname(__file__))
-from flows_lib import BASE, H, q, one, val, ok, login, post, loc_id, today, summary  # noqa: E402
+from flows_lib import BASE, H, q, one, val, ok, login, post, loc_id, today, summary, DBF  # noqa: E402
 import requests
 
 T = today()
@@ -226,6 +226,23 @@ ok("Paid — thank you" in requests.get(BASE + f"/b/{b['share_token']}").text, "
 post(mgr, f"/transactions/{tx['id']}/reject", {"reason": "Wrong account"})
 ok(val("SELECT status FROM staff_bills WHERE id=?", b["id"]) == "reported", "rejecting the receipt sends the bill back for verification")
 ok(post(pub, f"/staff-bills/{b['id']}/verify", {"account_id": acc, "date": T}).status_code == 403, "staff cannot verify their own bill")
+
+print("5b. Invoice sharing")
+con = sqlite3.connect(DBF)
+con.execute("INSERT INTO invoices (entity_id, branch_id, client_id, invoice_no, period_start, period_end, days, rate, amount, paid_amount, due_on, status) VALUES (1, 1, ?, 'TATA-INV-TEST1', ?, ?, 10, 1500, 15000, 5000, ?, 'issued')", (cl, d(-10), d(-1), T))
+con.commit(); con.close()
+inv = val("SELECT id FROM invoices WHERE invoice_no='TATA-INV-TEST1'")
+pg = fin.get(BASE + f"/m/invoices/{inv}").text
+m = re.search(r'href="(https://wa\.me/[^"]+)"', pg)
+msg = urllib.parse.unquote(m.group(1)) if m else ""
+tok = val("SELECT share_token FROM invoices WHERE id=?", inv)
+ok(msg.startswith("https://wa.me/919000079001?text=") and "TATA-INV-TEST1" in msg and "balance due ₹10,000" in msg and f"/i/{tok}" in msg, "invoice page: WhatsApp to the client's number with the amount, balance and link")
+ok("Share…" in pg and "Copy link" in pg, "Share… (any app) and Copy link buttons")
+ipub = requests.get(BASE + f"/i/{tok}").text
+ok("TATA-INV-TEST1" in ipub and "Balance due" in ipub and "am=10000.00" in ipub, "customer invoice link: balance and UPI pay for the balance (no login)")
+fin.get(BASE + f"/m/invoices/{inv}")
+ok(val("SELECT share_token FROM invoices WHERE id=?", inv) == tok, "the link stays the same")
+ok(requests.get(BASE + "/i/notarealtokenxxxxxxxx").status_code == 404, "unknown invoice link is not found")
 
 print("6. Staff app pages")
 for u in ["/field", "/jobs", "/my-reports", "/me", "/bills", "/bills/new"]:

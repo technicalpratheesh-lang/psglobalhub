@@ -7,6 +7,7 @@ import { homePath } from '../lib/auth';
 import { addDays, dmy, label, today } from '../lib/util';
 import { LIVE, missingCountSql } from '../lib/completeness';
 import { autoPresent } from '../services/autopresent';
+import { OVERLAP } from '../services/dutyrules';
 
 const r = router();
 const OFFICE = ['owner', 'entity_admin', 'branch_manager', 'finance', 'reception', 'care_coordinator'];
@@ -43,12 +44,17 @@ r.get('/app', auth, async (c) => {
     app.db.first<any>(`SELECT id FROM staff_members WHERE user_id = ? AND staff_type = 'internal' AND approval = 'approved'`, u.id),
   ]);
   const billsToVerify = canCare || fin ? await n(`SELECT COUNT(*) FROM staff_bills t WHERE t.status = 'reported' AND $S`, s) : 0;
+  const [clashes, applicants] = canCare ? await Promise.all([
+    n(`SELECT (SELECT COUNT(*) FROM assignments t JOIN assignments b ON b.staff_member_id = t.staff_member_id AND b.status = 'active' AND b.id > t.id WHERE t.status = 'active' AND $S AND ${OVERLAP})`, s),
+    n(`SELECT COUNT(*) FROM duty_applications x JOIN open_duties t ON t.id = x.open_duty_id WHERE x.status = 'applied' AND t.status = 'open' AND $S`, s),
+  ]) : [0, 0];
   type Tile = [string, string, string, number | null, string]; // href, icon, label, badge, tone
   const tiles: Tile[] = [];
   if (canCare) tiles.push(['/attendance-board', 'clipboard-check', 'Attendance today', absentToday || null, 'amber'], ['/m/duties?status=active', 'calendar-check', 'Running duties', duties, 'teal'],
     ['/m/duties/new', 'calendar-plus', 'New duty', null, 'teal'], ['/match', 'user-search', 'Find a nurse', null, 'teal'],
     ['/m/clients', 'users', 'Clients', null, 'slate'], ['/m/staff', 'stethoscope', 'Staff / nurses', null, 'slate'], ['/complete-details', 'user-check', 'Complete details', incomplete || null, 'amber'],
-    ['/care-reports', 'heart-pulse', 'Care reports', reports || null, 'amber'], ['/open-duties', 'briefcase-medical', 'Open duties', null, 'teal']);
+    ['/care-reports', 'heart-pulse', 'Care reports', reports || null, 'amber'], ['/open-duties', 'briefcase-medical', 'Open duties', applicants || null, 'amber']);
+  if (canCare && clashes) tiles.unshift(['/duty-review', 'copy-x', 'Duty review', clashes, 'amber']);
   if (canCare || fin) tiles.push(['/staff-bills', 'receipt', 'Staff bills', billsToVerify || null, 'amber']);
   if (apr) tiles.push(['/staff-approvals', 'user-round-check', 'Staff approvals', approvals || null, 'amber']);
   if (mine) tiles.push(['/worklog', 'clipboard-pen', 'My daily work', null, 'teal']);

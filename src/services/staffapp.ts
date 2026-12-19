@@ -5,6 +5,7 @@ import { DEFAULT_WORK_DUTIES, WORK_LOG_BACK_DAYS } from '../lib/config';
 import { addDays, diffDays, distanceM, inr, monthEnd, monthStart, round2, today } from '../lib/util';
 import { duties as dutyResource } from '../crud/resources/care';
 import { bumpLedger } from '../lib/cache';
+import * as Field from './field';
 
 /** Store an optional PDF/photo; a wrong type or size becomes a normal message */
 export async function upload(app: App, folder: string, file: unknown, imageOnly = false) {
@@ -49,8 +50,8 @@ export async function checkPlace(app: App, gps: Gps, client: any, what: string, 
       level: 'warning', entity_id: client.entity_id, branch_id: client.branch_id, url, dedupe_key: `geo-${url}`,
     });
   }
-  // the last known position also shows on the live map
-  await app.db.run('UPDATE users SET last_lat = ?, last_lng = ?, last_accuracy = ?, last_seen_at = ? WHERE id = ?', gps.lat, gps.lng, gps.accuracy, app.now(), app.user!.id);
+  // the position shows on the live map and in the day's route
+  await Field.ping(app, app.user!, { lat: gps.lat, lng: gps.lng, accuracy: gps.accuracy }, 'report');
   return { lat: gps.lat, lng: gps.lng, accuracy: gps.accuracy, distance_m: d, geo_flag: flag };
 }
 
@@ -246,6 +247,7 @@ export async function saveWorkLog(app: App, st: any, f: FormData, gps: Gps) {
     lat: gps.lat, lng: gps.lng, accuracy: gps.accuracy, status: 'pending', decided_by: null, decided_at: null, decision_note: null,
     ...(key ? { doc_key: key } : {}),
   };
+  if (gps.lat !== null && gps.lng !== null) await Field.ping(app, app.user!, { lat: gps.lat, lng: gps.lng, accuracy: gps.accuracy }, 'report');
   if (ex) await app.patch('work_logs', ex.id, row, ex);
   else await app.insert('work_logs', { entity_id: st.entity_id, branch_id: st.branch_id, staff_member_id: st.id, user_id: app.user!.id, date, ...row });
 }

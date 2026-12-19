@@ -21,7 +21,7 @@ print("\n1. Care plans repeat every cycle")
 cl = val("SELECT id FROM clients WHERE entity_id=1 AND status='active' ORDER BY id LIMIT 1")
 mk = lambda n, ph: loc_id(post(mgr, "/m/staff", {"branch_id": KKD, "name": n, "phone": ph, "employment": "temporary", "status": "available", "verification": "verified", "daily_rate": "800", "gender": "female"}))
 st = mk("Plan Test Nurse", "9000008801")
-r = post(mgr, "/m/duties", {"branch_id": KKD, "client_id": cl, "staff_member_id": st, "shift": "day_12h", "start_date": d(-60), "cycle_days": "28",
+r = post(mgr, "/m/duties", {"position": "Test carer 1", "branch_id": KKD, "client_id": cl, "staff_member_id": st, "shift": "day_12h", "start_date": d(-60), "cycle_days": "28",
                             "client_rate": "1200", "staff_rate": "800", "status": "active", "plan_name": "Monthly day care", "auto_renew": "1", "billing_mode": "per_day"})
 duty = loc_id(r); ok(duty > 0, "plan created (starts 60 days ago, 28-day cycles)")
 post(mgr, f"/duties/{duty}/fill-present", {"date": d(-60)}); post(mgr, f"/duties/{duty}/fill-present", {"date": d(-30)})
@@ -39,7 +39,7 @@ ok("Monthly day care" in page and "repeats monthly" in page.lower(), "duty page 
 
 # fixed plan with an end date that has passed → pushed forward
 st2 = mk("Fixed Plan Nurse", "9000008802")
-r = post(mgr, "/m/duties", {"branch_id": KKD, "client_id": cl, "staff_member_id": st2, "shift": "24h", "start_date": d(-35), "end_date": d(-8), "cycle_days": "28",
+r = post(mgr, "/m/duties", {"position": "Test carer 2", "branch_id": KKD, "client_id": cl, "staff_member_id": st2, "shift": "24h", "start_date": d(-35), "end_date": d(-8), "cycle_days": "28",
                             "staff_rate": "700", "status": "active", "plan_name": "Fixed 24h package", "auto_renew": "1", "billing_mode": "fixed", "plan_amount": "30000"})
 fx = loc_id(r); ok(fx > 0, "fixed-amount plan created (end date already passed)")
 ok(val("SELECT client_rate FROM assignments WHERE id=?", fx) == round(30000 / 28, 2), "per-day value worked out from the plan amount")
@@ -51,7 +51,7 @@ ok(val("SELECT gross FROM salaries WHERE assignment_id=?", fx) == 28 * 700, "pre
 
 # per-day plan with nothing marked: every day counts as present by default, so the cycle is billed
 st3 = mk("Unmarked Plan Nurse", "9000008803")
-r = post(mgr, "/m/duties", {"branch_id": KKD, "client_id": cl, "staff_member_id": st3, "shift": "day_12h", "start_date": d(-35), "cycle_days": "28",
+r = post(mgr, "/m/duties", {"position": "Test carer 3", "branch_id": KKD, "client_id": cl, "staff_member_id": st3, "shift": "day_12h", "start_date": d(-35), "cycle_days": "28",
                             "client_rate": "1000", "staff_rate": "700", "status": "active", "auto_renew": "1"})
 um = loc_id(r); cron()
 ok(val("SELECT amount FROM invoices WHERE assignment_id=?", um) == 28 * 1000 and val("SELECT COUNT(*) FROM alerts WHERE type='plan_unmarked' AND url=?", f"/m/duties/{um}") == 0, "present by default: cycle billed 28 days × ₹1,000, no 'unmarked' alert")

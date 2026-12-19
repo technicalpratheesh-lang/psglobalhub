@@ -1,4 +1,5 @@
 // Owner / manager home: greeting + quick actions, one card per entity, KPIs, today's progress, charts and attention lists.
+import { OVERLAP } from '../services/dutyrules';
 import { LIVE, missingCountSql } from '../lib/completeness';
 import { raw } from 'hono/html';
 import { router, auth } from './_shared';
@@ -115,21 +116,23 @@ r.get('/', auth, async (c) => {
   const todo: [string, string, string, string][] = []; // [icon, text, href, tone]
   if (k.docs) todo.push(['file-badge', t('Staff documents expired or expiring: {n}', { n: k.docs }), '/staff-documents', 'amber']);
   if (k.incClients || k.incStaff) todo.push(['user-check', t('Profiles with missing details: {c} clients, {s} staff', { c: k.incClients ?? 0, s: k.incStaff ?? 0 }), `/complete-details?type=${k.incClients ? 'clients' : 'staff'}`, 'amber']);
-  if (care && app.can('staff.approve')) {
-    const sc = app.access.scope('t');
-    const [su, wl, da] = await Promise.all([
-      app.db.value<number>(`SELECT COUNT(*) FROM staff_members t WHERE t.approval = 'pending' AND ${sc.sql}`, ...sc.params),
-      app.db.value<number>(`SELECT COUNT(*) FROM work_logs t WHERE t.status = 'pending' AND ${sc.sql}`, ...sc.params),
-      app.db.value<number>(`SELECT COUNT(*) FROM duty_applications x JOIN open_duties t ON t.id = x.open_duty_id WHERE x.status = 'applied' AND t.status = 'open' AND ${sc.sql}`, ...sc.params),
-    ]);
-    if (Number(su) || Number(wl) || Number(da)) todo.push(['user-round-check', t('Staff approvals: {a} sign-ups, {b} duty applications, {c} work entries', { a: Number(su ?? 0), b: Number(da ?? 0), c: Number(wl ?? 0) }), '/staff-approvals', 'amber']);
-  }
   if (care && app.can('care')) {
+    // staff approvals, care reports, staff bills: one query
     const sc = app.access.scope('t');
-    const cr = Number(await app.db.value(`SELECT (SELECT COUNT(*) FROM patient_visits t WHERE t.status = 'submitted' AND ${sc.sql}) + (SELECT COUNT(*) FROM care_assessments t WHERE t.status = 'submitted' AND ${sc.sql})`, ...sc.params, ...sc.params) ?? 0);
-    const bv = Number(await app.db.value(`SELECT COUNT(*) FROM staff_bills t WHERE t.status = 'reported' AND ${sc.sql}`, ...sc.params) ?? 0);
-    if (bv) todo.push(['receipt', t('Staff bills paid — verify the money arrived: {n}', { n: bv }), '/staff-bills?status=reported', 'amber']);
-    if (cr) todo.push(['heart-pulse', t('Care reports to review: {n}', { n: cr }), '/care-reports', 'amber']);
+    const P = sc.params;
+    const x = await app.db.first<any>(`SELECT
+      (SELECT COUNT(*) FROM staff_members t WHERE t.approval = 'pending' AND ${sc.sql}) AS su,
+      (SELECT COUNT(*) FROM work_logs t WHERE t.status = 'pending' AND ${sc.sql}) AS wl,
+      (SELECT COUNT(*) FROM duty_applications x JOIN open_duties t ON t.id = x.open_duty_id WHERE x.status = 'applied' AND t.status = 'open' AND ${sc.sql}) AS da,
+      (SELECT COUNT(*) FROM patient_visits t WHERE t.status = 'submitted' AND ${sc.sql}) + (SELECT COUNT(*) FROM care_assessments t WHERE t.status = 'submitted' AND ${sc.sql}) AS cr,
+      (SELECT COUNT(*) FROM staff_bills t WHERE t.status = 'reported' AND ${sc.sql}) AS bv,
+      (SELECT COUNT(*) FROM assignments t JOIN assignments b ON b.staff_member_id = t.staff_member_id AND b.status = 'active' AND b.id > t.id
+         WHERE t.status = 'active' AND ${sc.sql} AND ${OVERLAP}) + (SELECT COUNT(*) FROM assignments t JOIN assignments b ON b.client_id = t.client_id AND b.status = 'active' AND b.id > t.id
+         AND b.staff_member_id != t.staff_member_id AND t.position IS NULL AND b.position IS NULL WHERE t.status = 'active' AND ${sc.sql} AND ${OVERLAP}) AS clash`, ...P, ...P, ...P, ...P, ...P, ...P, ...P, ...P);
+    if (app.can('staff.approve') && (x.su || x.wl || x.da)) todo.push(['user-round-check', t('Staff approvals: {a} sign-ups, {b} duty applications, {c} work entries', { a: x.su, b: x.da, c: x.wl }), '/staff-approvals', 'amber']);
+    if (x.clash) todo.push(['copy-x', t('Clashing duties to sort out: {n}', { n: x.clash }), '/duty-review', 'red']);
+    if (x.bv) todo.push(['receipt', t('Staff bills paid — verify the money arrived: {n}', { n: x.bv }), '/staff-bills?status=reported', 'amber']);
+    if (x.cr) todo.push(['heart-pulse', t('Care reports to review: {n}', { n: x.cr }), '/care-reports', 'amber']);
   }
   if (k.stopping) todo.push(['calendar-x', t('Plans ending this week: {n}', { n: k.stopping }), '/m/duties?status=active&auto_renew=0', 'amber']);
   if (app.access.isOwner && (!lastBackup || Date.now() - lastBackup > 2 * 86400_000)) todo.push(['database-backup', lastBackup ? t('Last backup is more than 2 days old') : t('No backup yet'), '/backups', 'red']);

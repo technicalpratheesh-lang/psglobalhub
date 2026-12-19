@@ -91,7 +91,10 @@ r.get('/worklog', auth, async (c) => {
     app.db.all(`SELECT id, name, location FROM clients WHERE entity_id = ? AND status = 'active' ORDER BY name LIMIT 500`, st.entity_id),
   ]);
   const sum = summarise(days);
-  const picked: string[] = log?.duty_types ? JSON.parse(log.duty_types) : [];
+  // "same as last time": prefill a new entry from the latest earlier entry
+  const prev0 = !log && c.req.query('copy') ? await app.db.first<any>('SELECT * FROM work_logs WHERE staff_member_id = ? AND date < ? ORDER BY date DESC LIMIT 1', st.id, date) : null;
+  const src = log ?? (prev0 ? { ...prev0, details: prev0.details, status: null, doc_key: null } : null);
+  const picked: string[] = src?.duty_types ? JSON.parse(src.duty_types) : [];
   const locked = log?.status === 'approved';
   const docUrl = log?.doc_key ? await app.fileUrl(log.doc_key) : null;
   const prev = addDays(month, -1).slice(0, 7), next = addDays(addDays(month, 32), 0).slice(0, 7);
@@ -105,15 +108,16 @@ r.get('/worklog', auth, async (c) => {
       </div>
       <form method="post" action="/worklog" enctype="multipart/form-data" class="card space-y-3 p-4" data-gps>
         <input type="hidden" name="lat" /><input type="hidden" name="lng" /><input type="hidden" name="accuracy" /><input type="hidden" name="date" value={date} />
+        {!log ? <a href={`/worklog?date=${date}&copy=1`} class="btn btn-g w-full text-sm"><i data-lucide="copy"></i>{t('Same as my last entry')}</a> : null}
         <fieldset disabled={locked} class="space-y-3">
           <div class="grid grid-cols-2 gap-3">
-            <label class="block text-sm font-medium">{t('In time')}<span class="block text-xs font-normal text-slate-500">വന്ന സമയം</span><input type="time" name="in_time" required value={log?.in_time ?? ''} class="inp mt-1" /></label>
-            <label class="block text-sm font-medium">{t('Out time')}<span class="block text-xs font-normal text-slate-500">പോയ സമയം</span><input type="time" name="out_time" required value={log?.out_time ?? ''} class="inp mt-1" /></label>
+            <label class="block text-sm font-medium">{t('In time')}<span class="block text-xs font-normal text-slate-500">വന്ന സമയം</span><input type="time" name="in_time" required value={src?.in_time ?? ''} class="inp mt-1" /></label>
+            <label class="block text-sm font-medium">{t('Out time')}<span class="block text-xs font-normal text-slate-500">പോയ സമയം</span><input type="time" name="out_time" required value={src?.out_time ?? ''} class="inp mt-1" /></label>
           </div>
           <div><div class="text-sm font-medium">{t('Duties done')}<span class="block text-xs font-normal text-slate-500">ചെയ്ത ജോലികൾ (ഒന്നോ അതിലധികമോ)</span></div>
             <div class="mt-1 grid grid-cols-2 gap-1.5">{list.map((d) => <label class="flex items-start gap-2 rounded-lg border border-slate-200 p-2 text-sm"><input type="checkbox" name="duty_types" value={d} checked={picked.includes(d)} class="mt-0.5 h-4 w-4" />{t(d)}</label>)}</div></div>
-          <label class="block text-sm font-medium">{t('Client (if the work was for one)')}<select name="client_id" class="inp mt-1"><option value="">—</option>{clients.map((cl) => <option value={cl.id} selected={log?.client_id === cl.id}>{cl.name}{cl.location ? ` · ${cl.location}` : ''}</option>)}</select></label>
-          <label class="block text-sm font-medium">{t('Details')}<span class="block text-xs font-normal text-slate-500">വിശദാംശം</span><textarea name="details" rows={3} maxlength={1500} class="inp mt-1">{log?.details ?? ''}</textarea></label>
+          <label class="block text-sm font-medium">{t('Client (if the work was for one)')}<select name="client_id" class="inp mt-1"><option value="">—</option>{clients.map((cl) => <option value={cl.id} selected={src?.client_id === cl.id}>{cl.name}{cl.location ? ` · ${cl.location}` : ''}</option>)}</select></label>
+          <label class="block text-sm font-medium">{t('Details')}<span class="block text-xs font-normal text-slate-500">വിശദാംശം</span><textarea name="details" rows={3} maxlength={1500} class="inp mt-1">{src?.details ?? ''}</textarea></label>
           <label class="block text-sm font-medium">{t('Document / photo (optional)')}<input type="file" name="doc" accept="image/*,application/pdf" class="inp mt-1" />{docUrl ? <a href={docUrl} target="_blank" class="mt-1 block text-xs text-teal-700 underline">{t('View the attached document')}</a> : null}</label>
           <div class="gps-msg hidden rounded-xl bg-rose-50 p-3 text-sm text-rose-700" role="alert"></div>
           <button type="submit" class="btn btn-p w-full">{log ? t('Update entry') : t('Submit for approval')} · സമർപ്പിക്കുക</button>
