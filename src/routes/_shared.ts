@@ -35,6 +35,8 @@ export const notFound = () => new HTTPException(404, { message: 'Not found.' });
 
 /** Read a form once (works for urlencoded and multipart) */
 export async function form(c: any): Promise<FormData> {
+  // a POST with no fields (e.g. a bare button) may arrive without a Content-Type: treat it as an empty form
+  if (!c.req.header('content-type')) return new FormData();
   return c.req.formData();
 }
 

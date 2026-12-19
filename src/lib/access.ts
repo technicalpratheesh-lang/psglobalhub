@@ -19,7 +19,7 @@ export type ScopeOpts = {
 };
 
 /** Roles that work in one place across entities (field app, teaching, student portal) — no workspace switching */
-const NO_WORKSPACE = ['nurse', 'field_coordinator', 'faculty', 'student'];
+const NO_WORKSPACE = ['nurse', 'staff', 'field_coordinator', 'faculty', 'student'];
 
 export class Access {
   /** Branches / entities of the current WORKSPACE (one entity at a time for office users). Everything scoped uses these. */

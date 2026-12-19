@@ -10,6 +10,7 @@ export const ROLES: Record<string, string> = {
   field_coordinator: 'Field Coordinator',
   faculty: 'Faculty / Trainer',
   nurse: 'Nurse / Field Staff',
+  staff: 'Internal staff (daily work entry)',
   student: 'Student',
 };
 
@@ -19,13 +20,14 @@ export const ROLES: Record<string, string> = {
  */
 export const MODULES: Record<string, string[]> = {
   entity_admin: ['*'],
-  branch_manager: ['dashboard', 'live', 'care', 'reception', 'field', 'finance', 'finance.approve', 'finance.check', 'payroll', 'reports', 'academy', 'website', 'users'],
+  branch_manager: ['dashboard', 'live', 'care', 'reception', 'field', 'finance', 'finance.approve', 'finance.check', 'payroll', 'reports', 'academy', 'website', 'users', 'staff.approve'],
   finance: ['dashboard', 'finance', 'finance.approve', 'finance.check', 'payroll', 'reports'],
   reception: ['dashboard', 'care', 'reception', 'finance.check'],
   care_coordinator: ['dashboard', 'live', 'care', 'reception', 'field'],
   field_coordinator: ['field.self'],
   faculty: ['academy.teach'],
   nurse: ['field.self'],
+  staff: ['field.self'],
   student: ['portal'],
 };
 
@@ -124,3 +126,16 @@ export const DOC_WARN_DAYS = [30, 7];
 export const ID_PROOF_TYPES: Record<string, string> = {
   aadhaar: 'Aadhaar card', voter_id: 'Voter ID', passport: 'Passport', driving_licence: 'Driving licence', pan: 'PAN card', other: 'Other government ID',
 };
+
+/** Roles that use the phone staff app (/field) as their home */
+export const FIELD_ROLES = ['nurse', 'staff', 'field_coordinator'];
+
+/** Starting list of duties internal staff pick from in their daily work entry (the owner/manager can edit it per business) */
+export const DEFAULT_WORK_DUTIES = [
+  'Office duty', 'Client / patient visit', 'Patient assessment', 'Staff dispatch / drop', 'Hospital / institution visit',
+  'Payment collection', 'Recruitment / interviews', 'Training / class', 'Documentation / data entry', 'Phone follow-up',
+  'Marketing / field promotion', 'Other',
+];
+
+/** How far back staff may add a missed daily entry */
+export const WORK_LOG_BACK_DAYS = 7;

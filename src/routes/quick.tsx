@@ -34,11 +34,24 @@ r.get('/app', auth, async (c) => {
     canCare ? app.db.all<any>(`SELECT t.id, t.end_date, t.auto_renew, s.name AS staff_name, c.name AS client_name FROM assignments t JOIN staff_members s ON s.id = t.staff_member_id JOIN clients c ON c.id = t.client_id
       WHERE t.status = 'active' AND t.end_date BETWEEN ? AND ? AND ${s.sql} ORDER BY t.end_date LIMIT 10`, td, addDays(td, 3), ...s.params) : [],
   ]);
+  const apr = a.can('staff.approve') && care;
+  const [approvals, reports, mine] = await Promise.all([
+    apr ? n(`SELECT (SELECT COUNT(*) FROM staff_members t WHERE t.approval = 'pending' AND $S)`, s).then(async (x) => x
+      + await n(`SELECT COUNT(*) FROM work_logs t WHERE t.status = 'pending' AND $S`, s)
+      + await n(`SELECT COUNT(*) FROM duty_applications x JOIN open_duties t ON t.id = x.open_duty_id WHERE x.status = 'applied' AND t.status = 'open' AND $S`, s)) : 0,
+    canCare ? n(`SELECT (SELECT COUNT(*) FROM patient_visits t WHERE t.status = 'submitted' AND $S)`, s).then(async (x) => x + await n(`SELECT COUNT(*) FROM care_assessments t WHERE t.status = 'submitted' AND $S`, s)) : 0,
+    app.db.first<any>(`SELECT id FROM staff_members WHERE user_id = ? AND staff_type = 'internal' AND approval = 'approved'`, u.id),
+  ]);
+  const billsToVerify = canCare || fin ? await n(`SELECT COUNT(*) FROM staff_bills t WHERE t.status = 'reported' AND $S`, s) : 0;
   type Tile = [string, string, string, number | null, string]; // href, icon, label, badge, tone
   const tiles: Tile[] = [];
   if (canCare) tiles.push(['/attendance-board', 'clipboard-check', 'Attendance today', absentToday || null, 'amber'], ['/m/duties?status=active', 'calendar-check', 'Running duties', duties, 'teal'],
     ['/m/duties/new', 'calendar-plus', 'New duty', null, 'teal'], ['/match', 'user-search', 'Find a nurse', null, 'teal'],
-    ['/m/clients', 'users', 'Clients', null, 'slate'], ['/m/staff', 'stethoscope', 'Staff / nurses', null, 'slate'], ['/complete-details', 'user-check', 'Complete details', incomplete || null, 'amber']);
+    ['/m/clients', 'users', 'Clients', null, 'slate'], ['/m/staff', 'stethoscope', 'Staff / nurses', null, 'slate'], ['/complete-details', 'user-check', 'Complete details', incomplete || null, 'amber'],
+    ['/care-reports', 'heart-pulse', 'Care reports', reports || null, 'amber'], ['/open-duties', 'briefcase-medical', 'Open duties', null, 'teal']);
+  if (canCare || fin) tiles.push(['/staff-bills', 'receipt', 'Staff bills', billsToVerify || null, 'amber']);
+  if (apr) tiles.push(['/staff-approvals', 'user-round-check', 'Staff approvals', approvals || null, 'amber']);
+  if (mine) tiles.push(['/worklog', 'clipboard-pen', 'My daily work', null, 'teal']);
   if (fin) tiles.push(['/m/transactions/new?direction=in', 'arrow-down-left', 'New receipt', null, 'emerald'], ['/m/transactions/new?direction=out', 'arrow-up-right', 'New payment', null, 'rose'],
     ['/m/transactions', 'receipt-indian-rupee', 'Day book', null, 'slate'], ['/finance/approvals', 'badge-check', 'Approvals', drafts || null, 'amber']);
   if (chk) tiles.push(['/daybook-check', 'check-check', 'Office check', toCheck || null, 'amber']);

@@ -33,6 +33,11 @@ import complete from './routes/complete';
 import quick from './routes/quick';
 import android from './routes/android';
 import errors from './routes/errors';
+import join from './routes/join';
+import staffapp from './routes/staffapp';
+import staffadmin from './routes/staffadmin';
+import carereports from './routes/carereports';
+import bills from './routes/bills';
 
 const app = new Hono<HonoEnv>();
 
@@ -60,7 +65,7 @@ app.use('*', async (c, next) => {
 app.use('*', async (c, next) => (c.req.path.startsWith('/api/') ? next() : csrf()(c, next)));
 
 app.route('/api/v1', api);
-for (const r of [authRoutes, dashboard, live, field, ops, finance, reports, academy, portal, system, website, insights, search, complete, quick, android, errors]) app.route('/', r);
+for (const r of [authRoutes, dashboard, live, field, ops, finance, reports, academy, portal, system, website, insights, search, complete, quick, android, errors, join, staffapp, staffadmin, carereports, bills]) app.route('/', r);
 
 /* ---------- Generic module screens: /m/<slug> ---------- */
 const res = (slug: string) => {

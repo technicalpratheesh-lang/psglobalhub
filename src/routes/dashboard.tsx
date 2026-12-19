@@ -98,7 +98,7 @@ r.get('/', auth, async (c) => {
       `SELECT a.id, s.name AS staff_name, c.name AS client_name FROM assignments a JOIN staff_members s ON s.id = a.staff_member_id JOIN clients c ON c.id = a.client_id
        WHERE a.status = 'active' AND a.start_date <= ? AND NOT EXISTS (SELECT 1 FROM attendances x WHERE x.assignment_id = a.id AND x.date = ?) AND ${ds.sql} LIMIT 8`, td, td, ...ds.params) : [],
     app.db.all(`SELECT * FROM enquiries e WHERE e.is_test = 0 AND e.follow_up_on <= ? AND e.status NOT IN ('converted','lost') AND ${es.sql} ORDER BY e.follow_up_on LIMIT 8`, td, ...es.params),
-    care && fb.length ? app.db.all(`SELECT last_seen_at FROM users WHERE role IN ('nurse','field_coordinator') AND is_active = 1 AND branch_id IN (SELECT value FROM json_each(?))`, JSON.stringify(fb)) : [],
+    care && fb.length ? app.db.all(`SELECT last_seen_at FROM users WHERE role IN ('nurse','staff','field_coordinator') AND is_active = 1 AND branch_id IN (SELECT value FROM json_each(?))`, JSON.stringify(fb)) : [],
     academyLists ? app.db.all(
       `SELECT b.id, b.batch_code, b.start_date, b.end_date, c.name AS course, (SELECT COUNT(*) FROM admissions x WHERE x.batch_id = b.id AND x.status = 'active') AS n
        FROM batches b JOIN courses c ON c.id = b.course_id WHERE b.status IN ('running','planned') AND ${bs.sql} ORDER BY b.start_date LIMIT 8`, ...bs.params) : [],
@@ -115,6 +115,22 @@ r.get('/', auth, async (c) => {
   const todo: [string, string, string, string][] = []; // [icon, text, href, tone]
   if (k.docs) todo.push(['file-badge', t('Staff documents expired or expiring: {n}', { n: k.docs }), '/staff-documents', 'amber']);
   if (k.incClients || k.incStaff) todo.push(['user-check', t('Profiles with missing details: {c} clients, {s} staff', { c: k.incClients ?? 0, s: k.incStaff ?? 0 }), `/complete-details?type=${k.incClients ? 'clients' : 'staff'}`, 'amber']);
+  if (care && app.can('staff.approve')) {
+    const sc = app.access.scope('t');
+    const [su, wl, da] = await Promise.all([
+      app.db.value<number>(`SELECT COUNT(*) FROM staff_members t WHERE t.approval = 'pending' AND ${sc.sql}`, ...sc.params),
+      app.db.value<number>(`SELECT COUNT(*) FROM work_logs t WHERE t.status = 'pending' AND ${sc.sql}`, ...sc.params),
+      app.db.value<number>(`SELECT COUNT(*) FROM duty_applications x JOIN open_duties t ON t.id = x.open_duty_id WHERE x.status = 'applied' AND t.status = 'open' AND ${sc.sql}`, ...sc.params),
+    ]);
+    if (Number(su) || Number(wl) || Number(da)) todo.push(['user-round-check', t('Staff approvals: {a} sign-ups, {b} duty applications, {c} work entries', { a: Number(su ?? 0), b: Number(da ?? 0), c: Number(wl ?? 0) }), '/staff-approvals', 'amber']);
+  }
+  if (care && app.can('care')) {
+    const sc = app.access.scope('t');
+    const cr = Number(await app.db.value(`SELECT (SELECT COUNT(*) FROM patient_visits t WHERE t.status = 'submitted' AND ${sc.sql}) + (SELECT COUNT(*) FROM care_assessments t WHERE t.status = 'submitted' AND ${sc.sql})`, ...sc.params, ...sc.params) ?? 0);
+    const bv = Number(await app.db.value(`SELECT COUNT(*) FROM staff_bills t WHERE t.status = 'reported' AND ${sc.sql}`, ...sc.params) ?? 0);
+    if (bv) todo.push(['receipt', t('Staff bills paid — verify the money arrived: {n}', { n: bv }), '/staff-bills?status=reported', 'amber']);
+    if (cr) todo.push(['heart-pulse', t('Care reports to review: {n}', { n: cr }), '/care-reports', 'amber']);
+  }
   if (k.stopping) todo.push(['calendar-x', t('Plans ending this week: {n}', { n: k.stopping }), '/m/duties?status=active&auto_renew=0', 'amber']);
   if (app.access.isOwner && (!lastBackup || Date.now() - lastBackup > 2 * 86400_000)) todo.push(['database-backup', lastBackup ? t('Last backup is more than 2 days old') : t('No backup yet'), '/backups', 'red']);
 

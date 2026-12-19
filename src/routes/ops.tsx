@@ -184,6 +184,8 @@ r.post('/staff/:id/:state{active|inactive}', need('care'), async (c) => {
     await app.patch('staff_members', st.id, { status: 'inactive' }, st);
     return app.back({ ok: `${st.name} is now inactive and cannot be given duties.` });
   }
+  if (st.approval === 'pending') throw new UserError(`${st.name} signed up and is waiting for approval. Approve the sign-up in Staff approvals first.`);
+  if (st.approval === 'rejected') throw new UserError(`${st.name}'s sign-up was rejected.`);
   const busy = await app.db.value(`SELECT id FROM assignments WHERE staff_member_id = ? AND status = 'active'`, st.id);
   await app.patch('staff_members', st.id, { status: busy ? 'on_duty' : 'available' }, st);
   return app.back({ ok: `${st.name} is active again.` });
@@ -319,6 +321,7 @@ r.post('/people/:type/:id/login', auth, async (c) => {
   const p = await get(c, m[0], c.req.param('id'));
   let role = m[2];
   if (type === 'staff' && /coordinator/i.test(p.designation ?? '')) role = 'field_coordinator';
+  else if (type === 'staff' && p.staff_type === 'internal') role = 'staff';
   const phone = phone10(p.phone);
   if (!phone || phone.length !== 10) throw new UserError('A valid 10-digit mobile number is needed to create a login.');
   if (await app.db.value('SELECT id FROM users WHERE phone = ?', phone)) throw new UserError('A login with this mobile number already exists.');

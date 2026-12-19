@@ -180,3 +180,12 @@ The schedules are in `wrangler.toml` under `[triggers]` and are in UTC. The hand
 
 ## D1 read budget
 Stay under the free plan's 5M rows/day. Use `cached()` from `src/lib/cache.ts` for heavy totals that only change with money, and call `bumpLedger(app)` after anything that changes transactions or accounts. Use date ranges (`created_at >= ? AND created_at < ?`), not `date(col) = ?`, so indexes are used. Check `Server-Timing` rows on new pages.
+
+## Staff app notes
+- Roles: `staff` = internal staff (daily work entry), home `/field` like `nurse` and `field_coordinator` (FIELD_ROLES in config). Permission `staff.approve` (branch_manager, entity_admin, owner) approves sign-ups, duty applications and work entries; nobody approves their own work entry.
+- `canReachClient()` in services/staffapp.ts decides who may open a client's care forms and bills — use it for any new staff-side client page.
+- Field roles must send GPS with reports (`checkPlace`); office users may submit without it.
+- Open-duty approval reuses the Duties resource hooks (`beforeSave`/`afterSave`) so all duty rules still apply.
+- Care form fields are defined once in views/careforms.ts (ASSESS_KEYS, VISIT_* lists) and stored as JSON; only vitals/next visit are columns.
+- Bill rates always come from the server-side price list; never trust amounts from the form. Payment verification = `Ledger.record` with link_type `staff_bill`.
+- Tests: tests/staff_app_test.py (102 checks).

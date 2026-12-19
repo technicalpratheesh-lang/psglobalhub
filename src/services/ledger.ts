@@ -168,6 +168,11 @@ export async function reject(app: App, txId: number, reason: string) {
       await app.patch('transactions', other.id, { status: stamp.status, reject_reason: reason }, other);
     }
   }
+  // a staff bill whose receipt is rejected goes back to "payment reported" so the office looks at it again
+  if (t.link_type === 'staff_bill' && t.link_id) {
+    await app.db.run(`UPDATE staff_bills SET status = 'reported', transaction_id = NULL, verified_by = NULL, verified_at = NULL, office_note = ?, updated_at = ? WHERE id = ? AND transaction_id = ?`,
+      `Receipt ${t.voucher_no} was rejected: ${reason}`, app.now(), t.link_id, t.id);
+  }
   return stamp.status;
 }
 

@@ -15,7 +15,7 @@ async function fieldUsers(app: App) {
   return app.db.all(
     `SELECT u.*, b.name AS branch_name, e.code AS entity_code, s.id AS staff_id FROM users u
      LEFT JOIN branches b ON b.id = u.branch_id LEFT JOIN entities e ON e.id = b.entity_id LEFT JOIN staff_members s ON s.user_id = u.id
-     WHERE u.role IN ('nurse','field_coordinator','care_coordinator') AND u.is_active = 1 AND u.branch_id IN (${ids.map(() => '?').join(',')}) ORDER BY u.name`, ...ids,
+     WHERE u.role IN ('nurse','staff','field_coordinator','care_coordinator') AND u.is_active = 1 AND u.branch_id IN (${ids.map(() => '?').join(',')}) ORDER BY u.name`, ...ids,
   );
 }
 

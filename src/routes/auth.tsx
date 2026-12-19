@@ -75,6 +75,7 @@ function LoginForm({ login }: { login?: string }) {
       <label class="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" name="remember" value="1" class="h-4 w-4 rounded accent-[#14a38b]" /> {t('Keep me signed in on this device')}</label>
       <button class="auth-btn" x-bind:disabled="busy"><span x-show="!busy">{t('Sign in')}</span><span x-show="busy" x-cloak>{t('Signing in…')}</span></button>
       <p class="pt-2 text-center text-xs text-slate-400">{t('Staff, nurses, faculty and students sign in here with the login given by the office.')}</p>
+      <a href="/join" class="block rounded-xl border border-teal-200 bg-teal-50 px-3 py-2.5 text-center text-sm font-medium text-teal-800 hover:bg-teal-100">{t('New nurse or caregiver? Register here')}<span class="block text-xs font-normal text-teal-700">പുതിയ നഴ്‌സ് / കെയർഗിവർ രജിസ്ട്രേഷൻ</span></a>
     </form>
   );
 }
@@ -174,7 +175,7 @@ r.get('/password', auth, async (c) => {
       <button class="btn btn-p">Save password</button>
     </form>
   );
-  return ['nurse', 'field_coordinator', 'student', 'faculty'].includes(app.user!.role) ? mobile(app, 'Change password', body) : page(app, 'Change password', body);
+  return ['nurse', 'staff', 'field_coordinator', 'student', 'faculty'].includes(app.user!.role) ? mobile(app, 'Change password', body) : page(app, 'Change password', body);
 });
 
 r.post('/password', auth, async (c) => {

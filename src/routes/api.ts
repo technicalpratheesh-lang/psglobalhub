@@ -10,7 +10,7 @@ import { VISIT_TYPES } from '../lib/config';
 import * as Field from '../services/field';
 
 const api = new Hono<HonoEnv>();
-const FIELD_ROLES = ['nurse', 'field_coordinator', 'care_coordinator', 'branch_manager'];
+const FIELD_ROLES = ['nurse', 'staff', 'field_coordinator', 'care_coordinator', 'branch_manager'];
 
 api.onError((err, c) => {
   if (err instanceof UserError) return c.json({ message: err.message }, 422);

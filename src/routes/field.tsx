@@ -1,10 +1,12 @@
-// Mobile web field app for nurses and coordinators (installable to the home screen).
+// Phone staff app home for nurses, internal staff and coordinators (installable to the home screen).
 import { raw } from 'hono/html';
 import { router, auth, form, num, str } from './_shared';
 import { mobile } from '../lib/render';
 import { UserError } from '../lib/app';
 import { FIELD_ALLOWANCE, VISIT_TYPES } from '../lib/config';
-import { dmy, label, timeIst, today } from '../lib/util';
+import { dmy, label, nowUtc, timeIst, today } from '../lib/util';
+import { homePath } from '../lib/auth';
+import { myStaff, openDutiesFor, monthDays, summarise } from '../services/staffapp';
 import { Badge } from '../views/ui';
 import * as Field from '../services/field';
 import { t } from '../i18n';
@@ -14,25 +16,41 @@ const r = router();
 r.get('/field', auth, async (c) => {
   const app = c.get('app');
   const u = app.user!;
-  const duty = await Field.activeDuty(app, u);
+  if (!['nurse', 'staff', 'field_coordinator', 'care_coordinator', 'branch_manager', 'entity_admin', 'owner'].includes(u.role)) return c.redirect(homePath(u.role));
+  const st = await myStaff(app);
+  const pending = st?.approval === 'pending';
+  const duty = pending ? null : await Field.activeDuty(app, u);
   const todayAtt = duty ? await app.db.first('SELECT * FROM attendances WHERE assignment_id = ? AND date = ?', duty.id, today()) : null;
-  const recent = duty ? await app.db.all('SELECT * FROM attendances WHERE assignment_id = ? ORDER BY date DESC LIMIT 10', duty.id) : [];
-  const open = await app.db.first(`SELECT v.*, c.name AS client_name FROM field_visits v LEFT JOIN clients c ON c.id = v.client_id WHERE v.user_id = ? AND v.status = 'open'`, u.id);
-  const visits = await app.db.all(`SELECT v.*, c.name AS client_name FROM field_visits v LEFT JOIN clients c ON c.id = v.client_id WHERE v.user_id = ? AND date(v.started_at, '+330 minutes') = date('now', '+330 minutes') ORDER BY v.started_at DESC`, u.id);
+  const recent = duty ? await app.db.all('SELECT * FROM attendances WHERE assignment_id = ? ORDER BY date DESC LIMIT 7', duty.id) : [];
   const isCoord = ['field_coordinator', 'care_coordinator'].includes(u.role);
-  const clients = isCoord ? await app.db.all(`SELECT id, name, location FROM clients WHERE branch_id = ? AND status = 'active' ORDER BY name`, u.branch_id) : [];
+  const open = isCoord ? await app.db.first(`SELECT v.*, c.name AS client_name FROM field_visits v LEFT JOIN clients c ON c.id = v.client_id WHERE v.user_id = ? AND v.status = 'open'`, u.id) : null;
+  const visits = isCoord ? await app.db.all(`SELECT v.*, c.name AS client_name FROM field_visits v LEFT JOIN clients c ON c.id = v.client_id WHERE v.user_id = ? AND v.started_at >= ? ORDER BY v.started_at DESC`, u.id, nowUtc(new Date(Date.now() - 86400_000))) : [];
+  const clients = isCoord ? await app.db.all(`SELECT id, name, location, patient_name FROM clients WHERE branch_id = ? AND status = 'active' ORDER BY name`, u.branch_id) : [];
+  const jobs = st && st.staff_type === 'nurse' && st.approval === 'approved' ? (await openDutiesFor(app, st)).length : 0;
+  const internal = st?.staff_type === 'internal' && st.approval === 'approved';
+  const todayLog = internal ? await app.db.first('SELECT * FROM work_logs WHERE staff_member_id = ? AND date = ?', st!.id, today()) : null;
+  const month = internal ? summarise(await monthDays(app, st, today())) : null;
+  const updates = await app.db.all(`SELECT * FROM alerts WHERE user_id = ? AND created_at >= ? ORDER BY id DESC LIMIT 5`, u.id, nowUtc(new Date(Date.now() - 14 * 86400_000)));
   const gps = (extra = '') => <><input type="hidden" name="lat" /><input type="hidden" name="lng" />{extra ? <input type="hidden" name="accuracy" /> : null}</>;
+  const Tile = ({ href, icon, text, sub }: { href: string; icon: string; text: string; sub?: string }) => (
+    <a href={href} class="card flex items-center gap-3 p-3 active:scale-[.98]"><span class="grid h-10 w-10 place-items-center rounded-xl bg-teal-50 text-teal-700"><i data-lucide={icon} class="h-5 w-5"></i></span><span class="min-w-0"><span class="block text-sm font-semibold">{t(text)}</span>{sub ? <span class="block text-xs text-slate-500">{sub}</span> : null}</span></a>
+  );
 
-  return mobile(app, t('Field app'), (
+  return mobile(app, t('Staff app'), (
     <div x-data="field()" x-init="init()" class="space-y-4">
-      <div class="card p-4">
-        <div class="flex items-center gap-3">
-          <span class="relative flex h-3 w-3"><span x-show="sharing" class="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span><span {...{ ':class': "sharing ? 'bg-emerald-500' : 'bg-slate-300'" }} class="relative inline-flex h-3 w-3 rounded-full"></span></span>
-          <div><div class="font-semibold" x-text={`sharing ? ${JSON.stringify(t('Sharing live location'))} : ${JSON.stringify(t('Location sharing is off'))}`}></div><div class="text-xs text-slate-500" x-text="status"></div></div>
-          <button {...{ '@click': 'sharing ? stop() : start()', ':class': "sharing ? 'btn-g' : 'btn-p'" }} class="btn ml-auto !py-2 text-sm" x-text={`sharing ? ${JSON.stringify(t('Stop'))} : ${JSON.stringify(t('Start'))}`}></button>
+      {pending ? (
+        <div class="card border-amber-300 bg-amber-50 p-4">
+          <div class="text-lg font-semibold text-amber-900">{t('Waiting for approval')}</div>
+          <p class="mt-1 text-sm text-amber-900">{t('Your registration is with the office. Once a manager approves it you can see and apply for open duties here.')}<span class="block text-xs">ഓഫീസ് അംഗീകരിച്ചാൽ ഇവിടെ ഡ്യൂട്ടികൾ കാണാം.</span></p>
+          <a href="/me" class="btn btn-p mt-3 w-full">{t('Check my details and documents')}</a>
         </div>
-        <p class="mt-2 text-xs text-slate-500">{t('Keep this page open during duty / visits and allow location for this site. Sharing pauses when the screen is locked — the Android app works in the background.')}</p>
-      </div>
+      ) : null}
+      {st?.approval === 'rejected' ? <div class="card p-4 text-sm text-rose-700">{t('Your registration was not accepted. Contact the office.')}</div> : null}
+
+      {updates.length ? (
+        <div class="card p-4"><div class="mb-1 text-xs uppercase tracking-wide text-slate-500">{t('Updates')}</div>
+          {updates.map((a) => <a href={a.url ?? '#'} class="block border-t border-slate-100 py-2 text-sm first:border-0">{a.title}<span class="block text-xs text-slate-400">{dmy(a.created_at, true)}</span></a>)}
+        </div>) : null}
 
       {duty ? (
         <div class="card p-4">
@@ -48,13 +66,47 @@ r.get('/field', auth, async (c) => {
             <form method="post" action="/field/check-out" class="gps-form">{gps()}
               <button class="btn btn-g w-full" disabled={!todayAtt?.check_in_at || !!todayAtt?.check_out_at}>{todayAtt?.check_out_at ? `${t('Checked out')} ${timeIst(todayAtt.check_out_at)}` : t('Check out')}</button></form>
           </div>
+          <div class="mt-3 grid grid-cols-2 gap-3">
+            <a href={`/care/start?client_id=${duty.client_id}`} class="btn btn-g w-full text-sm">{t('Patient care card')}<span class="block text-[11px] font-normal">പേഷ്യന്റ് കെയർ കാർഡ്</span></a>
+            <a href={`/care/assess/new?client_id=${duty.client_id}`} class="btn btn-g w-full text-sm">{t('Care assessment')}<span class="block text-[11px] font-normal">വിലയിരുത്തൽ</span></a>
+            <a href={`/bills/new?client_id=${duty.client_id}`} class="btn btn-g col-span-2 w-full text-sm">{t('Make a bill')}<span class="block text-[11px] font-normal">ബിൽ ഉണ്ടാക്കി വാട്ട്‌സ്ആപ്പിൽ അയക്കുക</span></a>
+          </div>
           {recent.length ? (
             <table class="tbl mt-4 w-full"><tr><th>{t('Date')}</th><th>{t('Status')}</th><th>{t('In time')}</th><th>{t('Out time')}</th></tr>
               {recent.map((a) => <tr><td>{dmy(a.date)}</td><td>{label(a.status)}</td><td>{a.check_in_at ? timeIst(a.check_in_at) : '—'}</td><td>{a.check_out_at ? timeIst(a.check_out_at) : '—'}</td></tr>)}
             </table>
           ) : null}
         </div>
-      ) : u.role === 'nurse' ? <div class="card p-4 text-sm text-slate-600">{t('No active duty is assigned to you right now. The office will assign your next duty.')}</div> : null}
+      ) : st?.staff_type === 'nurse' && st.approval === 'approved' ? (
+        <div class="card p-4 text-sm text-slate-600">{t('No active duty is assigned to you right now.')}
+          <a href="/jobs" class="btn btn-p mt-3 w-full">{t('See open duties')}{jobs ? ` (${jobs})` : ''}</a></div>
+      ) : null}
+
+      {internal ? (
+        <div class="card p-4">
+          <div class="text-xs uppercase tracking-wide text-slate-500">{t('Today')} · {dmy(today())}</div>
+          {todayLog ? <div class="mt-1 text-sm">{t('Work entry')}: <b>{todayLog.in_time}–{todayLog.out_time}</b> · <Badge v={todayLog.status === 'approved' ? 'present' : todayLog.status} /></div>
+            : <div class="mt-1 text-sm text-amber-700">{t('No work entry for today yet. A day without an entry counts as absent.')}</div>}
+          <a href="/worklog" class="btn btn-p mt-3 w-full">{todayLog ? t('Change today\'s entry') : t('Enter today\'s work')}<span class="block text-[11px] font-normal">ഇന്നത്തെ ജോലി രേഖപ്പെടുത്തുക</span></a>
+          {month ? <div class="mt-3 grid grid-cols-3 gap-2 text-center text-xs"><div class="rounded-lg bg-emerald-50 p-2">{t('Present')}<b class="block text-lg">{month.present}</b></div><div class="rounded-lg bg-amber-50 p-2">{t('Pending')}<b class="block text-lg">{month.pending}</b></div><div class="rounded-lg bg-rose-50 p-2">{t('Absent')}<b class="block text-lg">{month.absent}</b></div></div> : null}
+        </div>
+      ) : null}
+
+      {!pending ? (
+        <div class="grid grid-cols-2 gap-3">
+          {st?.staff_type === 'nurse' && st.approval === 'approved' ? <Tile href="/jobs" icon="briefcase-medical" text="Open duties" sub={jobs ? t('{n} open', { n: jobs }) : undefined} /> : null}
+          {internal ? <Tile href="/worklog" icon="clipboard-pen" text="Daily work" /> : null}
+          <Tile href="/bills" icon="receipt" text="Bills" sub={t('Make & send on WhatsApp')} />
+          <Tile href="/my-reports" icon="file-heart" text="My reports" />
+          <Tile href="/me" icon="user-round" text="My profile" />
+        </div>
+      ) : null}
+
+      {isCoord ? (
+        <div class="card p-4">
+          <div class="mb-2 font-semibold">{t('Patient care card')}</div>
+          <form method="get" action="/care/start" class="flex gap-2"><select name="client_id" required class="inp">{clients.map((cl) => <option value={cl.id}>{cl.name}{cl.patient_name ? ` · ${cl.patient_name}` : ''}</option>)}</select><button class="btn btn-p">{t('Open')}</button></form>
+        </div>) : null}
 
       {isCoord ? (
         <div class="card p-4">
@@ -62,7 +114,7 @@ r.get('/field', auth, async (c) => {
           {open ? (
             <>
               <div class="rounded-xl bg-sky-50 p-3 text-sm">{t('In progress')}: <b>{label(open.work_type)}</b> · {open.client_name ?? open.institution} · {t('since {d}', { d: timeIst(open.started_at) })}</div>
-              <form method="post" enctype="multipart/form-data" action={`/field/visit/${open.id}/end`} class="gps-form mt-3 space-y-3" data-optional-gps="1">{gps()}
+              <form method="post" enctype="multipart/form-data" action={`/field/visit/${open.id}/end`} class="gps-form mt-3 space-y-3">{gps()}
                 <textarea name="outcome" required rows={3} class="inp" placeholder={t('What happened? Outcome, next action…')}></textarea>
                 <label class="block text-sm">{t('Photo / evidence')}<input type="file" name="evidence" accept="image/*,application/pdf" capture="environment" class="inp mt-1" /></label>
                 <label class="block text-sm">{t('Follow-up date')}<input type="date" name="follow_up_on" class="inp mt-1" /></label>
@@ -70,7 +122,7 @@ r.get('/field', auth, async (c) => {
               </form>
             </>
           ) : (
-            <form method="post" action="/field/visit" class="gps-form space-y-3" data-optional-gps="1">{gps()}
+            <form method="post" action="/field/visit" class="gps-form space-y-3">{gps()}
               <select name="work_type" required class="inp">{Object.entries(VISIT_TYPES).map(([k, v]) => <option value={k}>{t(v)}</option>)}</select>
               <select name="client_id" class="inp"><option value="">{t('Client (optional)')}</option>{clients.map((cl) => <option value={cl.id}>{cl.name} · {cl.location ?? ''}</option>)}</select>
               <input name="institution" class="inp" placeholder={t('Or institution / place')} />
@@ -86,6 +138,20 @@ r.get('/field', auth, async (c) => {
         </div>
       ) : null}
 
+      {!pending ? (
+        <details class="card p-4">
+          <summary class="flex cursor-pointer items-center gap-3">
+            <span class="relative flex h-3 w-3"><span x-show="sharing" class="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span><span {...{ ':class': "sharing ? 'bg-emerald-500' : 'bg-slate-300'" }} class="relative inline-flex h-3 w-3 rounded-full"></span></span>
+            <span class="font-semibold">{t('Live location (optional)')}</span><span class="ml-auto text-xs text-slate-500" x-text={`sharing ? ${JSON.stringify(t('Sharing live location'))} : ${JSON.stringify(t('Location sharing is off'))}`}></span>
+          </summary>
+          <div class="mt-3 flex items-center gap-3">
+            <div class="text-xs text-slate-500" x-text="status"></div>
+            <button type="button" {...{ '@click': 'sharing ? stop() : start()', ':class': "sharing ? 'btn-g' : 'btn-p'" }} class="btn ml-auto !py-2 text-sm" x-text={`sharing ? ${JSON.stringify(t('Stop'))} : ${JSON.stringify(t('Start'))}`}></button>
+          </div>
+          <p class="mt-2 text-xs text-slate-500">{t('Your location is always recorded when you check in, submit a report or a work entry. Live sharing is extra and only while you choose.')}</p>
+        </details>
+      ) : null}
+
       <form method="post" action="/field/sos" class="gps-form card p-4" data-optional-gps="1" data-confirm={t('Send an emergency alert to the office now?')}>{gps()}
         <input name="note" class="inp" placeholder={t('What is the emergency? (optional)')} />
         <button class="btn btn-d mt-3 w-full text-lg">{t('SOS — alert office')}</button>
@@ -93,7 +159,7 @@ r.get('/field', auth, async (c) => {
       </form>
     </div>
   ), raw(`<script>
-var T=${JSON.stringify({ tap: t('Tap Start to share your location with the office.'), nogps: t('This phone/browser has no GPS support.'), wait: t('Waiting for GPS…'), gpserr: t('GPS error'), allow: t('Allow location for this site.'), stopped: t('Stopped.'), sent: t('Last sent'), retry: t('Could not send — will retry.'), offline: t('Offline — will retry.'), getting: t('Getting GPS…'), req: t('Location is required for check-in/out. Turn on GPS and allow location.') })};
+var T=${JSON.stringify({ tap: t('Tap Start to share your location with the office.'), nogps: t('This phone/browser has no GPS support.'), wait: t('Waiting for GPS…'), gpserr: t('GPS error'), allow: t('Allow location for this site.'), stopped: t('Stopped.'), sent: t('Last sent'), retry: t('Could not send — will retry.'), offline: t('Offline — will retry.'), getting: t('Getting GPS…'), req: t('Location is required. Turn on GPS and allow location.') })};
 function field(){return{sharing:false,status:T.tap,watch:null,last:0,wake:null,battery:null,
 async init(){try{const b=await navigator.getBattery?.();if(b){this.battery=Math.round(b.level*100);b.onlevelchange=()=>this.battery=Math.round(b.level*100)}}catch(e){}
 try{if(localStorage.getItem('share')==='1')this.start()}catch(e){}
@@ -106,6 +172,7 @@ async send(p){const now=Date.now();if(now-this.last<${app.pingSeconds}*1000)retu
 const body=new URLSearchParams({lat:p.coords.latitude,lng:p.coords.longitude,accuracy:Math.round(p.coords.accuracy||0),speed:p.coords.speed||0});if(this.battery!==null)body.append('battery',this.battery);
 try{const r=await fetch('/field/ping',{method:'POST',headers:{Accept:'application/json'},body});this.status=r.ok?T.sent+' '+new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})+' (±'+Math.round(p.coords.accuracy)+' m)':T.retry}catch(e){this.status=T.offline}},
 withGps(form){const btn=form.querySelector('button');if(btn){btn.disabled=true;btn.dataset.t=btn.textContent;btn.textContent=T.getting}
+if(!navigator.geolocation){if(form.dataset.optionalGps){form.submit();return}alert(T.req);if(btn){btn.disabled=false;btn.textContent=btn.dataset.t}return}
 navigator.geolocation.getCurrentPosition(p=>{form.lat.value=p.coords.latitude;form.lng.value=p.coords.longitude;if(form.accuracy)form.accuracy.value=Math.round(p.coords.accuracy||0);form.submit()},
 e=>{if(form.dataset.optionalGps){form.submit();return}alert(T.req+' ('+e.message+')');if(btn){btn.disabled=false;btn.textContent=btn.dataset.t}},
 {enableHighAccuracy:true,timeout:20000,maximumAge:10000})}}}

@@ -17,6 +17,8 @@ import { StaffDocs } from '../../views/staffdocs';
 import { ID_PROOF_TYPES } from '../../lib/config';
 import { idLast4 } from '../../services/importer';
 import { t, t as tt } from '../../i18n';
+import { syncPatientFromClient } from '../../services/staffapp';
+import { CarePanel } from '../../views/carepanel';
 
 const two = (a: any, b: any) => <>{a ?? '—'}<div class="text-xs text-slate-500">{b ?? ''}</div></>;
 
@@ -95,6 +97,7 @@ export const clients = resource({
       d.id_proof_last4 = v;
     }
   },
+  afterSave: async (app, id) => { await syncPatientFromClient(app, id); },
   search: ['t.name', 't.phone', 't.alt_phone', 't.client_code', 't.legacy_id', 't.patient_name', 't.location', 't.address', 't.email', 't.id_proof_last4'], codeField: 'client_code', codeType: 'CL',
   select: ', b.name AS branch_name', joins: 'LEFT JOIN branches b ON b.id = t.branch_id',
   fields: () => [
@@ -137,7 +140,7 @@ export const clients = resource({
   filters: { status: ['Status', enumOptions(['active', 'prospect', 'paused', 'closed'])], service_type: ['Service', SERVICE_TYPES], kind: ['Type', enumOptions(['family', 'institution'])] },
   display: (r) => `${r.name} · ${r.client_code}`,
   actions: (_app, r) => {
-    const a: any[] = [{ label: 'Find a nurse', href: `/match?client_id=${r.id}`, style: 'p' }, { label: 'New duty', href: `/m/duties/new?client_id=${r.id}` }, { label: 'Add review', href: `/m/reviews/new?client_id=${r.id}` }];
+    const a: any[] = [{ label: 'Find a nurse', href: `/match?client_id=${r.id}`, style: 'p' }, { label: 'New duty', href: `/m/duties/new?client_id=${r.id}` }, { label: 'Post open duty', href: `/open-duties/new?client_id=${r.id}` }, { label: 'Patient care card', href: `/care/start?client_id=${r.id}` }, { label: 'Add review', href: `/m/reviews/new?client_id=${r.id}` }];
     if (r.lat && r.lng) a.push({ label: 'Map', href: `https://www.google.com/maps?q=${r.lat},${r.lng}`, blank: true });
     return a;
   },
@@ -160,6 +163,7 @@ export const clients = resource({
             {invoices.length ? invoices.map((i) => <tr><td><a class="text-teal-700" href={`/m/invoices/${i.id}`}>{i.invoice_no}</a></td><td>{i.period_start ? `${dmy(i.period_start)} – ${dmy(i.period_end)}` : '—'}</td><td>{inr(i.amount)}</td><td>{inr(i.amount - i.paid_amount)}</td><td><Badge v={i.status} /></td></tr>) : <Empty cols={5} text="No invoices." />}
           </tbody></table>
         </Card>
+        <div class="xl:col-span-2">{await CarePanel({ app, client: r })}</div>
         <Card title="Reviews & complaints" cls="overflow-x-auto xl:col-span-2">
           <table class="tbl w-full"><thead><tr><th>Date</th><th>Type</th><th>Staff</th><th>Score</th><th>Comments</th></tr></thead><tbody>
             {reviews.length ? reviews.map((v) => <tr><td>{dmy(v.reviewed_on)}</td><td>{label(v.review_type)}</td><td>{v.staff_name}</td><td>{v.client_score == null ? '—' : Number(v.client_score) + Number(v.office_score ?? 0)}</td><td>{truncate(v.comments, 140)}</td></tr>) : <Empty cols={5} text="No reviews yet." />}
@@ -175,6 +179,7 @@ export const clients = resource({
 export const staff = resource({
   slug: 'staff', table: 'staff_members', title: 'Staff / nurses', singular: 'Staff member', module: 'care',
   beforeSave: async (_app, d) => {
+    if ('staff_type' in d && !['nurse', 'internal'].includes(d.staff_type)) d.staff_type = 'nurse';
     // keep only the last 4 digits of the ID number (a full Aadhaar number is never stored)
     if ('id_proof_last4' in d) {
       const v = idLast4(d.id_proof_last4);
@@ -196,7 +201,9 @@ export const staff = resource({
     F.select('grade', 'Grade', { A: 'A', B: 'B', 'C+': 'C+', C: 'C' }),
     F.select('employment', 'Employment', enumOptions(['permanent', 'temporary', 'trainee', 'part_time']), { required: true, default: 'temporary' }),
     F.select('status', 'Status', enumOptions(['available', 'on_duty', 'leave', 'inactive']), { required: true, default: 'available' }),
+    F.select('staff_type', 'Staff type', { nurse: 'Nurse / caregiver (duties at client homes)', internal: 'Internal staff (logs a daily work entry)' }, { default: 'nurse', help: 'Internal staff mark their day in the staff app; a manager approves it before it counts as present.' }),
     F.number('daily_rate', 'Default pay per day (₹)'),
+    F.number('monthly_salary', 'Monthly salary (₹) — internal staff', { help: 'Paid for approved days: monthly salary ÷ days in the month × approved days.' }),
     F.number('experience_years', 'Experience (years)', { integer: true, max: 60 }),
     F.text('languages', 'Languages'),
     F.textarea('skills', 'Skills (e.g. catheter care, Ryles tube, bed-sore care)'),
@@ -224,7 +231,7 @@ export const staff = resource({
     { key: 'name', label: 'Name', render: (r) => two(r.name, r.phone) },
     { key: 'designation', label: 'Role', render: (r) => `${r.designation}${r.grade ? ' · ' + r.grade : ''}` },
     { key: 'employment', label: 'Type', render: (r) => label(r.employment) },
-    { key: 'status', label: 'Status', render: (r) => <><Badge v={r.status} />{r.verification !== 'verified' ? <> <Badge v="unverified" tone="amber" /></> : null}</> },
+    { key: 'status', label: 'Status', render: (r) => <><Badge v={r.status} />{r.approval === 'pending' ? <> <Badge v="awaiting approval" tone="amber" /></> : r.approval === 'rejected' ? <> <Badge v="rejected" /></> : r.verification !== 'verified' ? <> <Badge v="unverified" tone="amber" /></> : null}{r.staff_type === 'internal' ? <> <Badge v="internal" tone="blue" /></> : null}</> },
     { key: 'duty_client', label: 'Current duty' },
     { key: 'district', label: 'District' },
     { key: 'branch_name', label: 'Branch' },
@@ -234,6 +241,8 @@ export const staff = resource({
     employment: ['Type', enumOptions(['permanent', 'temporary', 'trainee', 'part_time'])],
     service_type: ['Service', SERVICE_TYPES],
     verification: ['Verification', enumOptions(['pending', 'verified', 'rejected'])],
+    approval: ['Sign-up', { pending: 'Awaiting approval', approved: 'Approved', rejected: 'Rejected' }],
+    staff_type: ['Staff type', { nurse: 'Nurse / caregiver', internal: 'Internal staff' }],
   },
   display: (r) => `${r.name} · ${r.staff_code}`,
   actions: (app, r) => {
@@ -339,6 +348,7 @@ export const duties = resource({
     const s = await app.db.find('staff_members', d.staff_member_id);
     if (!c || !s || c.entity_id !== d.entity_id || s.entity_id !== d.entity_id) throw new UserError('Client, staff and duty must belong to the same entity.');
     if (d.end_date && d.end_date < d.start_date) throw new UserError('End date is before the start date.');
+    if (s.approval && s.approval !== 'approved') throw new UserError(`${s.name} signed up and is not approved yet. Approve them in Staff approvals first.`);
     // only active staff get duties (a duty already running with someone keeps them when other details are edited)
     if (d.status === 'active' && (!rec || rec.staff_member_id !== d.staff_member_id) && (s.status === 'inactive' || s.status === 'leave'))
       throw new UserError(`${s.name} is ${s.status === 'leave' ? 'on leave' : 'inactive'}. Only active staff can be given a duty — make them active on their page first.`);

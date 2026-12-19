@@ -293,6 +293,13 @@ export function Layout({ app, title, children, head, scripts, unread = 0, pendin
 
 export function MobileLayout({ app, title, children, scripts }: { app: App; title: string; children: Child; scripts?: Child }) {
   const u = app.user!;
+  const path = app.c ? new URL(app.c.req.url).pathname : '';
+  // bottom bar for the staff app (nurses, internal staff, field coordinators)
+  const staffNav: [string, string, string][] | null = ['nurse', 'staff', 'field_coordinator'].includes(u.role)
+    ? [['/field', 'house', 'Home'], ...(u.role === 'nurse' ? [['/jobs', 'briefcase-medical', 'Duties'] as [string, string, string]] : []),
+       ...(u.role === 'staff' ? [['/worklog', 'clipboard-pen', 'Daily work'] as [string, string, string]] : []),
+       ['/my-reports', 'file-heart', 'Reports'], ['/me', 'user-round', 'Profile']]
+    : null;
   return (
     <html lang={app.lang} class={app.theme === 'dark' ? 'dark' : ''}>
       <Head title={title} app={app} />
@@ -313,10 +320,19 @@ export function MobileLayout({ app, title, children, scripts }: { app: App; titl
             </div>
           </div>
         </header>
-        <main class="mx-auto max-w-xl space-y-4 p-4">
+        <main class={`mx-auto max-w-xl space-y-4 p-4 ${staffNav ? 'pb-24' : ''}`}>
           <Messages app={app} />
           {children}
         </main>
+        {staffNav ? (
+          <nav class="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur dark:bg-slate-900/95" style="padding-bottom:env(safe-area-inset-bottom)">
+            <div class="mx-auto grid max-w-xl" style={`grid-template-columns:repeat(${staffNav.length},minmax(0,1fr))`}>
+              {staffNav.map(([href, icon, lbl]) => (
+                <a href={href} class={`flex flex-col items-center gap-0.5 py-2 text-[11px] ${path === href ? 'font-semibold text-teal-700' : 'text-slate-500'}`}><i data-lucide={icon} class="h-5 w-5"></i>{t(lbl)}</a>
+              ))}
+            </div>
+          </nav>
+        ) : null}
         <script>lucide.createIcons();</script>
         {scripts}
       </body>
