@@ -14,7 +14,7 @@ const DESIGNATIONS = ['Home Nurse', 'GNM Nurse', 'ANM Nurse', 'BSc Nurse', 'Care
 
 async function options(app: any) {
   const ents = await app.db.all(`SELECT id, name FROM entities WHERE active = 1 AND kind != 'academy' ORDER BY id`);
-  const brs = await app.db.all(`SELECT b.id, b.entity_id, b.name FROM branches b JOIN entities e ON e.id = b.entity_id WHERE e.active = 1 AND e.kind != 'academy' ORDER BY b.entity_id, b.name`);
+  const brs = await app.db.all(`SELECT b.id, b.entity_id, b.name FROM branches b JOIN entities e ON e.id = b.entity_id WHERE e.active = 1 AND b.active = 1 AND e.kind != 'academy' ORDER BY b.entity_id, b.name`);
   return { ents, brs };
 }
 

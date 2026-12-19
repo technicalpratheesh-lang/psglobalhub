@@ -40,8 +40,8 @@ export const Opt = {
     return Object.fromEntries(rows.map((r) => [String(r.id), `${r.bn} · ${r.name}`]));
   },
 
-  branches: async (app: App): Promise<Options> => Object.fromEntries(app.access.branches.map((b) => [String(b.id), `${b.entity_code} · ${b.name}`])),
+  branches: async (app: App): Promise<Options> => Object.fromEntries(app.access.openBranches.map((b) => [String(b.id), `${b.entity_code} · ${b.name}`])),
   entities: async (app: App): Promise<Options> => Object.fromEntries(app.access.entities.map((e) => [String(e.id), e.name])),
   /** Every branch of every entity this person reaches (user access across entities) */
-  allBranches: async (app: App): Promise<Options> => Object.fromEntries((app.access.allBranches.length ? app.access.allBranches : app.access.branches).map((b) => [String(b.id), `${b.entity_code} · ${b.name}`])),
+  allBranches: async (app: App): Promise<Options> => Object.fromEntries((app.access.allBranches.length ? app.access.allBranches : app.access.branches).filter((b) => b.active !== 0).map((b) => [String(b.id), `${b.entity_code} · ${b.name}`])),
 };

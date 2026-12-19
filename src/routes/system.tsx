@@ -143,7 +143,7 @@ r.get('/import', role('owner'), async (c) => {
       <form method="post" enctype="multipart/form-data" action="/import" class="card grid max-w-2xl gap-4 p-5 sm:grid-cols-2">
         <div class="sm:col-span-2"><label class="mb-1 block text-sm font-medium">File (Excel template or duty sheet .xlsx, Daybook report .md, .json, .csv or Daybook .tar.gz)</label><input type="file" name="file" required class="inp" accept=".xlsx,.md,.json,.csv,.gz,.tgz,application/json,text/csv,application/gzip,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" /></div>
         <div><label class="mb-1 block text-sm font-medium">Type</label><select name="type" class="inp"><option value="">Detect automatically</option><option value="staff">Staff / nurses</option><option value="clients">Clients</option></select></div>
-        <div><label class="mb-1 block text-sm font-medium">Into branch</label><select name="branch_id" id="importBranch" class="inp" required>{app.access.branches.map((b) => <option value={b.id}>{b.entity_code} · {b.name}</option>)}</select></div>
+        <div><label class="mb-1 block text-sm font-medium">Into branch</label><select name="branch_id" id="importBranch" class="inp" required>{app.access.openBranches.map((b) => <option value={b.id}>{b.entity_code} · {b.name}</option>)}</select></div>
         <div class="flex gap-2 sm:col-span-2"><button name="mode" value="preview" class="btn btn-g">Preview</button><button name="mode" value="import" class="btn btn-p" data-confirm={t('Import now?')}>Import</button></div>
       </form>
     </>

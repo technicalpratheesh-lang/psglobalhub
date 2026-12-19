@@ -158,7 +158,7 @@ export function Layout({ app, title, children, head, scripts, unread = 0, pendin
   );
   const ws = a.workspace;
   const multi = a.allEntities.length > 1;
-  const showSwitcher = multi || a.branches.length > 1;
+  const showSwitcher = multi || a.openBranches.length > 1;
   const care = !ws || !a.isAcademy;      // Tata Home Nursing / DearCare Services workspaces
   const acad = !ws || a.isAcademy;       // DearCare Academy workspace
   const wsColor = ws?.color ?? '#0f766e';
@@ -175,12 +175,12 @@ export function Layout({ app, title, children, head, scripts, unread = 0, pendin
     </form>
   );
   const canSearch = a.can('care') || a.can('academy') || a.can('reception');
-  const BranchSel = ({ cls }: { cls: string }) => a.branches.length > 1 ? (
+  const BranchSel = ({ cls }: { cls: string }) => a.openBranches.length > 1 ? (
     <form method="post" action="/scope" class={cls}>
       <input type="hidden" name="entity_id" value={ws?.id ?? ''} />
       <select name="branch_id" class="inp !w-auto !py-1.5" onchange="this.form.submit()" aria-label={t('Branch')}>
         <option value="">{t('All branches')}</option>
-        {a.branches.map((b) => <option value={b.id} selected={a.scopeBranchId === b.id}>{b.name}</option>)}
+        {a.openBranches.map((b) => <option value={b.id} selected={a.scopeBranchId === b.id}>{b.name}</option>)}
       </select>
     </form>
   ) : null;

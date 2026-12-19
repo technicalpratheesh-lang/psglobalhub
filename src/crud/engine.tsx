@@ -272,7 +272,7 @@ export async function formPage(app: App, r: Resource, record: any | null, values
   const prefill = editing ? record : Object.fromEntries(new URL(app.c!.req.url).searchParams);
   const fields = r.fields(app, editing ? record : null).filter((f) => !(editing && f.createOnly));
   const kind = r.entityKind;
-  const branches = app.access.branches.filter((b) => !kind || b.entity_kind === kind);
+  const branches = app.access.branches.filter((b) => (!kind || b.entity_kind === kind) && (b.active !== 0 || b.id === record?.branch_id));
   const entities = app.access.entities.filter((e) => !kind || e.kind === kind);
   const d = app.access.defaults(kind);
   const own = values ?? record ?? {};

@@ -9,7 +9,7 @@ export type User = {
   last_seen_at: string | null; sharing_location: number; last_login_at: string | null; lang?: string | null;
 };
 
-export type Branch = { id: number; entity_id: number; code: string; name: string; zone: string | null; entity_code: string; entity_name: string; entity_kind: string };
+export type Branch = { id: number; entity_id: number; code: string; name: string; zone: string | null; entity_code: string; entity_name: string; entity_kind: string; active?: number };
 export type Entity = { id: number; code: string; name: string; kind: string; color: string; legal_name: string | null; menu?: string | null };
 
 export type ScopeOpts = {
@@ -39,7 +39,7 @@ export class Access {
   static async load(db: Db, user: User | null, scopeEntityId: number | null = null, scopeBranchId: number | null = null, preferredEntityId: number | null = null): Promise<Access> {
     const a = new Access(db, user);
     if (!user) return a;
-    const base = `SELECT b.id, b.entity_id, b.code, b.name, b.zone, e.code AS entity_code, e.name AS entity_name, e.kind AS entity_kind
+    const base = `SELECT b.id, b.entity_id, b.code, b.name, b.zone, b.active, e.code AS entity_code, e.name AS entity_name, e.kind AS entity_kind
                   FROM branches b JOIN entities e ON e.id = b.entity_id`;
     if (user.role === 'owner') {
       [a.branches, a.entities] = await Promise.all([db.all<Branch>(`${base} ORDER BY b.entity_id, b.name`), db.all<Entity>('SELECT * FROM entities ORDER BY id')]);
@@ -130,6 +130,14 @@ export class Access {
       params.push(...b);
     }
     return { sql: parts.length ? parts.join(' AND ') : '1=1', params };
+  }
+
+  /**
+   * Branches to offer in pickers and the branch switcher: switched-off branches are hidden (their old records stay
+   * visible in "All branches"). A switched-off branch that is selected right now stays in the list so it can be left.
+   */
+  get openBranches(): Branch[] {
+    return this.branches.filter((b) => b.active !== 0 || b.id === this.scopeBranchId);
   }
 
   branchById(id: number | null | undefined) {
