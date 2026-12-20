@@ -22,6 +22,8 @@ r.get('/.well-known/assetlinks.json', async (c) => {
 r.get('/android-app', role('owner'), async (c) => {
   const app = c.get('app');
   const fp = await prints(app);
+  const play = String((await app.db.value(`SELECT value FROM app_settings WHERE key = 'android_play_url'`).catch(() => null)) ?? '');
+  const hasApk = !!(await app.env.FILES.head('app/psglobalhub.apk').catch(() => null));
   const code = (s: string) => <pre class="mt-1 overflow-x-auto rounded-lg bg-slate-900 p-3 text-xs text-slate-100">{s}</pre>;
   return page(app, 'Android app', (
     <div class="mx-auto max-w-3xl space-y-4">
@@ -52,6 +54,14 @@ gh secret set ANDROID_KEY_ALIAS -R technicalpratheesh-lang/psglobalhub --body ps
         <p>{t('GitHub → Actions → "Build Android app" → Run workflow. When it is green, download "psglobalhub-android" from the run: the .apk installs on phones directly; the .aab is for the Play Store.')}</p>
         <a href={`${REPO}/actions/workflows/android.yml`} target="_blank" class="btn btn-g"><i data-lucide="external-link"></i>{t('Open the build on GitHub')}</a>
       </div>
+      <form method="post" action="/android-app/download" enctype="multipart/form-data" class="card space-y-2 p-4 text-sm">
+        <h2 class="font-semibold">{t('5. App download for staff')}</h2>
+        <p class="text-slate-600">{t('Staff links point to /get-app. Put the Play Store link here once the app is published, and / or upload the .apk so staff can download it directly.')}</p>
+        <input name="play_url" value={play} class="inp" placeholder="https://play.google.com/store/apps/details?id=com.psglobalhub.app" />
+        <input type="file" name="apk" accept=".apk" class="inp" />
+        {hasApk ? <label class="flex items-center gap-2"><input type="checkbox" name="remove_apk" value="1" />{t('Remove the uploaded .apk')} · <a class="text-teal-700" href="/get-app/android.apk">{t('download')}</a></label> : null}
+        <button class="btn btn-p">{t('Save app download')}</button> <a href="/get-app" target="_blank" class="ml-2 text-teal-700">/get-app →</a>
+      </form>
       <div class="card p-4 text-sm"><h2 class="mb-1 font-semibold">{t('Without the Android app')}</h2>
         <p class="text-slate-600">{t('On any phone, open this site in Chrome → ⋮ → Add to Home screen (iPhone: Safari → Share → Add to Home Screen). It installs the same app.')}</p></div>
     </div>

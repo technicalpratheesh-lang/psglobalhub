@@ -164,10 +164,10 @@ export async function invoiceDoc(app: any, inv: any, bar: string) {
 export async function receiptData(app: any, tx: any): Promise<ReceiptData> {
   const ent = await app.db.find('entities', tx.entity_id);
   const by = tx.created_by ? await app.db.value('SELECT name FROM users WHERE id = ?', tx.created_by) : null;
-  let acct: number | null = null, paid: number | null = null, due: number | null = null, extra: string | null = tx.description ?? null, course: string | null | undefined;
+  let acct: number | null = null, paid: number | null = null, due: number | null = null, extra: string | null = tx.description ?? null, course: string | null | undefined, period: string | null = null;
   if (tx.link_type === 'invoice' && tx.link_id) {
     const inv = await app.db.find('invoices', tx.link_id);
-    if (inv) { acct = Number(inv.amount); paid = Number(inv.paid_amount) + (tx.status === 'draft' ? Number(tx.amount) : 0); due = Math.max(0, acct - paid); extra = `Invoice ${inv.invoice_no}`; }
+    if (inv) { acct = Number(inv.amount); paid = Number(inv.paid_amount) + (tx.status === 'draft' ? Number(tx.amount) : 0); due = Math.max(0, acct - paid); extra = `Invoice ${inv.invoice_no}`; if (inv.period_start) period = `${dmy(inv.period_start)} to ${dmy(inv.period_end)}`; }
   } else if (tx.link_type === 'fee_installment' && tx.link_id) {
     const ins = await app.db.first(`SELECT i.*, a.total_fee, a.fee_paid, co.name AS course FROM fee_installments i JOIN admissions a ON a.id = i.admission_id JOIN batches b ON b.id = a.batch_id JOIN courses co ON co.id = b.course_id WHERE i.id = ?`, tx.link_id).catch(() => null);
     if (ins) { acct = Number(ins.total_fee ?? ins.amount); paid = Number(ins.fee_paid ?? 0) + (tx.status === 'draft' ? Number(tx.amount) : 0); due = Math.max(0, acct - paid); course = ins.course; extra = ins.course; }
@@ -182,7 +182,7 @@ export async function receiptData(app: any, tx: any): Promise<ReceiptData> {
   }
   if (course === undefined && ent?.code === 'DCA') course = tx.batch_id ? await app.db.value('SELECT co.name FROM batches b JOIN courses co ON co.id = b.course_id WHERE b.id = ?', tx.batch_id) : null;
   if (!course && ent?.code === 'DCA') course = /\b(ANM|GDA|care\s*giver)\b/i.exec(String(tx.description ?? ''))?.[1] ?? course ?? null;
-  return { ent, tx, receivedBy: by, acct, paid, due, paymentFor: paymentForText(tx, extra?.replace(/ · Split \d\/\d:.*$/, '') ?? null), course, status: tx.status, total, modes };
+  return { ent, tx, receivedBy: by, acct, paid, due, paymentFor: paymentForText(tx, extra?.replace(/ · Split \d\/\d:.*$/, '') ?? null), course, status: tx.status, total, modes, period };
 }
 
 r.get('/r/:token', async (c) => {

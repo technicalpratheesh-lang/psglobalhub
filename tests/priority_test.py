@@ -21,7 +21,7 @@ st = one("SELECT * FROM staff_members WHERE entity_id=1 AND branch_id=? AND appr
 sql("UPDATE assignments SET status='completed', end_date=? WHERE client_id=? AND status='active'", d(-60), cl["id"])
 sql("UPDATE assignments SET status='completed', end_date=? WHERE staff_member_id=? AND status='active'", d(-60), st["id"])
 sql("UPDATE staff_members SET status='available' WHERE id=?", st["id"])
-r = post(mgr, "/m/duties", {"client_id": cl["id"], "staff_member_id": st["id"], "shift": "24h", "start_date": d(-40), "bill_start_date": d(-50), "cycle_days": "28",
+r = post(mgr, "/m/duties", {"client_id": cl["id"], "staff_member_id": st["id"], "shift": "24h", "start_date": d(-40), "bill_start_date": d(-50), "client_cycle_basis": "calendar", "cycle_days": "28",
                             "client_rate": "", "staff_rate": "750", "billing_mode": "fixed", "plan_amount": "28000", "status": "active", "auto_renew": "1", "branch_id": cl["branch_id"]})
 du = one("SELECT * FROM assignments WHERE client_id=? AND staff_member_id=? ORDER BY id DESC LIMIT 1", cl["id"], st["id"])
 ok(du and du["bill_start_date"] == d(-50) and du["start_date"] == d(-40), "duty saved with its own client billing start")
@@ -33,7 +33,7 @@ ok(inv and inv["period_end"] == d(-23) and abs(inv["amount"] - round(28000 * 18 
 post(fin, f"/duties/{du['id']}/generate/salary", {"start": d(-40)})
 sal = one("SELECT * FROM salaries WHERE assignment_id=? AND period_start=?", du["id"], d(-40))
 ok(sal and sal["period_end"] == d(-13) and sal["due_on"] == d(-12), "staff salary on its own 28-day cycle, payable on day 29")
-r = post(mgr, f"/m/duties/{du['id']}/edit", {**{k: du[k] for k in ['client_id', 'staff_member_id', 'shift', 'start_date', 'cycle_days', 'staff_rate', 'billing_mode', 'plan_amount', 'status', 'branch_id']}, "bill_start_date": d(-10), "auto_renew": "1"})
+r = post(mgr, f"/m/duties/{du['id']}/edit", {**{k: du[k] for k in ['client_id', 'staff_member_id', 'shift', 'start_date', 'cycle_days', 'staff_rate', 'billing_mode', 'plan_amount', 'status', 'branch_id', 'client_cycle_basis']}, "bill_start_date": d(-10), "auto_renew": "1"})
 ok(val("SELECT bill_start_date FROM assignments WHERE id=?", du["id"]) == d(-50), "billing start after the duty start is refused")
 
 print("\n2. Duty on hold → verified & active; Active / Hold / History")

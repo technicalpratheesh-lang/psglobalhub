@@ -1,4 +1,6 @@
 // Care operations: enquiries, clients, staff, duties, invoices, reviews.
+import * as Commission from '../../services/commission';
+import * as Svc from '../../services/svccycle';
 import { autoPresent, clearAutoAfter } from '../../services/autopresent';
 import { LeaveRange } from '../../views/leaverange';
 import { Completeness } from '../../views/completeness';
@@ -8,7 +10,9 @@ import { Opt } from '../options';
 import { resource } from '../types';
 import { UserError } from '../../lib/app';
 import { ENQUIRY_SOURCES, SERVICE_TYPES } from '../../lib/config';
-import { addDays, diffDays, dmy, enumOptions, inr, label, minDate, maxDate, timeIst, today, truncate } from '../../lib/util';
+import { NeedsForm, NeedsSummary } from '../../views/careneeds';
+import { parseNeeds } from '../../lib/careneeds';
+import { addDays, diffDays, dmy, enumOptions, inr, label, minDate, maxDate, monthsDays, timeIst, today, truncate } from '../../lib/util';
 import { Badge, Card, Empty } from '../../views/ui';
 import { cycleFor, daysWorked, advanceBalance, dutyEstimate, billAnchor, separateBilling } from '../../services/payroll';
 import { liveStatus } from '../../services/field';
@@ -22,6 +26,8 @@ import { dutyConflicts } from '../../services/dutyrules';
 
 // current cycle of a duty in SQL (list page): today in India, or the end date when the duty has ended
 const UPTO = `MIN(date('now', '+330 minutes'), COALESCE(t.end_date, date('now', '+330 minutes')))`;
+// open client cycle (service-day billing): from the day after the last invoice
+const OPEN = `COALESCE(date((SELECT MAX(i.period_end) FROM invoices i WHERE i.assignment_id = t.id AND i.status != 'cancelled'), '+1 day'), COALESCE(t.bill_start_date, t.start_date))`;
 const CYC_START = `date(t.start_date, '+' || (MAX(0, CAST((julianday(${UPTO}) - julianday(t.start_date)) / t.cycle_days AS INTEGER)) * t.cycle_days) || ' days')`;
 import { CarePanel } from '../../views/carepanel';
 import { ShareBox } from '../../views/sharebox';
@@ -129,8 +135,7 @@ export const clients = resource({
     F.section('Location'),
     F.textarea('address', 'Address'),
     F.text('location', 'Area / landmark'),
-    F.number('lat', 'Latitude', { min: -90, max: 90, help: 'Used for the check-in geofence. Long-press the house in Google Maps and copy the numbers.' }),
-    F.number('lng', 'Longitude', { min: -180, max: 180 }),
+    F.coords('lat', 'lng', 'Home location (latitude, longitude)', { help: 'Used for the check-in geofence. Type "11.2588, 75.7804", paste a Google Maps link, or tap My location at the house.' }),
     F.text('source', 'Source'),
     F.text('legacy_id', 'Old register number', { maxLength: 40 }),
     F.textarea('notes', 'Notes'),
@@ -148,6 +153,7 @@ export const clients = resource({
   display: (r) => `${r.name} · ${r.client_code}`,
   actions: (app, r) => {
     const a: any[] = [{ label: 'Find a nurse', href: `/match?client_id=${r.id}`, style: 'p' }, { label: 'New duty', href: `/m/duties/new?client_id=${r.id}` }, { label: 'Post open duty', href: `/open-duties/new?client_id=${r.id}` }, { label: 'Service invoice', href: `/invoices/service/new?client_id=${r.id}` }, { label: 'Patient care card', href: `/care/start?client_id=${r.id}` }, { label: 'Add review', href: `/m/reviews/new?client_id=${r.id}` }];
+    a.push({ label: 'Link to fill details', href: `/details-link/clients/${r.id}` });
     if (!r.user_id && app.can('care')) a.push({ label: 'Create customer app login', href: `/people/client/${r.id}/login`, post: true, confirm: 'Create an app login for this family with their mobile number? They will see only their own care, reports and payments.' });
     if (r.lat && r.lng) a.push({ label: 'Map', href: `https://www.google.com/maps?q=${r.lat},${r.lng}`, blank: true });
     return a;
@@ -170,6 +176,12 @@ export const clients = resource({
           <table class="tbl w-full"><thead><tr><th>Invoice</th><th>Period</th><th>Amount</th><th>Balance</th><th>Status</th></tr></thead><tbody>
             {invoices.length ? invoices.map((i) => <tr><td><a class="text-teal-700" href={`/m/invoices/${i.id}`}>{i.invoice_no}</a></td><td>{i.period_start ? `${dmy(i.period_start)} – ${dmy(i.period_end)}` : '—'}</td><td>{inr(i.amount)}</td><td>{inr(i.amount - i.paid_amount)}</td><td><Badge v={i.status} /></td></tr>) : <Empty cols={5} text="No invoices." />}
           </tbody></table>
+        </Card>
+        <Card title="Care requirements" icon="clipboard-list" cls="xl:col-span-2" right={<span class="text-xs text-slate-500">{tt('Families can also answer on their self-fill link')}</span>}>
+          <div class="p-4"><NeedsSummary service={r.service_type} answers={parseNeeds(r.care_json)} />
+            <details class="mt-3"><summary class="cursor-pointer text-sm text-teal-700">{tt('Ask / edit the questions')}</summary>
+              <form method="post" action={`/clients/${r.id}/care-needs`} class="mt-3"><NeedsForm service={r.service_type} answers={parseNeeds(r.care_json)} /><button class="btn btn-p mt-3">{tt('Save care requirements')}</button></form>
+            </details></div>
         </Card>
         <div class="xl:col-span-2">{await CarePanel({ app, client: r })}</div>
         <Card title="Reviews & complaints" cls="overflow-x-auto xl:col-span-2">
@@ -219,8 +231,7 @@ export const staff = resource({
     F.section('Address'),
     F.textarea('address', 'Address'),
     F.text('home_area', 'Home area'),
-    F.number('home_lat', 'Home latitude', { min: -90, max: 90, help: 'Optional. Used to find the nearest nurse for a client. Copy from Google Maps (right-click → coordinates).' }),
-    F.number('home_lng', 'Home longitude', { min: -180, max: 180 }),
+    F.coords('home_lat', 'home_lng', 'Home location (latitude, longitude)', { help: 'Optional. Used to find the nearest nurse for a client. Type "11.2588, 75.7804" or paste a Google Maps link.' }),
     F.text('district', 'District'),
     F.text('state', 'State', { default: 'Kerala' }),
     F.section('Documents & verification'),
@@ -261,6 +272,7 @@ export const staff = resource({
          { label: 'Make inactive', href: `/staff/${r.id}/inactive`, post: true, style: 'd', confirm: 'Make this staff member inactive? They cannot be given new duties until made active again.' }];
     if (!r.user_id && (app.can('users') || app.can('care'))) a.push({ label: 'Create field-app login', href: `/people/staff/${r.id}/login`, post: true, confirm: 'Create a login for this staff member using their phone number?' });
     a.push({ label: 'Biodata (share / PDF)', href: `/staff/${r.id}/biodata` });
+    a.push({ label: 'Link to fill details', href: `/details-link/staff/${r.id}` });
     return a;
   },
   panels: async (app, r) => {
@@ -346,7 +358,9 @@ export const duties = resource({
     ${CYC_START} AS cyc_start,
     (SELECT COALESCE(SUM(CASE a2.status WHEN 'present' THEN 1 WHEN 'half_day' THEN 0.5 ELSE 0 END), 0) FROM attendances a2
       WHERE a2.assignment_id = t.id AND a2.date >= ${CYC_START} AND a2.date <= ${UPTO}) AS cyc_days,
-    (SELECT COUNT(*) FROM attendances a2 WHERE a2.assignment_id = t.id AND a2.status IN ('absent','leave') AND a2.date >= ${CYC_START} AND a2.date <= ${UPTO}) AS cyc_off`,
+    (SELECT COUNT(*) FROM attendances a2 WHERE a2.assignment_id = t.id AND a2.status IN ('absent','leave') AND a2.date >= ${CYC_START} AND a2.date <= ${UPTO}) AS cyc_off,
+    (SELECT COALESCE(SUM(CASE a3.status WHEN 'present' THEN 1 WHEN 'half_day' THEN 0.5 ELSE 0 END), 0) FROM attendances a3 WHERE a3.assignment_id = t.id AND a3.date >= ${OPEN} AND a3.date <= ${UPTO}) AS svc_days,
+    (SELECT COUNT(*) FROM attendances a3 WHERE a3.assignment_id = t.id AND a3.status IN ('absent','leave') AND a3.date >= ${OPEN} AND a3.date <= ${UPTO}) AS svc_off`,
   joins: 'JOIN clients c ON c.id = t.client_id JOIN staff_members s ON s.id = t.staff_member_id LEFT JOIN branches b ON b.id = t.branch_id',
   fields: () => [
     F.select('client_id', 'Client', Opt.clients, { required: true }),
@@ -357,7 +371,9 @@ export const duties = resource({
     F.date('end_date', 'End date'),
     F.number('cycle_days', 'Billing / salary cycle (days)', { required: true, integer: true, min: 1, max: 31, default: 28 }),
     F.number('client_rate', 'Client charge per day (₹)', { help: 'Leave empty for a fixed plan: it is worked out from the plan amount.' }),
-    F.number('staff_rate', 'Staff pay per day (₹)', { required: true }),
+    F.number('staff_rate', 'Staff pay per day (₹)', { help: 'Leave empty to use the commission set for this service (Finance → Commission per service): client charge − company %.' }),
+    F.number('incentive_pct', 'Staff incentive (% of client charge)', { min: 0, max: 50, help: 'Added to each salary as an incentive. Filled from the commission settings for this service when left empty on a new duty.' }),
+    F.select('client_cycle_basis', 'Client billing cycle counts', { service: 'Days of service — leave days extend the cycle (bill after 28 service days)', calendar: 'Calendar days — bill every 28 days' }, { default: 'service', help: 'Service days: if the staff is on leave and the family looks after the patient, those days are added at the end, so the client always gets the full 28 days before the invoice.' }),
     F.date('bill_start_date', 'Client billing cycle starts', { help: 'Only when the client is billed on a different date from the staff salary cycle (e.g. the client started with an earlier nurse). Leave empty to use the start date for both.' }),
     F.select('status', 'Status', { active: 'Active', hold: 'On hold — waiting for office verification', completed: 'Completed', cancelled: 'Cancelled', replaced: 'Replaced' }, { required: true, default: 'active' }),
     F.text('hold_reason', 'Hold reason', { maxLength: 200, placeholder: 'e.g. imported — verify client and staff profiles' }),
@@ -375,10 +391,16 @@ export const duties = resource({
     { key: 'duty_code', label: 'Duty' },
     { key: 'client_name', label: 'Client', render: (r) => two(r.client_name, r.client_location) },
     { key: 'staff_name', label: 'Staff', render: (r) => two(r.staff_name, r.staff_phone) },
-    { key: 'start_date', label: 'Period', render: (r) => <>{dmy(r.start_date)} → {r.end_date ? dmy(r.end_date) : 'ongoing'}{r.bill_start_date && r.bill_start_date !== r.start_date ? <div class="text-[11px] text-sky-700">client billing from {dmy(r.bill_start_date)}</div> : null}{r.status === 'hold' && r.hold_reason ? <div class="text-[11px] text-amber-700">{r.hold_reason}</div> : null}</> },
+    { key: 'start_date', label: 'Period', render: (r) => <>{dmy(r.start_date)} → {r.end_date ? dmy(r.end_date) : 'ongoing'}{r.start_date <= today() && r.status !== 'hold' ? <div class="text-[11px] text-slate-500">{monthsDays(diffDays(r.start_date, r.end_date && r.end_date < today() ? r.end_date : today()) + 1, tt)}</div> : null}{r.bill_start_date && r.bill_start_date !== r.start_date ? <div class="text-[11px] text-sky-700">client billing from {dmy(r.bill_start_date)}</div> : null}{r.status === 'hold' && r.hold_reason ? <div class="text-[11px] text-amber-700">{r.hold_reason}</div> : null}</> },
     { key: 'rates', label: 'Rates / day', render: (r) => `${inr(r.client_rate)} / ${inr(r.staff_rate)}` },
     { key: 'cyc_days', label: 'This cycle (so far)', render: (r) => r.cyc_start ? (
       <div class="whitespace-nowrap text-xs leading-5" title={`Cycle from ${dmy(r.cyc_start)}. Tentative: present days × rate; nothing is billed until the invoice and salary are made.`}>
+        {r.client_cycle_basis !== 'calendar' && r.status === 'active' ? (() => {
+          const left = Math.max(0, Number(r.cycle_days) - Number(r.svc_days));
+          return <div class="mb-0.5 rounded bg-teal-50 px-1.5 text-teal-900" title="Client cycle counts days of actual service; leave days extend it.">
+            <b>{left}</b> {left === 1 ? 'day' : 'days'} left · {Number(r.svc_days)}/{r.cycle_days} service{Number(r.svc_off) ? <span class="text-rose-600"> · +{r.svc_off} leave</span> : null}
+            <div class="text-[11px] text-slate-600">bill ≈ {dmy(addDays(today(), left + 1))}{r.end_date && !r.auto_renew ? ` · duty ends ${dmy(r.end_date)}` : ''}</div></div>;
+        })() : null}
         <div><b class="text-sm">{Number(r.cyc_days)}</b> / {r.cycle_days} days{Number(r.cyc_off) ? <span class="text-rose-600"> · {r.cyc_off} off</span> : null}</div>
         <div class="text-emerald-700">Client {inr(r.billing_mode === 'fixed' && Number(r.plan_amount) > 0 ? Number(r.plan_amount) : Number(r.cyc_days) * Number(r.client_rate))}</div>
         <div class="text-slate-600">Staff {inr(Number(r.cyc_days) * Number(r.staff_rate))}</div>
@@ -412,6 +434,14 @@ export const duties = resource({
       if (!(Number(d.plan_amount) > 0)) throw new UserError('Enter the fixed plan amount per cycle.');
       d.client_rate ??= Math.round((Number(d.plan_amount) / Number(d.cycle_days)) * 100) / 100;
     } else if (d.client_rate === null || d.client_rate === undefined) throw new UserError('Client charge per day is required.');
+    // commission per service: staff pay = client charge − company %, staff incentive % (only where left empty)
+    const rule = await Commission.ruleFor(app, d.entity_id, d.service_type ?? c.service_type);
+    if (d.staff_rate === null || d.staff_rate === undefined || d.staff_rate === '') {
+      if (!rule) throw new UserError('Staff pay per day is required (no commission is set for this service yet — Finance → Commission per service).');
+      d.staff_rate = Commission.staffRateFrom(Number(d.client_rate), rule.company_pct);
+    }
+    if (!rec && (d.incentive_pct === null || d.incentive_pct === undefined || d.incentive_pct === '')) d.incentive_pct = rule?.staff_incentive_pct ?? 0;
+    d.incentive_pct = Number(d.incentive_pct ?? rec?.incentive_pct ?? 0) || 0;
     if (d.auto_renew && rec && !rec.auto_renew) Object.assign(d, { stop_reason: null, stopped_by: null, stopped_at: null });
     // no duplicate duties (same person on two overlapping shifts, or two carers on one client's shift without a position)
     const changed = !rec || rec.status !== 'active' || rec.staff_member_id !== d.staff_member_id || rec.client_id !== d.client_id || rec.shift !== d.shift
@@ -487,6 +517,9 @@ export const duties = resource({
     const client = await app.db.find('clients', r.client_id);
     const canPay = app.can('payroll') || app.can('finance');
     const est = await dutyEstimate(app, r, t);
+    const svcOn = Svc.serviceBasis(r);
+    const svc = svcOn && ['active', 'completed'].includes(r.status) ? await Svc.status(app, r, t) : null;
+    const svcInv = svcOn ? await app.db.all<any>(`SELECT * FROM invoices WHERE assignment_id = ? AND status != 'cancelled' ORDER BY period_start DESC LIMIT 24`, r.id) : [];
     const agrs = await app.db.all(`SELECT id, kind, status FROM agreements WHERE assignment_id = ? AND status != 'cancelled' ORDER BY id DESC`, r.id);
     const days: string[] = [];
     for (let d = curStart; d <= curEnd; d = addDays(d, 1)) days.push(d);
@@ -586,6 +619,22 @@ export const duties = resource({
           </div>
           <div class="space-y-4">
           {await PlanCard({ app, r })}
+          {svc ? (
+            <div class="card border-teal-200 p-4">
+              <h2 class="mb-1 flex items-center gap-2 font-semibold"><i data-lucide="calendar-clock" class="h-4 w-4 text-teal-700"></i>{tt('Client cycle — days of service')}</h2>
+              <div class="flex items-end gap-3"><div class="text-3xl font-bold text-teal-800">{svc.left}</div><div class="pb-1 text-sm text-slate-600">{tt('service days left')} · {svc.servedSoFar}/{svc.need} {tt('done')}</div></div>
+              <div class="mt-2 h-2 overflow-hidden rounded-full bg-slate-100"><div class="h-full bg-teal-600" style={`width:${Math.min(100, Math.round((svc.servedSoFar / svc.need) * 100))}%`}></div></div>
+              <ul class="mt-2 space-y-0.5 text-xs text-slate-600">
+                <li>{tt('Cycle started')} {dmy(svc.start)}{svc.credit ? ` · ${svc.credit} ${tt('days on the earlier duty')}` : ''}</li>
+                {svc.leaveDays ? <li class="text-rose-700">{svc.leaveDays} {tt('leave day(s) — added at the end, the client still gets the full cycle')}</li> : null}
+                {svc.end ? <li>{svc.projected ? '≈ ' : ''}{tt('Last service day')} {dmy(svc.end)} · <b>{tt('invoice on')} {dmy(svc.billOn!)}</b></li> : null}
+                {svc.dutyLeft !== null && !r.auto_renew ? <li class="text-amber-700">{tt('Duty ends on')} {dmy(r.end_date)} ({svc.dutyLeft} {tt('days left')})</li> : null}
+              </ul>
+            </div>) : null}
+          {canPay || app.can('care') ? (() => {
+            const cr = Number(r.client_rate), sr = Number(r.staff_rate), comm = Math.round((cr - sr) * 100) / 100;
+            return <div class="card px-4 py-3 text-xs text-slate-600">{r.start_date <= t ? <div class="mb-1 text-sm text-slate-800">{tt('On duty for')} <b>{monthsDays(diffDays(r.start_date, r.end_date && r.end_date < t ? r.end_date : t) + 1, tt)}</b></div> : null}<b class="text-slate-800">{tt('Per day')}:</b> {tt('client')} {inr(cr)} · {tt('staff')} {inr(sr)} · {tt('company')} {inr(comm)}{cr > 0 ? ` (${Math.round((comm / cr) * 1000) / 10}%)` : ''}{Number(r.incentive_pct) > 0 ? <> · {tt('staff incentive')} {r.incentive_pct}% ≈ {inr(Math.round((cr * Number(r.incentive_pct)) / 100))}</> : null}</div>;
+          })() : null}
           <EstimateCard r={r} e={est} canSeeMoney={canPay || app.can('care')} />
           <div class="card p-4">
             <h2 class="mb-2 font-semibold">{tt('Agreements')}</h2>
@@ -594,7 +643,7 @@ export const duties = resource({
             <a href={`/staff/${r.staff_member_id}/biodata`} class="mt-2 block text-sm text-teal-700">{tt('Share staff biodata with the family')} →</a>
           </div>
           {client?.lat ? <a target="_blank" href={`https://www.google.com/maps?q=${client.lat},${client.lng}`} class="inline-block text-sm text-teal-700 underline">Client location</a>
-            : <p class="text-xs text-amber-700">Add the client's latitude/longitude to enable the check-in geofence.</p>}
+            : <p class="text-xs text-amber-700">Add the client's home location to enable the check-in geofence.</p>}
           </div>
         </div>
         <Card title={`Cycles (${r.cycle_days} days · salary on day ${r.cycle_days + 1})`} cls="mt-4 overflow-x-auto">
@@ -603,13 +652,21 @@ export const duties = resource({
             {cycles.map((c) => (
               <tr>
                 <td>{c.n}</td><td>{dmy(c.start)} – {dmy(c.end)} {c.start <= t && c.end >= t ? <span class="text-xs text-teal-700">(current)</span> : null}</td><td>{c.days}</td>
-                <td>{bcycles.length ? <span class="text-xs text-sky-700">{tt('separate billing date — see below')}</span> : c.invoice ? <><a class="text-teal-700" href={`/m/invoices/${c.invoice.id}`}>{c.invoice.invoice_no}</a> {inr(c.invoice.amount)} <Badge v={c.invoice.status} /></> : <><span class="text-slate-500">≈ {inr(r.billing_mode === 'fixed' && Number(r.plan_amount) > 0 ? Number(r.plan_amount) : c.days * Number(r.client_rate))}</span> {canPay ? gen('invoice', c.start, 'Create invoice') : null}</>}</td>
+                <td>{svcOn ? <span class="text-xs text-teal-700">{tt('billed on service days — see below')}</span> : bcycles.length ? <span class="text-xs text-sky-700">{tt('separate billing date — see below')}</span> : c.invoice ? <><a class="text-teal-700" href={`/m/invoices/${c.invoice.id}`}>{c.invoice.invoice_no}</a> {inr(c.invoice.amount)} <Badge v={c.invoice.status} /></> : <><span class="text-slate-500">≈ {inr(r.billing_mode === 'fixed' && Number(r.plan_amount) > 0 ? Number(r.plan_amount) : c.days * Number(r.client_rate))}</span> {canPay ? gen('invoice', c.start, 'Create invoice') : null}</>}</td>
                 <td>{c.salary ? <><a class="text-teal-700" href={`/m/salaries/${c.salary.id}`}>{inr(c.salary.net)}</a> <Badge v={c.salary.status} /></> : <><span class="text-slate-500">≈ {inr(c.days * Number(r.staff_rate))}</span> {canPay ? gen('salary', c.start, 'Prepare salary') : null}</>}</td>
               </tr>
             ))}
           </tbody></table>
         </Card>
-        {bcycles.length ? (
+        {svcOn ? (
+          <Card title={`Client invoices — ${r.cycle_days} days of service each`} cls="mt-4 overflow-x-auto">
+            <table class="tbl w-full"><thead><tr><th>{tt('Service period')}</th><th>{tt('Service days')}</th><th>{tt('Client invoice')}</th></tr></thead><tbody>
+              {svc && r.status === 'active' ? <tr class="bg-teal-50/50"><td>{dmy(svc.start)} – {svc.end ? `${svc.projected ? '≈ ' : ''}${dmy(svc.end)}` : '…'} <span class="text-xs text-teal-700">({tt('open')})</span></td><td>{svc.servedSoFar} / {svc.need}{svc.leaveDays ? <span class="text-xs text-rose-600"> · +{svc.leaveDays} {tt('leave')}</span> : null}</td>
+                <td><span class="text-slate-500">≈ {inr(r.billing_mode === 'fixed' && Number(r.plan_amount) > 0 ? Number(r.plan_amount) : svc.need * Number(r.client_rate))}</span> {canPay && svc.servedSoFar > 0 ? gen('invoice', svc.start, svc.left > 0 ? 'Bill days so far' : 'Create invoice') : null}</td></tr> : null}
+              {svcInv.map((i: any) => <tr><td>{dmy(i.period_start)} – {dmy(i.period_end)}</td><td>{Number(i.days)}</td><td><a class="text-teal-700" href={`/m/invoices/${i.id}`}>{i.invoice_no}</a> {inr(i.amount)} <Badge v={i.status} /></td></tr>)}
+              {!svcInv.length && !(svc && r.status === 'active') ? <tr><td colspan={3} class="text-slate-500">{tt('No invoices yet.')}</td></tr> : null}
+            </tbody></table>
+          </Card>) : bcycles.length ? (
           <Card title={`Client billing cycles (from ${dmy(billAnchor(r))} · bill due on day ${r.cycle_days + 1})`} cls="mt-4 overflow-x-auto">
             <table class="tbl w-full"><thead><tr><th>#</th><th>Billing period</th><th>Days with this duty</th><th>Client invoice</th></tr></thead><tbody>
               {bcycles.map((c) => {
@@ -718,7 +775,7 @@ export const invoices = resource({
   columns: [
     { key: 'invoice_no', label: 'Invoice' },
     { key: 'client_name', label: 'Client' },
-    { key: 'period', label: 'Period', render: (r) => r.period_start ? `${dmy(r.period_start)} – ${dmy(r.period_end)}` : '—' },
+    { key: 'period', label: 'Period', render: (r) => r.period_start ? <>{dmy(r.period_start)} – {dmy(r.period_end)}<div class="text-[11px] text-slate-500">{monthsDays(diffDays(r.period_start, r.period_end) + 1, tt)}</div></> : '—' },
     { key: 'amount', label: 'Amount', render: (r) => inr(r.amount) },
     { key: 'balance', label: 'Balance', render: (r) => <span class={r.amount - r.paid_amount > 0 ? 'font-medium text-rose-600' : ''}>{inr(r.amount - r.paid_amount)}</span> },
     { key: 'due_on', label: 'Due', render: (r) => dmy(r.due_on) },

@@ -113,31 +113,39 @@ async function feedbackReq(app: any, tk: string) {
   return f;
 }
 
-function FeedbackPage({ f, ent, photo, error, done }: { f: any; ent: any; photo: string | null; error?: string; done?: boolean }) {
+function FeedbackPage({ app, f, ent, photo, error, done, values }: { app: any; f: any; ent: any; photo: string | null; error?: string; done?: boolean; values?: Record<string, string> }) {
   const B = brandOf(ent);
+  const month = (() => { try { return new Date(`${f.period}-01T00:00:00`).toLocaleDateString(app.lang === 'ml' ? 'ml-IN' : app.lang === 'ta' ? 'ta-IN' : 'en-IN', { month: 'long', year: 'numeric' }); } catch { return f.period; } })();
+  const phone = waNumber(ent.phone);
   return (
     <div class="mx-auto max-w-md p-4">
+      <div class="mb-3 flex justify-end gap-1">{[['en', 'English'], ['ml', 'മലയാളം'], ['ta', 'தமிழ்']].map(([k, l]) => <form method="post" action="/lang"><input type="hidden" name="lang" value={k} /><button class={`rounded-full px-3 py-1 text-xs ${app.lang === k ? 'bg-slate-800 text-white' : 'bg-white ring-1 ring-slate-200'}`}>{l}</button></form>)}</div>
       <div class="card overflow-hidden">
-        <div class="p-4 text-white" style={`background:${B.navy}`}><img src={B.logo} alt={ent.name} class={`h-10 ${B.onWhite ? 'rounded-lg bg-white px-2 py-1' : ''}`} /><div class="mt-1 font-bold">{ent.name}</div></div>
+        <div class="p-4 text-white" style={`background:${B.navy}`}><img src={B.logo} alt={ent.name} class={`h-10 ${B.onWhite ? 'rounded-lg bg-white px-2 py-1' : ''}`} /></div>
         <div class="p-5">
           <div class="flex items-center gap-3">
             {photo ? <img src={photo} alt="" class="h-16 w-16 rounded-xl object-cover" /> : <span class="grid h-16 w-16 place-items-center rounded-xl bg-slate-100 text-2xl text-slate-400">👤</span>}
-            <div><div class="text-lg font-semibold">{f.staff_name}</div><div class="text-sm text-slate-500">{f.designation} · ID {f.staff_code}</div><div class="text-xs text-slate-500">Feedback for {f.period} · {f.client_name}</div></div>
+            <div><div class="text-lg font-semibold">{f.staff_name}</div><div class="text-sm text-slate-500">{f.designation}{f.staff_code ? ` · ID ${f.staff_code}` : ''}</div><div class="text-xs text-slate-500">{t('Care in {month}', { month })} · {f.client_name}</div></div>
           </div>
-          {done || f.status === 'answered' ? <div class="mt-6 rounded-xl bg-emerald-50 p-4 text-center text-emerald-800">Thank you for your feedback! · നന്ദി!</div>
-            : f.status === 'expired' ? <div class="mt-6 rounded-xl bg-slate-50 p-4 text-center">This feedback link has expired.</div> : (
+          {done || f.status === 'answered' ? (
+            <div class="mt-6 space-y-3 text-center">
+              <div class="rounded-xl bg-emerald-50 p-4 text-emerald-800"><div class="text-3xl">🙏</div>{t('Thank you for your feedback!')}</div>
+              {phone ? <a class="btn btn-g w-full" href={`https://wa.me/${phone}`}>{t('Message the office on WhatsApp')}</a> : null}
+            </div>)
+            : f.status === 'expired' ? <div class="mt-6 rounded-xl bg-slate-50 p-4 text-center">{t('This feedback link has expired.')}{ent.phone ? <div class="mt-2 text-sm">{t('Please call the office')}: <a class="text-teal-700" href={`tel:${ent.phone}`}>{ent.phone}</a></div> : null}</div> : (
             <form method="post" class="mt-5 space-y-4">
-              {error ? <div class="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</div> : null}
-              {CRITERIA.map(([k, en, ml]) => (
-                <fieldset><legend class="text-sm font-medium">{en} · <span class="text-slate-500">{ml}</span></legend>
+              <p class="text-sm text-slate-600">{t('Tap the stars: 1 = very poor, 5 = excellent.')}</p>
+              {error ? <div class="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700">{t(error)}</div> : null}
+              {CRITERIA.map(([k, en]) => (
+                <fieldset><legend class="text-sm font-medium">{t(en)}</legend>
                   <div class="stars mt-1 flex flex-row-reverse justify-end gap-1">
-                    {[5, 4, 3, 2, 1].map((n) => <><input type="radio" id={`${k}${n}`} name={k} value={n} class="peer sr-only" required /><label for={`${k}${n}`} class="cursor-pointer text-4xl leading-none text-slate-300" title={`${n}`}>★</label></>)}
+                    {[5, 4, 3, 2, 1].map((n) => <><input type="radio" id={`${k}${n}`} name={k} value={n} class="peer sr-only" required checked={values?.[k] === String(n)} /><label for={`${k}${n}`} class="cursor-pointer px-0.5 text-4xl leading-none text-slate-300" title={`${n}`} aria-label={`${n} / 5`}>★</label></>)}
                   </div></fieldset>
               ))}
-              <label class="block text-sm font-medium">Any complaint? · പരാതി ഉണ്ടോ?<textarea name="complaint" rows={2} maxlength={1500} class="inp mt-1"></textarea></label>
-              <label class="block text-sm font-medium">Suggestions · നിർദ്ദേശങ്ങൾ<textarea name="suggestions" rows={2} maxlength={1500} class="inp mt-1"></textarea></label>
-              <button class="btn btn-p w-full !py-3">Send feedback · അയയ്ക്കുക</button>
-              <p class="text-center text-xs text-slate-400">Your answers go only to {ent.name}'s management.</p>
+              <label class="block text-sm font-medium">{t('Any complaint?')}<textarea name="complaint" rows={2} maxlength={1500} class="inp mt-1">{values?.complaint ?? ''}</textarea></label>
+              <label class="block text-sm font-medium">{t('Suggestions')}<textarea name="suggestions" rows={2} maxlength={1500} class="inp mt-1">{values?.suggestions ?? ''}</textarea></label>
+              <button class="btn btn-p w-full !py-3" style={`background:${B.accent}`} onclick="var f=this.form;if(f.checkValidity()){this.disabled=true;this.textContent='…';f.submit()}">{t('Send feedback')}</button>
+              <p class="text-center text-xs text-slate-400">{t("Your answers go only to {name}'s management.", { name: ent.name })}</p>
             </form>)}
         </div>
       </div>
@@ -151,7 +159,7 @@ r.get('/f/:token', async (c) => {
   const f = await feedbackReq(app, c.req.param('token'));
   const ent = await app.db.find('entities', f.entity_id);
   noIndex(c);
-  return c.html(<BarePage title="Feedback" appName={ent.name} lang={app.lang}><FeedbackPage f={f} ent={ent} photo={await app.fileUrl(f.photo_key)} /></BarePage>);
+  return c.html(<BarePage title={`${t('Feedback')} · ${ent.name}`} appName={ent.name} lang={app.lang}><FeedbackPage app={app} f={f} ent={ent} photo={await app.fileUrl(f.photo_key)} /></BarePage>);
 });
 
 r.post('/f/:token', async (c) => {
@@ -159,8 +167,10 @@ r.post('/f/:token', async (c) => {
   const f = await feedbackReq(app, c.req.param('token'));
   const ent = await app.db.find('entities', f.entity_id);
   noIndex(c);
-  const show = async (extra: any, status = 200) => c.html(<BarePage title="Feedback" appName={ent.name} lang={app.lang}><FeedbackPage f={f} ent={ent} photo={await app.fileUrl(f.photo_key)} {...extra} /></BarePage>, status as any);
-  try { await submitFeedback(app, f, await form(c)); } catch (e) { if (e instanceof UserError) return show({ error: e.message }, 422); throw e; }
+  const show = async (extra: any, status = 200) => c.html(<BarePage title={`${t('Feedback')} · ${ent.name}`} appName={ent.name} lang={app.lang}><FeedbackPage app={app} f={f} ent={ent} photo={await app.fileUrl(f.photo_key)} {...extra} /></BarePage>, status as any);
+  const fd = await form(c);
+  const values = Object.fromEntries([...CRITERIA.map(([k]) => k), 'complaint', 'suggestions'].map((k) => [k, String(fd.get(k) ?? '')]));
+  try { await submitFeedback(app, f, fd); } catch (e) { if (e instanceof UserError) return /already been sent/.test(e.message) ? show({ done: true }) : show({ error: e.message, values }, 422); throw e; }
   return show({ done: true });
 });
 

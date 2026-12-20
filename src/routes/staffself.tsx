@@ -4,7 +4,7 @@
 import { router, auth, form, notFound } from './_shared';
 import { mobile } from '../lib/render';
 import { UserError } from '../lib/app';
-import { addDays, dmy, inr, label, monthEnd, monthStart, today } from '../lib/util';
+import { addDays, diffDays, dmy, inr, label, monthEnd, monthsDays, monthStart, today } from '../lib/util';
 import { Badge } from '../views/ui';
 import { myStaff } from '../services/staffapp';
 import { slipDoc } from './finance';
@@ -59,7 +59,7 @@ r.get('/me/work', auth, async (c) => {
       <div class="card p-4">
         <div class="font-semibold">{t('My duties')} · എന്റെ ഡ്യൂട്ടികൾ</div>
         {duties.length ? duties.map((d) => <div class="flex items-start justify-between border-b border-slate-100 py-2 text-sm last:border-0">
-          <div><div class="font-medium">{d.duty_code} · {d.client_name}</div><div class="text-xs text-slate-500">{d.location ?? ''} · {label(d.shift)} · {dmy(d.start_date)} → {d.end_date ? dmy(d.end_date) : t('now')}</div></div>
+          <div><div class="font-medium">{d.duty_code} · {d.client_name}</div><div class="text-xs text-slate-500">{d.location ?? ''} · {label(d.shift)} · {dmy(d.start_date)} → {d.end_date ? dmy(d.end_date) : t('now')} · {monthsDays(diffDays(d.start_date, d.end_date && d.end_date < today() ? d.end_date : today()) + 1, t)}</div></div>
           <Badge v={d.status === 'active' ? 'current' : d.status} tone={d.status === 'active' ? 'green' : 'slate'} /></div>) : <p class="py-3 text-sm text-slate-500">{t('No duties yet.')}</p>}
       </div>
       <div class="card p-4">

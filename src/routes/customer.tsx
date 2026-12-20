@@ -1,9 +1,10 @@
 // Customer / family app (role 'client'), inside the same PSGlobalHub app: the family signs in with the mobile number
 // the office registered and sees ONLY their own client record — current care and staff, patient care reports,
 // daily activity (attendance, check-in/out, visits) and payments (invoices, receipts, balance). Read-only.
+import * as Svc from '../services/svccycle';
 import { router, auth, notFound, forbid } from './_shared';
 import { mobile } from '../lib/render';
-import { addDays, dmy, inr, label, randomToken, timeIst, today } from '../lib/util';
+import { addDays, diffDays, dmy, inr, label, monthsDays, randomToken, timeIst, today } from '../lib/util';
 import { Badge } from '../views/ui';
 import { brandOf } from '../views/docs';
 import { clientStatement } from '../services/people';
@@ -39,6 +40,7 @@ r.get('/family', auth, async (c) => {
   const branch = cl.branch_id ? await app.db.find('branches', cl.branch_id) : null;
   const officePhone = String(branch?.phone || ent.phone || '').split(/[,/]/)[0].replace(/[^\d+]/g, '');
   const photos = await Promise.all(duties.map((d) => app.fileUrl(d.photo_key)));
+  const cyc = await Promise.all(duties.map((d) => (Svc.serviceBasis(d) ? Svc.status(app, d) : Promise.resolve(null))));
   return mobile(app, t('My care'), (
     <>
       <div class="card overflow-hidden"><div class="flex items-center gap-3 p-4 text-white" style={`background:${B.navy}`}>
@@ -51,12 +53,17 @@ r.get('/family', auth, async (c) => {
             <div class="text-xs font-medium uppercase text-slate-500">{t('Your carer')} · {label(d.service_type ?? '')} · {label(d.shift)}</div>
             <div class="mt-2 flex items-center gap-3">
               {photos[i] ? <img src={photos[i]!} alt="" class="h-16 w-16 rounded-xl object-cover" /> : <span class="grid h-16 w-16 place-items-center rounded-xl bg-slate-100 text-2xl text-slate-400">👤</span>}
-              <div class="flex-1"><div class="font-semibold">{d.staff_name}</div><div class="text-xs text-slate-500">{d.designation} · ID {d.staff_code} · {t('since')} {dmy(d.start_date)}</div>
+              <div class="flex-1"><div class="font-semibold">{d.staff_name}</div><div class="text-xs text-slate-500">{d.designation} · ID {d.staff_code} · {t('since')} {dmy(d.start_date)} ({monthsDays(diffDays(d.start_date, today()) + 1, t)})</div>
                 {d.bio_token ? <a href={`/bio/${d.bio_token}`} class="text-xs text-teal-700">{t('View biodata')} →</a> : null}</div>
             </div>
             <div class={`mt-3 rounded-xl px-3 py-2 text-sm ${a?.status === 'present' ? 'bg-emerald-50 text-emerald-800' : a ? 'bg-amber-50 text-amber-800' : 'bg-slate-50 text-slate-600'}`}>
               {t('Today')}: {a ? <><b>{t(label(a.status))}</b>{a.check_in_at ? ` · ${t('checked in')} ${timeIst(a.check_in_at)}` : ''}{a.check_out_at ? ` · ${t('out')} ${timeIst(a.check_out_at)}` : ''}</> : t('not marked yet')}
             </div>
+            {cyc[i] ? <div class="mt-2 rounded-xl bg-teal-50 px-3 py-2 text-sm text-teal-900">
+              <b>{cyc[i]!.left}</b> {t('care days left in this cycle')} ({cyc[i]!.servedSoFar}/{cyc[i]!.need})
+              {cyc[i]!.leaveDays ? <div class="text-xs">{t('{n} leave day(s) are added at the end — you get the full {m} days.', { n: cyc[i]!.leaveDays, m: cyc[i]!.need })}</div> : null}
+              {cyc[i]!.billOn ? <div class="text-xs text-slate-600">{t('Next bill around')} {dmy(cyc[i]!.billOn!)}</div> : null}
+            </div> : null}
           </div>);
       }) : <div class="card p-4 text-sm text-slate-500">{t('No running service at the moment.')}</div>}
       <div class="grid grid-cols-3 gap-2">

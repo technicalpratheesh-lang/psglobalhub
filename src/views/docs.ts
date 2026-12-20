@@ -2,7 +2,7 @@
 // tab, amount box, Acct./Paid/Due, payment mode, signatures) and invoice. Plain HTML with inline styles so they print
 // the same everywhere and look right when opened from a WhatsApp link.
 import { amountInWords } from '../services/invoicing';
-import { dmy, inr, label } from '../lib/util';
+import { dmy, inr, label, monthsDays } from '../lib/util';
 import { ALL_CATEGORIES } from '../lib/config';
 
 const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -13,8 +13,16 @@ export function brandOf(ent: any): Brand {
   const code = String(ent?.code ?? '').toUpperCase();
   if (code === 'DCS') return { navy: '#015962', accent: '#f7941d', logo: '/brand/logo-dcs-white.webp', onWhite: false }; // new DearCare logos (Dec 2026): teal + orange / green
   if (code === 'DCA') return { navy: '#015962', accent: '#5fae2e', logo: '/brand/logo-dca-white.webp', onWhite: false };
-  if (code === 'TATA') return { navy: '#3d3a3a', accent: '#f08019', logo: '/brand/logo-tata-white.webp', onWhite: false }; // new Tata Home Nursing logo (Dec 2026): orange + charcoal
+  if (code === 'TATA') return { navy: '#173f6e', accent: '#0a7fe0', logo: '/brand/logo-tata-white.webp', onWhite: false }; // Tata Home Nursing logo (20 Dec 2026): blue + green cross
   return { navy: '#24476b', accent: ent?.color ?? '#14a38b', logo: '/brand/logo-mark.webp', onWhite: true };
+}
+
+/** Square mark + full colour logo per business, for screens of staff and customers (who belong to one business). */
+export function entLogos(ent: any): { mark: string; full: string; name: string; color: string } {
+  const code = String(ent?.code ?? '').toUpperCase();
+  const k = code === 'TATA' ? 'tata' : code === 'DCS' ? 'dcs' : code === 'DCA' ? 'dca' : null;
+  return k ? { mark: `/brand/mark-${k}.webp`, full: `/brand/ent-${k}.webp`, name: ent.name, color: brandOf(ent).accent }
+    : { mark: '/brand/logo-mark.webp', full: '/brand/logo-full.webp', name: ent?.name ?? 'PSGlobalHub', color: ent?.color ?? '#14a38b' };
 }
 
 const CSS = (b: Brand) => `<style>
@@ -65,6 +73,7 @@ export type ReceiptData = {
   acct?: number | null; paid?: number | null; due?: number | null;   // the bill / invoice / fee this pays, when linked
   paymentFor: string; course?: string | null; status: string;
   total?: number; modes?: string[];     // a split payment (e.g. cash + UPI) shows as one receipt
+  period?: string | null;               // the duty period the payment is for (from the linked invoice)
   customer?: boolean;                   // the customer's copy: "Received" (the office copy says pending until verified)
 };
 
@@ -86,11 +95,11 @@ export function receiptHtml(d: ReceiptData, bar = '') {
       <div class="f"><label>Date</label><div class="v">${esc(dmy(t.date))}</div></div>
       <div class="f"><label>From</label><div class="v">${esc(t.party_name ?? '')}</div></div>
       ${t.reference ? `<div class="f"><label>Ref.</label><div class="v">${esc(t.reference)}</div></div>` : ''}
-      <div class="apd">
-        <span class="k">Acct.</span><span class="x">${d.acct != null ? esc(inr(d.acct)) : ''}</span>
-        <span class="k">Paid</span><span class="x">${d.paid != null ? esc(inr(d.paid)) : ''}</span>
-        <span class="k">Due</span><span class="x">${d.due != null ? esc(inr(d.due)) : ''}</span>
-      </div>
+      ${d.period ? `<div class="f"><label>Duty period</label><div class="v">${esc(d.period)}</div></div>` : ''}
+      ${(() => { // only the figures that mean something: no ₹0 "paid" or "due" boxes
+        const cells = ([['Acct.', d.acct], ['Paid', d.paid], ['Due', d.due]] as [string, number | null | undefined][]).filter(([, v]) => v != null && Number(v) > 0);
+        return cells.length ? `<div class="apd">${cells.map(([k, v]) => `<span class="k">${k}</span><span class="x">${esc(inr(Number(v)))}</span>`).join('')}</div>` : '';
+      })()}
     </div>
     <div>
       <div class="f" style="margin-top:0"><label>Amount</label><div class="v"></div></div>
@@ -127,7 +136,7 @@ export function invoiceHtml(d: InvoiceData, bar = '') {
     </div>
     <div>
       <div class="f"><label>Date</label><div class="v">${esc(dmy(inv.invoice_date ?? inv.created_at))}</div></div>
-      ${inv.period_start ? `<div class="f"><label>Period</label><div class="v">${esc(dmy(inv.period_start))} to ${esc(dmy(inv.period_end))}</div></div>` : ''}
+      ${inv.period_start ? `<div class="f"><label>Duty period</label><div class="v">${esc(dmy(inv.period_start))} to ${esc(dmy(inv.period_end))}${Number(inv.days) > 0 ? ` · ${esc(monthsDays(Number(inv.days)))}` : ''}</div></div>` : ''}
       <div class="f"><label>Due on</label><div class="v">${esc(dmy(inv.due_on))}</div></div>
       <div style="margin-top:10px"><span class="stamp" style="background:${status[1]};color:${status[2]}">${status[0]}</span></div>
     </div>
@@ -137,8 +146,8 @@ export function invoiceHtml(d: InvoiceData, bar = '') {
   </tbody><tfoot>
     ${Number(inv.discount) > 0 ? `<tr><td colspan="4" class="r">Subtotal</td><td class="r">${esc(inr(sub))}</td></tr><tr><td colspan="4" class="r">Discount</td><td class="r">− ${esc(inr(inv.discount))}</td></tr>` : ''}
     <tr class="tot"><td colspan="4" class="r">Total</td><td class="r">${esc(inr(inv.amount))}</td></tr>
-    <tr><td colspan="4" class="r">Received</td><td class="r">${esc(inr(inv.paid_amount))}</td></tr>
-    <tr><td colspan="4" class="r"><b>Balance due</b></td><td class="r"><b>${esc(inr(bal))}</b></td></tr>
+    ${Number(inv.paid_amount) > 0 ? `<tr><td colspan="4" class="r">Already paid</td><td class="r">${esc(inr(inv.paid_amount))}</td></tr>` : ''}
+    ${bal > 0 && Number(inv.paid_amount) > 0 ? `<tr><td colspan="4" class="r"><b>Balance due</b></td><td class="r"><b>${esc(inr(bal))}</b></td></tr>` : ''}
   </tfoot></table>
   <div class="words" style="margin-top:8px">${esc(amountInWords(Number(inv.amount)))}</div>
   ${d.upi && bal > 0 && inv.status !== 'cancelled' ? `<p style="margin-top:14px"><a href="${esc(d.upi)}" style="display:inline-block;background:${b.accent};color:#fff;text-decoration:none;padding:10px 16px;border-radius:10px;font-weight:600">Pay ${esc(inr(bal))} by UPI</a> <span style="font-size:12px;color:#475569">UPI ID: ${esc(d.upiId ?? '')} · quote ${esc(inv.invoice_no)}</span></p>` : ''}

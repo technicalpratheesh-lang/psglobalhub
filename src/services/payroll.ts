@@ -1,5 +1,6 @@
 import { autoPresent } from './autopresent';
 // Duty cycles, nurse salaries, client invoices and faculty payroll.
+import { incentiveFor } from './commission';
 import type { App } from '../lib/app';
 import { addDays, diffDays, inr, label, minDate, monthEnd, monthStart, round2, today } from '../lib/util';
 
@@ -46,11 +47,12 @@ export async function staffCycle(app: App, dutyId: number, start: string): Promi
   const days = await daysWorked(app, dutyId, start, end);
   const gross = round2(days * Number(duty.staff_rate));
   const adv = Math.min(await advanceBalance(app, 'staff', duty.staff_member_id), gross);
+  const inc = incentiveFor(duty, days); // staff incentive: % of the client charge for these days (commission settings)
   return app.insert('salaries', {
     entity_id: duty.entity_id, branch_id: duty.branch_id, payee_type: 'staff', payee_id: duty.staff_member_id, payee_name: duty.staff_name,
     assignment_id: duty.id, period_start: start, period_end: end, due_on: addDays(end, 1), units: days, unit_label: 'days',
-    rate: duty.staff_rate, gross, advance_deduction: adv, net: round2(gross - adv),
-    breakdown: `${duty.duty_code} at ${duty.client_name}: ${days} day(s) × ${inr(duty.staff_rate)}${adv > 0 ? `; advance recovery ${inr(adv)}` : ''}`,
+    rate: duty.staff_rate, gross, allowances: inc, incentive: inc, advance_deduction: adv, net: round2(gross + inc - adv),
+    breakdown: `${duty.duty_code} at ${duty.client_name}: ${days} day(s) × ${inr(duty.staff_rate)}${inc > 0 ? `; incentive ${duty.incentive_pct}% ${inr(inc)}` : ''}${adv > 0 ? `; advance recovery ${inr(adv)}` : ''}`,
   });
 }
 

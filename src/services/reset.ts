@@ -84,6 +84,7 @@ export async function resetEntity(app: App, E: number, code: string) {
     `DELETE FROM shift_handovers WHERE entity_id = ?1`,
     `DELETE FROM visitors WHERE entity_id = ?1`,
     `DELETE FROM alerts WHERE entity_id = ?1`,
+    `DELETE FROM detail_updates WHERE entity_id = ?1`,
     `DELETE FROM audit_logs WHERE entity_id = ?1`,
     `DELETE FROM daily_closings WHERE account_id IN (SELECT id FROM accounts WHERE entity_id = ?1)`,
     `DELETE FROM transactions WHERE entity_id = ?1`,

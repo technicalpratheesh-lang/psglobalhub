@@ -40,6 +40,7 @@ export const SERVICE_TYPES: Record<string, string> = {
   home_nursing: 'Home Nursing',
   elderly_care: 'Elderly Care',
   home_maid: 'Home Maid / Housekeeping',
+  housemaid_nursing: 'Housemaid cum Home Nursing',
   baby_care: 'Baby Care',
   delivery_care: 'Delivery Care',
   hospital_bystander: 'Hospital Bystander',

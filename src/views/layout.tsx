@@ -1,5 +1,6 @@
 // Page shells: office layout (sidebar + top bar + mobile bottom nav), mobile layout (field app / student portal),
 // print layout and the bare page used for sign-in. All labels go through t() so they follow the user's language.
+import { entLogos } from './docs';
 import type { Child } from 'hono/jsx';
 import { raw } from 'hono/html';
 import type { App } from '../lib/app';
@@ -95,7 +96,17 @@ function chDoInstall(){if(chInstall){chInstall.prompt();chInstall=null;document.
 
 const THEME_JS = raw(`<script>function chTheme(){var d=document.documentElement.classList.toggle('dark');document.cookie='ch_theme='+(d?'dark':'light')+';path=/;max-age=31536000;samesite=lax';var m=document.querySelector('meta[name=theme-color]');if(m)m.content=d?'#0b1220':'#0b2a4a'}</script>`);
 
-const BOOT = raw(`<style>html.psg-boot body{overflow:hidden}html.psg-boot::before{content:attr(data-psg-t);position:fixed;inset:0;z-index:9998;display:grid;place-items:center;padding-top:150px;box-sizing:border-box;font:600 16px system-ui,-apple-system,Segoe UI,sans-serif;color:#0f172a;background:rgba(248,250,252,.86);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}html.dark.psg-boot::before{color:#e2e8f0;background:rgba(11,18,32,.86)}html.psg-boot::after{content:"";position:fixed;left:50%;top:50%;width:84px;height:84px;margin:-62px 0 0 -42px;z-index:9999;border-radius:50%;background:conic-gradient(from 0deg,transparent 0 25%,var(--psg-c,#14a38b) 75%,transparent);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 7px),#000 calc(100% - 6px));mask:radial-gradient(farthest-side,transparent calc(100% - 7px),#000 calc(100% - 6px));animation:psgSpin .9s linear infinite}@keyframes psgSpin{to{transform:rotate(360deg)}}</style><script>(function(){try{var j=JSON.parse(sessionStorage.getItem('psgLoad')||'null');if(j&&Date.now()-j.at<30000&&j.boot){var h=document.documentElement;h.classList.add('psg-boot');h.setAttribute('data-psg-t',j.t+' …');if(j.c)h.style.setProperty('--psg-c',j.c);setTimeout(function(){h.classList.remove('psg-boot')},20000)}}catch(e){}})()</script>`);
+const BOOT = raw(`<style>html.psg-boot body{overflow:hidden}html.psg-boot::before{content:attr(data-psg-t);position:fixed;inset:0;z-index:9998;display:grid;place-items:center;padding-top:150px;box-sizing:border-box;font:600 16px system-ui,-apple-system,Segoe UI,sans-serif;color:#0f172a;background:var(--psg-logo,url('/brand/logo-mark.webp')) no-repeat center calc(50% - 20px)/40px,rgba(248,250,252,.86);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}html.dark.psg-boot::before{color:#e2e8f0;background:var(--psg-logo,url('/brand/logo-mark.webp')) no-repeat center calc(50% - 20px)/40px,rgba(11,18,32,.86)}html.psg-boot::after{content:"";position:fixed;left:50%;top:50%;width:84px;height:84px;margin:-62px 0 0 -42px;z-index:9999;border-radius:50%;background:conic-gradient(from 0deg,transparent 0 25%,var(--psg-c,#14a38b) 75%,transparent);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 7px),#000 calc(100% - 6px));mask:radial-gradient(farthest-side,transparent calc(100% - 7px),#000 calc(100% - 6px));animation:psgSpin .9s linear infinite}@keyframes psgSpin{to{transform:rotate(360deg)}}</style><script>(function(){try{var j=JSON.parse(sessionStorage.getItem('psgLoad')||'null');if(j&&Date.now()-j.at<30000&&j.boot){var h=document.documentElement;h.classList.add('psg-boot');h.setAttribute('data-psg-t',j.t+' …');if(j.c)h.style.setProperty('--psg-c',j.c);setTimeout(function(){h.classList.remove('psg-boot')},20000)}}catch(e){}})()</script>`);
+
+/** Staff, nurses and customers belong to one business: their screens carry that business's logo, not PSGlobalHub's. */
+const OWN_BRAND = ['nurse', 'staff', 'field_coordinator', 'client'];
+export function ownBrand(app: App) {
+  const u: any = app.user;
+  if (!u || !OWN_BRAND.includes(u.role)) return null;
+  const e = app.access.allEntities.find((x: any) => x.id === u.entity_id) ?? app.access.entities.find((x: any) => x.id === u.entity_id) ?? app.access.entities[0];
+  return e ? entLogos(e) : null;
+}
+const htmlBrand = (app: App) => { const b = ownBrand(app); return b ? { 'data-logo': b.mark, style: `--psg-logo:url('${b.mark}')` } : {}; };
 
 function Head({ title, app, head }: { title: string; app: App; head?: Child }) {
   return (
@@ -103,7 +114,7 @@ function Head({ title, app, head }: { title: string; app: App; head?: Child }) {
       <meta charset="utf-8" />
       <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
       {BOOT}
-      <title>{title} · {app.env.APP_NAME}</title>
+      <title>{title} · {ownBrand(app)?.name ?? app.env.APP_NAME}</title>
       <link rel="stylesheet" href="/vendor/app.css" />
       <link rel="manifest" href="/manifest.webmanifest" />
       <meta name="theme-color" content={app.theme === 'dark' ? '#0b1220' : '#0b2a4a'} />
@@ -117,6 +128,7 @@ function Head({ title, app, head }: { title: string; app: App; head?: Child }) {
       {raw(`<script>window.CH_T=${JSON.stringify({ yes: t('Yes'), cancel: t('Cancel'), ok: t('OK'), sure: t('Are you sure?'), 'Filter this list — name, phone, code…': t('Filter this list — name, phone, code…') }).replace(/</g, '\\u003c')}</script>`)}
       <script defer src="/vendor/sweetalert2.min.js"></script>
       <script defer src="/vendor/dialogs.js"></script>
+      {raw(`<script>window.PSG_T=${JSON.stringify({ restored: t('Your unsaved entry was restored. Check it and tap Save.'), discard: t('Discard') }).replace(/</g, '\\u003c')}</script>`)}
       <script defer src="/vendor/ux.js"></script>
       {head}
     </head>
@@ -228,7 +240,7 @@ export function Layout({ app, title, children, head, scripts, unread = 0, pendin
   bottom.push(['/alerts', 'bell', 'Alerts']);
 
   return (
-    <html lang={app.lang} class={`h-full bg-slate-50 ${app.theme === 'dark' ? 'dark' : ''}`}>
+    <html lang={app.lang} class={`h-full bg-slate-50 ${app.theme === 'dark' ? 'dark' : ''}`} {...htmlBrand(app)}>
       <Head title={title} app={app} head={head} />
       <body class="h-full text-slate-800" x-data="{nav:false}">
         {raw(`<script>try{if(localStorage.getItem('navMini')==='1')document.documentElement.classList.add('nav-mini')}catch(e){}
@@ -239,8 +251,8 @@ if(v==='1')d.open=true;if(v==='0'&&!d.querySelector('.on'))d.open=false;d.addEve
           <aside x-bind:class="nav?'translate-x-0':'-translate-x-full'" class="side fixed inset-y-0 left-0 z-40 flex w-[16.5rem] -translate-x-full transform flex-col transition-[transform,width] duration-200 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0" style={`--ws:${wsColor}`}>
             <div class="flex items-center gap-2.5 px-4 pb-3 pt-4">
               <a href="/" class="flex min-w-0 items-center gap-2.5">
-                <img src="/brand/logo-mark.webp" alt="" class="h-9 w-9 shrink-0 rounded-xl" />
-                <span class="nav-label leading-tight"><span class="block text-[15px] font-extrabold tracking-wide text-slate-900 dark:text-white">PSGLOBAL<span style="color:var(--ws)">HUB</span></span><span class="block truncate text-[10px] font-medium uppercase tracking-[.12em] text-slate-400">{t(app.env.APP_TAGLINE ?? 'Centralised ERP Platform')}</span></span>
+                <img src={ownBrand(app)?.mark ?? '/brand/logo-mark.webp'} alt="" class="h-9 w-9 shrink-0 rounded-xl object-contain" />
+                {ownBrand(app) ? <span class="nav-label leading-tight"><span class="block text-[15px] font-extrabold text-slate-900 dark:text-white">{ownBrand(app)!.name}</span></span> : <span class="nav-label leading-tight"><span class="block text-[15px] font-extrabold tracking-wide text-slate-900 dark:text-white">PSGLOBAL<span style="color:var(--ws)">HUB</span></span><span class="block truncate text-[10px] font-medium uppercase tracking-[.12em] text-slate-400">{t(app.env.APP_TAGLINE ?? 'Centralised ERP Platform')}</span></span>}
               </a>
               <button type="button" class="ml-auto rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 lg:hidden" {...{ '@click': 'nav=false' }} aria-label={t('Close')}><i data-lucide="x" class="h-5 w-5"></i></button>
             </div>
@@ -275,7 +287,7 @@ if(v==='1')d.open=true;if(v==='0'&&!d.querySelector('.on'))d.open=false;d.addEve
           <div class="min-w-0 flex-1">
             <header class="topbar sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-slate-200 bg-white/90 px-3 py-2 backdrop-blur sm:gap-3 sm:px-5" style={ws ? `border-top:3px solid ${wsColor}` : undefined}>
               <button class="btn btn-g !p-2 lg:hidden" {...{ '@click': 'nav=true' }} aria-label={t('Menu')}><i data-lucide="menu"></i></button>
-              <a href="/" class="flex items-center gap-2 lg:hidden"><img src="/brand/logo-mark.webp" alt="" class="h-7 w-7" /></a>
+              <a href="/" class="flex items-center gap-2 lg:hidden"><img src={ownBrand(app)?.mark ?? '/brand/logo-mark.webp'} alt="" class="h-7 w-7 object-contain" /></a>
               {multi ? <WsTabs /> : ws ? <span class="hidden items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm font-semibold text-white md:flex" style={`background:${wsColor}`}>{ws.name}</span> : null}
               <BranchSel cls="hidden md:block" />
               <div class="ml-auto flex items-center gap-1.5 sm:gap-2">
@@ -344,11 +356,11 @@ export function MobileLayout({ app, title, children, scripts }: { app: App; titl
     : u.role === 'client' ? [['/family', 'house', 'Home'], ['/family/reports', 'file-heart', 'Reports'], ['/family/activity', 'calendar-check', 'Activity'], ['/family/payments', 'wallet', 'Payments']]
     : null;
   return (
-    <html lang={app.lang} class={app.theme === 'dark' ? 'dark' : ''}>
+    <html lang={app.lang} class={app.theme === 'dark' ? 'dark' : ''} {...htmlBrand(app)}>
       <Head title={title} app={app} />
       <body class="min-h-screen bg-slate-100 pb-10">
         <header class="brand-bar sticky top-0 z-20 flex items-center gap-3 px-4 py-3 text-white shadow">
-          <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white p-1"><img src="/brand/logo-mark.webp" alt="" class="h-full w-full object-contain" /></span>
+          <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white p-1"><img src={ownBrand(app)?.mark ?? '/brand/logo-mark.webp'} alt="" class="h-full w-full object-contain" /></span>
           <div class="min-w-0 leading-tight"><div class="truncate font-semibold">{u.name}</div><div class="text-xs text-sky-100">{t(ROLES[u.role] ?? u.role)}</div></div>
           <div class="ml-auto flex items-center gap-1">
             <LangSwitch app={app} dark />

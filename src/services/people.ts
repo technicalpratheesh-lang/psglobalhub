@@ -1,5 +1,6 @@
 // Checklist part 2: message outbox, client statement, monthly client feedback, recruitment pipeline,
 // referral incentives, performance bonus, skills assessments, and the daily job that drives the reminders.
+import { t } from '../i18n';
 import type { App } from '../lib/app';
 import { UserError } from '../lib/app';
 import { addDays, dmy, inr, phone10, randomToken, round2, today } from '../lib/util';
@@ -82,19 +83,22 @@ export async function submitFeedback(app: App, req: any, f: FormData) {
   const scores: Record<string, number> = {};
   for (const [k, l] of CRITERIA) {
     const v = Number(f.get(k));
-    if (!Number.isInteger(v) || v < 1 || v > 5) throw new UserError(`Please give stars for ${l}.`);
+    if (!Number.isInteger(v) || v < 1 || v > 5) throw new UserError(t('Please give stars for {what}.', { what: t(l) }));
     scores[k] = v;
   }
   const avg = round2(Object.values(scores).reduce((a, b) => a + b, 0) / CRITERIA.length);
   const complaint = String(f.get('complaint') ?? '').trim().slice(0, 1500) || null;
   const suggestions = String(f.get('suggestions') ?? '').trim().slice(0, 1500) || null;
   const low = avg < LOW_RATING || Object.values(scores).some((v) => v <= 2);
+  // claim the request first, so a double tap or two open tabs can never save two reviews
+  const claim = await app.db.run(`UPDATE feedback_requests SET status = 'answered', answered_at = ? WHERE id = ? AND status = 'pending'`, app.now(), req.id);
+  if (!claim.meta?.changes) throw new UserError('This feedback has already been sent. Thank you.');
   const rid = await app.insert('client_reviews', {
     entity_id: req.entity_id, branch_id: req.branch_id, assignment_id: req.assignment_id, client_id: req.client_id, staff_member_id: req.staff_member_id,
     review_type: complaint ? 'complaint' : 'monthly', client_score: Math.round(avg * 16), /* office scale: client /80 + office /20 */ comments: complaint, suggestions, source: 'feedback_link',
     status: complaint || low ? 'open' : 'closed', reviewed_on: today(), ...scores,
   });
-  await app.db.run(`UPDATE feedback_requests SET status = 'answered', answered_at = ?, review_id = ? WHERE id = ?`, app.now(), rid, req.id);
+  await app.db.run(`UPDATE feedback_requests SET review_id = ? WHERE id = ?`, rid, req.id);
   if (low || complaint) {
     const s = await app.db.find('staff_members', req.staff_member_id), c = await app.db.find('clients', req.client_id);
     await app.alert('low_rating', `${low ? `Low rating ${avg}/5` : 'Complaint'} from ${c?.name} about ${s?.name}`, { level: 'critical', entity_id: req.entity_id, branch_id: req.branch_id, url: `/m/reviews/${rid}`, dedupe_key: `lowr-${rid}` });

@@ -4,6 +4,7 @@
 import type { App } from '../lib/app';
 import { addDays, diffDays, dmy, inr, today } from '../lib/util';
 import * as Payroll from './payroll';
+import * as Svc from './svccycle';
 
 /** Number of whole cycles that ended on or before `upto` */
 export function cyclesDone(d: { start_date: string; cycle_days: number }, upto: string): number {
@@ -17,7 +18,8 @@ export const cycleStart = (d: { start_date: string; cycle_days: number }, n: num
  *  A cycle with no attendance gets no salary (a ₹0 salary would only clutter Approvals). */
 async function bill(app: App, d: any, start: string) {
   // separate billing date: the client is billed on its own cycle (billClientCycles), only the salary here
-  const inv = Payroll.separateBilling(d) ? null : await Payroll.clientCycle(app, d.id, start);
+  // service-day billing (default) and a separate billing date bill the client on their own cycle; only the salary here
+  const inv = Svc.serviceBasis(d) || Payroll.separateBilling(d) ? null : await Payroll.clientCycle(app, d.id, start);
   const worked = await Payroll.daysWorked(app, d.id, start, addDays(start, d.cycle_days - 1));
   const sal = worked > 0 || (await app.db.value(`SELECT id FROM salaries WHERE assignment_id = ? AND period_start = ? AND status != 'cancelled'`, d.id, start)) ? await Payroll.staffCycle(app, d.id, start) : null;
   const i = inv ? await app.db.find('invoices', inv) : null;
@@ -87,7 +89,8 @@ export async function runPlans(app: App, t = today()) {
       });
     }
     if (handled > d.renewed_cycles) await app.db.run('UPDATE assignments SET renewed_cycles = ? WHERE id = ?', handled, d.id);
-    if (Payroll.separateBilling(d)) out.billed += await billClientCycles(app, d, ends ? d.end_date : yesterday);
+    if (Svc.serviceBasis(d)) out.billed += await Svc.billServiceCycles(app, d, !!ends, t);
+    else if (Payroll.separateBilling(d)) out.billed += await billClientCycles(app, d, ends ? d.end_date : yesterday);
 
     if (!ended) continue;
     if (d.auto_renew) {
@@ -102,7 +105,11 @@ export async function runPlans(app: App, t = today()) {
       // 3. Stopped plan: bill the last (short) cycle, close the duty and free the nurse
       if (handled < done) continue; // an earlier cycle still waits for attendance
       const last = cycleStart(d, Math.floor(diffDays(d.start_date, d.end_date) / d.cycle_days) + 1);
-      if (last <= d.end_date && !(await app.db.value(`SELECT id FROM invoices WHERE assignment_id = ? AND period_start = ? AND status != 'cancelled'`, d.id, last))) {
+      // calendar billing: the last invoice + salary; service-day billing: the client was billed above, only the salary here
+      const done1 = Svc.serviceBasis(d)
+        ? await app.db.value(`SELECT id FROM salaries WHERE assignment_id = ? AND period_start = ? AND status != 'cancelled'`, d.id, last)
+        : await app.db.value(`SELECT id FROM invoices WHERE assignment_id = ? AND period_start = ? AND status != 'cancelled'`, d.id, last);
+      if (last <= d.end_date && !done1) {
         if (await attendanceMissing(app, d, last)) {
           await app.alert('plan_unmarked', `Last cycle not billed: no attendance marked — ${d.client_name}`, { level: 'warning', entity_id: d.entity_id, branch_id: d.branch_id, url: `/m/duties/${d.id}`, dedupe_key: `unmarked-${d.id}-last` });
           continue;
@@ -110,7 +117,7 @@ export async function runPlans(app: App, t = today()) {
         await bill(app, d, last);
         out.billed++;
       }
-      if (Payroll.separateBilling(d)) {
+      if (!Svc.serviceBasis(d) && Payroll.separateBilling(d)) {
         const [bs] = Payroll.billCycleFor(d, d.end_date);
         await Payroll.clientCycle(app, d.id, bs); // the client's last (short) billing cycle
       }

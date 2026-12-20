@@ -10,6 +10,7 @@ import { Badge, Empty } from '../views/ui';
 import { detect, importRows, parseRows, templateRows } from '../services/importer';
 import { dutySheetRows, importDutySheet } from '../services/dutysheet';
 import { importMigrationBook, migrationBookRows } from '../services/migrationbook';
+import { importTataMaster, tataMasterRows } from '../services/tatamaster';
 import { daybookMdRows, importDaybookMd } from '../services/daybookmd';
 import { bumpLedger } from '../lib/cache';
 import { isXlsx, readXlsx } from '../lib/xlsx';
@@ -186,9 +187,13 @@ r.post('/import', role('owner'), async (c) => {
     // the PSGlobalHub Excel template: sheets "Staff" and "Clients"
     let book;
     try { book = readXlsx(new Uint8Array(await upload.arrayBuffer())); } catch { throw new UserError('Could not read this Excel file. Save it as .xlsx and try again.'); }
-    const mig = migrationBookRows(book);
-    const duty = mig ? null : dutySheetRows(book);
-    if (mig) {
+    const tata = tataMasterRows(book);
+    const mig = tata ? null : migrationBookRows(book);
+    const duty = tata || mig ? null : dutySheetRows(book);
+    if (tata) {
+      // Tata staff & customer master workbook: staff, customers, V1 customers, December office duties (conservative)
+      payload = { type: 'tatamaster', rows: tata };
+    } else if (mig) {
       // Tata migration register (owner review workbook): office duties + Daybook transactions, conservative
       if (mig.length <= 1) throw new UserError('The migration workbook has no rows in "Office duties" or "Transactions".');
       payload = { type: 'migration', rows: mig };
@@ -236,7 +241,7 @@ r.post('/import/chunk', role('owner'), async (c) => {
   const job = String(f.get('job') ?? '').replace(/[^a-f0-9-]/g, '');
   const metaObj = await app.env.FILES.get(`imports/${job}/meta.json`);
   if (!metaObj) return c.json({ gone: true, message: t('This import has finished or expired. Upload the file again.') }, 410);
-  const meta = await metaObj.json<{ type: 'staff' | 'clients' | 'history' | 'template' | 'dutysheet' | 'daybookmd' | 'migration'; kind: HistoryKind | null; viewDate?: string | null; branch_id: number; entity_id: number; total: number }>();
+  const meta = await metaObj.json<{ type: 'staff' | 'clients' | 'history' | 'template' | 'dutysheet' | 'daybookmd' | 'migration' | 'tatamaster'; kind: HistoryKind | null; viewDate?: string | null; branch_id: number; entity_id: number; total: number }>();
   const offset = Math.max(0, Math.min(meta.total, Number(f.get('offset') ?? 0)));
   const want = Math.max(10, Math.min(200, Number(f.get('size') ?? 0) || (meta.type === 'history' ? 100 : 200)));
   const pageNo = Math.floor(offset / IMPORT_PAGE);
@@ -244,7 +249,13 @@ r.post('/import/chunk', role('owner'), async (c) => {
   const from = offset - pageNo * IMPORT_PAGE;
   // a duty sheet is read whole: rows of the same client or staff member are merged across the sheet
   const whole = meta.type === 'dutysheet' || meta.type === 'daybookmd' || meta.type === 'migration';
-  const slice = whole ? page : page.slice(from, from + want); // never crosses a page
+  let slice = whole ? page : page.slice(from, from + want); // never crosses a page
+  if (meta.type === 'tatamaster') {
+    // profiles in chunks; the duty rows at the end go together (rows of one client are merged across the sheet)
+    const isDuty = (x: any) => x?.__part === 'duty' || x?.__part === 'tx';
+    if (isDuty(page[from])) { let e = from; while (e < page.length && isDuty(page[e])) e++; slice = page.slice(from, e); }
+    else { const cut = slice.findIndex(isDuty); if (cut > 0) slice = slice.slice(0, cut); }
+  }
   const dry = f.get('mode') !== 'import';
   const where = { id: meta.branch_id, entity_id: meta.entity_id };
   let stats;
@@ -254,6 +265,8 @@ r.post('/import/chunk', role('owner'), async (c) => {
     stats = await importDaybookMd(app, slice, where, dry);
   } else if (meta.type === 'migration') {
     stats = await importMigrationBook(app, slice, where, dry);
+  } else if (meta.type === 'tatamaster') {
+    stats = await importTataMaster(app, slice, where, dry);
   } else if (meta.type === 'template') {
     // staff and client rows from the Excel template, each with its own Excel row number
     const a = await importRows(app, 'staff', slice.filter((x) => x.__type === 'staff'), where, dry);
@@ -264,7 +277,7 @@ r.post('/import/chunk', role('owner'), async (c) => {
   if (!whole) stats.errors = stats.errors.map((e) => e.replace(/Row (\d+)/, (_m, n) => `Row ${Number(n) + offset}`));
   const next = whole ? meta.total : offset + Math.max(1, slice.length);
   if (next >= meta.total && !dry) await removeJob(app, job);
-  return c.json({ ...stats, next, total: meta.total, label: meta.type === 'history' ? HISTORY_LABEL[meta.kind!] : meta.type === 'template' ? 'Excel template (staff & clients)' : meta.type === 'dutysheet' ? 'Duty sheet (clients, staff & duties)' : meta.type === 'daybookmd' ? 'Daybook register (report)' : meta.type === 'migration' ? 'Migration register (office duties + Daybook)' : meta.type });
+  return c.json({ ...stats, next, total: meta.total, label: meta.type === 'history' ? HISTORY_LABEL[meta.kind!] : meta.type === 'template' ? 'Excel template (staff & clients)' : meta.type === 'dutysheet' ? 'Duty sheet (clients, staff & duties)' : meta.type === 'daybookmd' ? 'Daybook register (report)' : meta.type === 'migration' ? 'Migration register (office duties + Daybook)' : meta.type === 'tatamaster' ? 'Tata staff & customer master' : meta.type });
 });
 
 /** Delete an import's stored pieces (also run nightly for imports left unfinished) */

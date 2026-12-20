@@ -1,4 +1,5 @@
 // Care-operations actions: enquiry conversion, duty close/attendance, cycles, receipts, reception actions, logins, prints.
+import * as Svc from '../services/svccycle';
 import { AUTO_NOTE, autoPresent, clearAutoAfter } from '../services/autopresent';
 import { t } from '../i18n';
 import { router, need, auth, form, num, str, forbid, notFound } from './_shared';
@@ -215,6 +216,16 @@ r.post('/duties/:id/generate/:what', need('payroll', 'finance'), async (c) => {
   if (c.req.param('what') === 'salary') {
     const id = await Payroll.staffCycle(app, d.id, start);
     return app.back({ ok: 'Salary prepared. Check deductions, then approve.' }, `/m/salaries/${id}`);
+  }
+  if (Svc.serviceBasis(d)) {
+    // service-day cycle: bill the open cycle now (up to yesterday's service, or the full 28 days when reached)
+    const open = await Svc.openStart(app, d);
+    if (open !== start) throw new UserError('This client cycle is already invoiced. Refresh the page.');
+    const cyc = await Svc.cycleFrom(app, { ...d, client_name: undefined }, open);
+    const upto = cyc.complete && cyc.end ? cyc.end : minDate(addDays(today(), -1), d.end_date ?? addDays(today(), -1));
+    if (upto < open) throw new UserError('No service days to bill yet in this cycle.');
+    const id = await Svc.invoiceFor(app, d, cyc, upto);
+    return app.back({ ok: 'Invoice created.' }, `/m/invoices/${id}`);
   }
   const id = await Payroll.clientCycle(app, d.id, start);
   return app.back({ ok: 'Invoice created.' }, `/m/invoices/${id}`);

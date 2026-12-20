@@ -1,4 +1,5 @@
 // Finance: approvals, contra & inter-entity transfers, daily closing, payroll runs, salaries.
+import * as Svc from '../services/svccycle';
 import { Ticks } from '../views/ticks';
 import { t } from '../i18n';
 import { raw } from 'hono/html';
@@ -398,7 +399,7 @@ r.post('/payroll/staff', need('payroll'), async (c) => {
     const d = await findScoped(app, REGISTRY.duties, id);
     if (!d) continue;
     await Payroll.staffCycle(app, d.id, start);
-    if (f.get('with_invoice')) await Payroll.clientCycle(app, d.id, start);
+    if (f.get('with_invoice') && !Svc.serviceBasis(d)) await Payroll.clientCycle(app, d.id, start); // service-day duties: billed by their own cycle
     n++;
   }
   return app.back({ ok: `${n} salary record(s) prepared as drafts.` }, '/m/salaries?status=draft');

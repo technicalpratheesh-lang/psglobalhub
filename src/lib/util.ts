@@ -173,3 +173,13 @@ export function utcToIstLocal(v: string | null | undefined): string {
   const d = new Date(parseUtc(v).getTime() + 330 * 60000);
   return d.toISOString().slice(0, 16);
 }
+
+/** Day counts in the business's months: 1 month = 28 days. 45 → "1 month + 17 days", 56 → "2 months", 9 → "9 days". */
+export function monthsDays(n: number, tr: (s: string, v?: Record<string, any>) => string = (s, v) => s.replace(/\{(\w+)\}/g, (_, k) => String(v?.[k] ?? ''))): string {
+  const total = Math.max(0, Math.round(Number(n) || 0));
+  const m = Math.floor(total / 28), d = total % 28;
+  const dd = d === 1 ? tr('1 day') : tr('{n} days', { n: d });
+  if (!m) return total === 1 ? tr('1 day') : tr('{n} days', { n: total });
+  const mm = m === 1 ? tr('1 month') : tr('{n} months', { n: m });
+  return d ? `${mm} + ${dd}` : mm;
+}

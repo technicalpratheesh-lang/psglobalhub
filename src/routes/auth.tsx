@@ -166,10 +166,12 @@ r.post('/setup', async (c) => {
 
 r.get('/password', auth, async (c) => {
   const app = c.get('app');
+  const first = !!app.user!.must_change_pw;
   const body = (
     <form method="post" action="/password" class="card mx-auto max-w-md space-y-4 p-5">
-      <h1 class="text-lg font-semibold">Change password</h1>
-      <div><label class="mb-1 block text-sm">Current password</label><input type="password" name="current" required class="inp" /></div>
+      <h1 class="text-lg font-semibold">{first ? t('Welcome — set your password') : 'Change password'}</h1>
+      {first ? <p class="text-sm text-slate-600">{t('Choose your own password. Next time, sign in with your mobile number and this password — in the app or the browser.')}</p>
+        : <div><label class="mb-1 block text-sm">Current password</label><input type="password" name="current" required class="inp" /></div>}
       <div><label class="mb-1 block text-sm">New password (min 8 characters)</label><input type="password" name="password" required minlength={8} class="inp" /></div>
       <div><label class="mb-1 block text-sm">Repeat new password</label><input type="password" name="confirm" required class="inp" /></div>
       <button class="btn btn-p">Save password</button>
@@ -183,12 +185,14 @@ r.post('/password', auth, async (c) => {
   const f = await form(c);
   const u = await app.db.first('SELECT * FROM users WHERE id = ?', app.user!.id);
   const pw = String(f.get('password') ?? '');
-  if (!(await verifyPassword(String(f.get('current') ?? ''), u.password_hash))) return app.back({ errors: ['Current password is wrong.'] });
+  const first = !!u.must_change_pw;
+  if (!first && !(await verifyPassword(String(f.get('current') ?? ''), u.password_hash))) return app.back({ errors: ['Current password is wrong.'] });
   if (pw.length < 8 || pw !== f.get('confirm')) return app.back({ errors: ['New passwords must match and be at least 8 characters.'] });
-  await app.db.run('UPDATE users SET password_hash = ?, api_token_hash = NULL WHERE id = ?', await hashPassword(pw), u.id);
+  await app.db.run('UPDATE users SET password_hash = ?, api_token_hash = NULL, must_change_pw = 0 WHERE id = ?', await hashPassword(pw), u.id);
   // sign out other devices
   const token = getCookie(c, 'ch_sess');
   await app.db.run('DELETE FROM sessions WHERE user_id = ? AND id != ?', u.id, token ? await sha256(token) : '');
+  if (first) return app.back({ ok: 'Password saved. Install the app and sign in with your mobile number and this password.' }, '/get-app?welcome=1');
   return app.back({ ok: 'Password changed. Other devices were signed out.' }, homePath(u.role));
 });
 

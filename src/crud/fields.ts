@@ -17,5 +17,7 @@ export const F = {
   file: (n: string, l: string, x?: X) => mk('file', n, l, x),
   select: (n: string, l: string, options: OptionSource, x?: X) => mk('select', n, l, { options, ...x }),
   multiselect: (n: string, l: string, options: OptionSource, x?: X) => mk('multiselect', n, l, { options, virtual: true, ...x }),
+  /** One box for latitude + longitude ("11.25, 75.78" or a Google Maps link); saves both columns. */
+  coords: (lat: string, lng: string, l: string, x?: X) => mk('coords', lat, l, { pair: lng, wide: true, placeholder: '11.2588, 75.7804  — or paste a Google Maps link', ...x }),
   section: (l: string) => mk('section', '_' + l.replace(/\W/g, ''), l, { virtual: true }),
 };

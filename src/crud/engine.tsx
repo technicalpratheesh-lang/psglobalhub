@@ -1,4 +1,5 @@
 // Generic module engine: list / search / filter / CSV, create & edit forms with validation, detail page.
+import { coordsText, mapLink, resolveCoords } from '../lib/coords';
 import type { Child } from 'hono/jsx';
 import type { App } from '../lib/app';
 import { UserError } from '../lib/app';
@@ -215,6 +216,7 @@ function fieldValue(f: Field, record: any, values: Record<string, any> | null) {
   let v = values ? values[f.name] : record?.[f.name];
   if ((v === null || v === undefined || v === '') && !record?.id && f.default !== undefined) v = f.default;
   if (f.type === 'datetime') v = values ? v : utcToIstLocal(v);
+  if (f.type === 'coords' && !values) v = coordsText(record?.[f.name], record?.[f.pair!]);
   return v;
 }
 
@@ -247,6 +249,15 @@ async function FieldInput({ app, f, record, values, errors }: { app: App; f: Fie
     case 'bool':
       input = <label class="mt-6 flex items-center gap-2 text-sm"><input type="checkbox" name={f.name} value="1" checked={!!Number(v ?? 0) || v === 'on'} class="h-4 w-4 accent-teal-600" /> {t(f.label)}</label>;
       break;
+    case 'coords': {
+      const ll = record?.[f.name] != null && record?.[f.pair!] != null ? mapLink(record[f.name], record[f.pair!]) : null;
+      input = <>
+        <div class="flex gap-2"><input type="text" name={f.name} value={v ?? ''} class="inp" placeholder={f.placeholder ? t(f.placeholder) : undefined} autocomplete="off" />
+          <button type="button" class="btn btn-g shrink-0" title={t('Use my current location')} onclick="var i=this.previousElementSibling;if(!navigator.geolocation){alert('Location is not available on this device');return;}this.disabled=true;var b=this;navigator.geolocation.getCurrentPosition(function(p){i.value=p.coords.latitude.toFixed(6)+', '+p.coords.longitude.toFixed(6);b.disabled=false;},function(){alert('Could not get the location. Allow location access and try again.');b.disabled=false;},{enableHighAccuracy:true,timeout:15000});"><i data-lucide="locate-fixed"></i><span class="hidden sm:inline">{t('My location')}</span></button></div>
+        {ll ? <a href={ll} target="_blank" rel="noopener" class="mt-1 inline-block text-xs text-teal-700 underline">{t('Open in Google Maps')}</a> : null}
+      </>;
+      break;
+    }
     case 'file': {
       const url = record?.[f.name] ? await app.fileUrl(record[f.name]) : null;
       input = <><input type="file" name={f.name} class="inp" accept={f.media === 'video' ? 'video/mp4,video/webm' : f.media === 'any' ? 'image/*,video/mp4,video/webm,application/pdf' : f.imageOnly || f.media === 'image' ? 'image/*' : 'application/pdf,image/*'} />{f.media && record?.[f.name] ? <label class="mt-1 flex items-center gap-1.5 text-xs text-slate-500"><input type="checkbox" name={`${f.name}__clear`} value="1" /> {t('Remove current file')}</label> : null}{url ? <a href={url} target="_blank" class="mt-1 inline-block text-xs text-teal-700 underline">{t('View current file')}</a> : null}</>;
@@ -328,6 +339,17 @@ export async function save(app: App, r: Resource, record: any | null, form: Form
       continue;
     }
     if (f.type === 'file') continue;
+    if (f.type === 'coords') {
+      let raw = String(form.get(f.name) ?? '').trim();
+      const second = String(form.get(f.pair!) ?? '').trim(); // older forms / scripts send the two numbers separately
+      if (raw && second && /^-?\d+(\.\d+)?$/.test(raw) && /^-?\d+(\.\d+)?$/.test(second)) raw = `${raw}, ${second}`;
+      values[f.name] = raw;
+      if (!raw) { if (f.required) errors[f.name] = t('{label} is required.', { label: t(f.label) }); data[f.name] = null; data[f.pair!] = null; continue; }
+      const ll = await resolveCoords(raw);
+      if (!ll) { errors[f.name] = t('Enter the location as "latitude, longitude" (e.g. 11.2588, 75.7804) or paste a Google Maps link.'); continue; }
+      data[f.name] = ll.lat; data[f.pair!] = ll.lng;
+      continue;
+    }
     let v: any = form.get(f.name);
     v = typeof v === 'string' ? v.trim() : v;
     values[f.name] = v;
@@ -435,6 +457,7 @@ export async function showPage(app: App, r: Resource, row: any) {
     else if (f.type === 'bool') shown = Number(v) ? t('Yes') : t('No');
     else if (f.type === 'date') shown = dmy(v);
     else if (f.type === 'datetime') shown = dmy(v, true);
+    else if (f.type === 'coords') shown = v !== null && v !== undefined && row[f.pair!] != null ? <a class="text-teal-700 underline" target="_blank" rel="noopener" href={mapLink(v, row[f.pair!])}>{coordsText(v, row[f.pair!])}</a> : '—';
     items.push(<div class={f.wide || f.type === 'textarea' ? 'sm:col-span-2 lg:col-span-3' : ''}><dt class="text-xs font-medium text-slate-500">{t(f.label)}</dt><dd class="mt-0.5 whitespace-pre-line text-sm text-slate-800">{shown}</dd></div>);
   }
   const actions = (await r.actions?.(app, row)) ?? [];

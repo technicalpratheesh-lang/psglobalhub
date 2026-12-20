@@ -62,7 +62,7 @@ ok(val("SELECT lat FROM clients WHERE id=?", client) == 11.2588, "client edited 
 r = post(mgr, "/m/staff", {"branch_id": KKD, "name": "Flow Nurse", "phone": "9000009002", "employment": "temporary", "status": "available", "verification": "verified", "daily_rate": "750"})
 staff = loc_id(r); ok(staff > 0, "staff created")
 ok(val("SELECT designation FROM staff_members WHERE id=?", staff) == "Home Nurse", "blank designation falls back to default")
-duty_form = {"branch_id": KKD, "client_id": client, "staff_member_id": staff, "shift": "24h", "start_date": start, "cycle_days": "28", "client_rate": "1200", "staff_rate": "750", "status": "active"}
+duty_form = {"branch_id": KKD, "client_id": client, "staff_member_id": staff, "shift": "24h", "start_date": start, "cycle_days": "28", "client_rate": "1200", "staff_rate": "750", "status": "active", "client_cycle_basis": "calendar"}
 r = post(mgr, "/m/duties", duty_form); duty = loc_id(r)
 ok(duty > 0, "duty created")
 ok(val("SELECT status FROM staff_members WHERE id=?", staff) == "on_duty", "staff marked on duty")

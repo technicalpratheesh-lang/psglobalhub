@@ -6,7 +6,7 @@ export type Options = Record<string, string>;
 export type OptionSource = Options | ((app: App) => Promise<Options>);
 
 export type Field = {
-  type: 'text' | 'tel' | 'email' | 'number' | 'date' | 'datetime' | 'time' | 'textarea' | 'select' | 'multiselect' | 'bool' | 'file' | 'section';
+  type: 'text' | 'tel' | 'email' | 'number' | 'date' | 'datetime' | 'time' | 'textarea' | 'select' | 'multiselect' | 'bool' | 'file' | 'section' | 'coords';
   name: string;
   label: string;
   required?: boolean;
@@ -25,6 +25,7 @@ export type Field = {
   imageOnly?: boolean;    // file: images only
   media?: 'image' | 'video' | 'any'; // file: public website media (served by the academy website)
   unique?: boolean;       // value must be unique in the table
+  pair?: string;          // coords: the longitude column (name = latitude column)
   selected?: (app: App, record: any) => Promise<string[]>; // multiselect current values
 };
 

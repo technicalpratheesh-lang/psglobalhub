@@ -52,6 +52,8 @@ r.get('/complete-details', auth, async (c) => {
       <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div><h1 class="text-xl font-semibold">{t('Complete details')}</h1>
           <p class="text-sm text-slate-500">{t('Clients being served and active staff with empty details. Fill what you know and save; each card shows only what is missing.')}</p></div>
+        <form method="post" action={`/details-link/${type}/bulk`} data-confirm={t('Make a self-fill link for everyone in this list with a mobile number and put the messages in Messages to send?')}>
+          <button class="btn btn-p"><i data-lucide="send"></i>{type === 'staff' ? t('Send self-fill links to staff') : t('Send self-fill links to clients')}</button></form>
       </div>
       <div class="mb-3 flex gap-2">
         {(['clients', 'staff'] as Kind[]).map((k) => (
@@ -75,7 +77,7 @@ r.get('/complete-details', auth, async (c) => {
               <div class="mb-2 flex items-start gap-3">
                 <div class="min-w-0 flex-1">
                   <a href={`/m/${type}/${x.id}`} class="font-semibold hover:underline">{x.name}</a>
-                  <div class="text-xs text-slate-500">{code(x)}{x.phone ? ` · ${x.phone}` : ''}{x.legacy_id ? ` · old no. ${x.legacy_id}` : ''}</div>
+                  <div class="text-xs text-slate-500">{code(x)}{x.phone ? ` · ${x.phone}` : ''}{x.legacy_id ? ` · old no. ${x.legacy_id}` : ''} · <a href={`/details-link/${type}/${x.id}`} class="text-teal-700 underline">{t('Send link to fill')}</a></div>
                 </div>
                 <div class="w-24 text-right"><div class={`text-sm font-semibold ${pct < 50 ? 'text-rose-600' : pct < 80 ? 'text-amber-600' : 'text-emerald-700'}`}>{pct}%</div>
                   <div class="mt-1 h-1.5 rounded-full bg-slate-100"><div class={`h-1.5 rounded-full ${pct < 50 ? 'bg-rose-500' : pct < 80 ? 'bg-amber-500' : 'bg-emerald-500'}`} style={`width:${pct}%`}></div></div></div>

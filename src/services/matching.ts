@@ -72,6 +72,7 @@ export async function rank(app: App, t: Target, opts: { includeBusy?: boolean; l
 
     // service (15) and care skills (10)
     if (t.service_type && s.service_type === t.service_type) { score += 15; reasons.push(`does ${SERVICE_TYPES[s.service_type] ?? s.service_type}`); }
+    else if (t.service_type === 'housemaid_nursing' && ['home_nursing', 'home_maid', 'elderly_care'].includes(s.service_type)) { score += 8; reasons.push(`does ${SERVICE_TYPES[s.service_type]} (part of housemaid cum nursing)`); }
     else if (svcWords.size && overlap(svcWords, words(`${s.designation} ${s.skills}`)).length) { score += 8; reasons.push('related experience'); }
     const skillHits = overlap(needWords, words(s.skills));
     if (skillHits.length) { score += Math.min(10, skillHits.length * 4); reasons.push(`skills: ${skillHits.slice(0, 3).join(', ')}`); }

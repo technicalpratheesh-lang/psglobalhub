@@ -45,7 +45,7 @@
   function el(id, html) { var d = document.getElementById(id); if (!d) { d = document.createElement('div'); d.id = id; d.innerHTML = html || ''; document.body.appendChild(d); } return d; }
   var bar, load, timers = [];
   function clear() { timers.forEach(clearTimeout); timers = []; }
-  function logo() { return '/brand/logo-mark.webp'; }
+  function logo() { return document.documentElement.getAttribute('data-logo') || '/brand/logo-mark.webp'; } // business logo for staff / customers
 
   function showLoader(title, color, now) {
     // remembered for the next page: a company switch keeps the loader up until that page's figures have arrived
@@ -141,6 +141,7 @@
   // dialogs.js submits with form.submit() after "Yes": wrap it so the loader still shows
   var native = HTMLFormElement.prototype.submit;
   HTMLFormElement.prototype.submit = function () {
+    try { if (this.__dk && navigator.onLine) sessionStorage.setItem('psgSent', this.__dk); } catch (e) {}
     if (!navigator.onLine) { var f = this; showError('offline', function () { native.call(f); }); return; }
     var act = this.getAttribute('action') || '';
     if (this.target !== '_blank' && !/export|download|backup|print/.test(act)) { if (/\/scope$/.test(act)) { var l = entityLabel(this, null); showLoader(l[0], l[1], true); } else showLoader('Saving', '', false); }
@@ -168,6 +169,48 @@
       }, function (err) { if (!(err && err.name === 'AbortError')) note(navigator.onLine ? 'error' : 'offline'); throw err; });
     };
   }
+
+  /* ---------- auto-save: every form keeps what was typed on this device until it is saved ---------- */
+  // A dropped network, a closed tab or a phone call never loses an entry. Saving still needs the Save button.
+  // Not kept: passwords, PINs / OTPs, bank or card numbers, files, hidden fields; forms marked data-no-draft.
+  var SKIP = /pass|pin|otp|token|card|account|bank|cvv|_csrf/i, DAY = 864e5;
+  function fields(f) { return Array.prototype.filter.call(f.elements, function (e) { return e.name && !e.disabled && !SKIP.test(e.name) && ['hidden', 'file', 'password', 'submit', 'button', 'reset'].indexOf(e.type) < 0; }); }
+  function draftKey(f, i) { return 'draft:' + location.pathname + location.search + '|' + (f.getAttribute('action') || '') + '|' + i; }
+  function read(f) { var o = {}; fields(f).forEach(function (e) { if (e.type === 'checkbox' || e.type === 'radio') { if (e.checked) (o[e.name] = o[e.name] || []).push(e.value); } else if (e.multiple) { o[e.name] = Array.prototype.filter.call(e.options, function (x) { return x.selected; }).map(function (x) { return x.value; }); } else o[e.name] = e.value; }); return o; }
+  function write(f, o) { fields(f).forEach(function (e) { if (!(e.name in o) && e.type !== 'checkbox' && e.type !== 'radio') return; var v = o[e.name]; if (e.type === 'checkbox' || e.type === 'radio') e.checked = !!(v && v.indexOf(e.value) >= 0); else if (e.multiple) Array.prototype.forEach.call(e.options, function (x) { x.selected = v.indexOf(x.value) >= 0; }); else e.value = v; e.dispatchEvent(new Event('change', { bubbles: true })); }); }
+  function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  function setupDrafts() {
+    var forms = Array.prototype.filter.call(document.querySelectorAll('form'), function (f) {
+      var act = f.getAttribute('action') || '', m = (f.getAttribute('method') || 'get').toLowerCase();
+      return m === 'post' && !f.hasAttribute('data-no-draft') && !/\/(login|logout|lang|password|scope|workspace)/.test(act) && !/^\/(login|password)/.test(location.pathname)
+        && fields(f).some(function (e) { return /^(text|number|date|tel|email|textarea|select-one|search|time|datetime-local|url)$/.test(e.type); });
+    });
+    // a form sent from this page last time: it went through (a new page came back), so its draft is done
+    try { var sent = JSON.parse(sessionStorage.getItem('psgSent') || 'null'); sessionStorage.removeItem('psgSent'); if (sent && !document.querySelector('.es-ico')) localStorage.removeItem(sent); } catch (e) {}
+    forms.forEach(function (f, i) {
+      var key = draftKey(f, i), start = read(f), timer;
+      f.__dk = key;
+      try {
+        var d = JSON.parse(localStorage.getItem(key) || 'null');
+        if (d && Date.now() - d.t < 7 * DAY && !same(d.v, start)) {
+          write(f, d.v);
+          var b = document.createElement('div');
+          b.className = 'psg-draft';
+          b.setAttribute('style', 'display:flex;gap:8px;align-items:center;margin:0 0 10px;padding:8px 12px;border-radius:10px;background:#fef3c7;color:#92400e;font-size:13px');
+          b.innerHTML = '<span style="flex:1">' + (window.PSG_T && PSG_T.restored || 'Your unsaved entry was restored. Check it and tap Save.') + '</span><button type="button" style="border:0;background:#fff;border-radius:8px;padding:3px 10px;color:#92400e;cursor:pointer">' + (window.PSG_T && PSG_T.discard || 'Discard') + '</button>';
+          b.querySelector('button').onclick = function () { localStorage.removeItem(key); write(f, start); b.remove(); };
+          f.insertBefore(b, f.firstChild);
+        }
+      } catch (e) {}
+      function save() { try { var v = read(f); if (same(v, start)) localStorage.removeItem(key); else localStorage.setItem(key, JSON.stringify({ t: Date.now(), v: v })); } catch (e) {} }
+      f.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(save, 400); });
+      f.addEventListener('change', save);
+      f.addEventListener('submit', function () { save(); try { if (navigator.onLine) sessionStorage.setItem('psgSent', key); } catch (e) {} });
+    });
+    // old drafts are cleaned once in a while
+    try { for (var k = localStorage.length - 1; k >= 0; k--) { var n = localStorage.key(k); if (n && n.indexOf('draft:') === 0) { var x = JSON.parse(localStorage.getItem(n) || '{}'); if (!x.t || Date.now() - x.t > 7 * DAY) localStorage.removeItem(n); } } } catch (e) {}
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setupDrafts); else setupDrafts();
 
   window.PSG = window.PSG || {};
   window.PSG.ux = { load: showLoader, hide: hide, error: showError, toast: toast };
