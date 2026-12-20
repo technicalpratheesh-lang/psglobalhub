@@ -10,7 +10,7 @@ import { UserError } from '../../lib/app';
 import { ENQUIRY_SOURCES, SERVICE_TYPES } from '../../lib/config';
 import { addDays, dmy, enumOptions, inr, label, minDate, maxDate, timeIst, today, truncate } from '../../lib/util';
 import { Badge, Card, Empty } from '../../views/ui';
-import { cycleFor, daysWorked, advanceBalance } from '../../services/payroll';
+import { cycleFor, daysWorked, advanceBalance, dutyEstimate } from '../../services/payroll';
 import { liveStatus } from '../../services/field';
 import { ago } from '../../lib/util';
 import { StaffDocs } from '../../views/staffdocs';
@@ -19,6 +19,10 @@ import { idLast4 } from '../../services/importer';
 import { t, t as tt } from '../../i18n';
 import { syncPatientFromClient } from '../../services/staffapp';
 import { dutyConflicts } from '../../services/dutyrules';
+
+// current cycle of a duty in SQL (list page): today in India, or the end date when the duty has ended
+const UPTO = `MIN(date('now', '+330 minutes'), COALESCE(t.end_date, date('now', '+330 minutes')))`;
+const CYC_START = `date(t.start_date, '+' || (MAX(0, CAST((julianday(${UPTO}) - julianday(t.start_date)) / t.cycle_days AS INTEGER)) * t.cycle_days) || ' days')`;
 import { CarePanel } from '../../views/carepanel';
 import { ShareBox } from '../../views/sharebox';
 import { invoiceLink, waNumber } from '../../services/bills';
@@ -335,7 +339,11 @@ export const staff = resource({
 export const duties = resource({
   slug: 'duties', table: 'assignments', title: 'Duties', singular: 'Duty', module: 'care',
   search: ['t.duty_code', 't.plan_name', 't.legacy_ref', 'c.name', 'c.phone', 'c.client_code', 'c.patient_name', 'c.location', 's.name', 's.phone', 's.staff_code'], codeField: 'duty_code', codeType: 'DT', orderBy: 't.start_date DESC', hasCreatedBy: true,
-  select: ', c.name AS client_name, c.location AS client_location, s.name AS staff_name, s.phone AS staff_phone, b.name AS branch_name',
+  select: `, c.name AS client_name, c.location AS client_location, s.name AS staff_name, s.phone AS staff_phone, b.name AS branch_name,
+    ${CYC_START} AS cyc_start,
+    (SELECT COALESCE(SUM(CASE a2.status WHEN 'present' THEN 1 WHEN 'half_day' THEN 0.5 ELSE 0 END), 0) FROM attendances a2
+      WHERE a2.assignment_id = t.id AND a2.date >= ${CYC_START} AND a2.date <= ${UPTO}) AS cyc_days,
+    (SELECT COUNT(*) FROM attendances a2 WHERE a2.assignment_id = t.id AND a2.status IN ('absent','leave') AND a2.date >= ${CYC_START} AND a2.date <= ${UPTO}) AS cyc_off`,
   joins: 'JOIN clients c ON c.id = t.client_id JOIN staff_members s ON s.id = t.staff_member_id LEFT JOIN branches b ON b.id = t.branch_id',
   fields: () => [
     F.select('client_id', 'Client', Opt.clients, { required: true }),
@@ -364,6 +372,12 @@ export const duties = resource({
     { key: 'staff_name', label: 'Staff', render: (r) => two(r.staff_name, r.staff_phone) },
     { key: 'start_date', label: 'Period', render: (r) => `${dmy(r.start_date)} → ${r.end_date ? dmy(r.end_date) : 'ongoing'}` },
     { key: 'rates', label: 'Rates / day', render: (r) => `${inr(r.client_rate)} / ${inr(r.staff_rate)}` },
+    { key: 'cyc_days', label: 'This cycle (so far)', render: (r) => r.cyc_start ? (
+      <div class="whitespace-nowrap text-xs leading-5" title={`Cycle from ${dmy(r.cyc_start)}. Tentative: present days × rate; nothing is billed until the invoice and salary are made.`}>
+        <div><b class="text-sm">{Number(r.cyc_days)}</b> / {r.cycle_days} days{Number(r.cyc_off) ? <span class="text-rose-600"> · {r.cyc_off} off</span> : null}</div>
+        <div class="text-emerald-700">Client {inr(r.billing_mode === 'fixed' && Number(r.plan_amount) > 0 ? Number(r.plan_amount) : Number(r.cyc_days) * Number(r.client_rate))}</div>
+        <div class="text-slate-600">Staff {inr(Number(r.cyc_days) * Number(r.staff_rate))}</div>
+      </div>) : '—' },
     { key: 'status', label: 'Status', render: (r) => <><Badge v={r.status} />{r.status === 'active' ? <div class="mt-0.5 text-[11px] text-slate-500">{r.auto_renew ? '↻ repeats' : r.end_date ? `stops ${dmy(r.end_date)}` : ''}</div> : null}</> },
     { key: 'branch_name', label: 'Branch' },
   ],
@@ -440,6 +454,7 @@ export const duties = resource({
     const att = new Map((await app.db.all('SELECT * FROM attendances WHERE assignment_id = ? AND date BETWEEN ? AND ?', r.id, curStart, curEnd)).map((a) => [a.date, a]));
     const client = await app.db.find('clients', r.client_id);
     const canPay = app.can('payroll') || app.can('finance');
+    const est = await dutyEstimate(app, r, t);
     const days: string[] = [];
     for (let d = curStart; d <= curEnd; d = addDays(d, 1)) days.push(d);
     const tone: Record<string, string> = { present: 'bg-emerald-50 border-emerald-200', half_day: 'bg-amber-50 border-amber-200', absent: 'bg-rose-50 border-rose-200', leave: 'bg-slate-100', replacement: 'bg-sky-50' };
@@ -500,25 +515,19 @@ export const duties = resource({
           </div>
           <div class="space-y-4">
           {await PlanCard({ app, r })}
-          <div class="card p-4">
-            <h2 class="mb-2 font-semibold">Money for this duty</h2>
-            <dl class="space-y-1 text-sm">
-              <div class="flex justify-between"><dt class="text-slate-500">Client / day</dt><dd>{inr(r.client_rate)}</dd></div>
-              <div class="flex justify-between"><dt class="text-slate-500">Staff / day</dt><dd>{inr(r.staff_rate)}</dd></div>
-              <div class="flex justify-between border-t pt-1"><dt class="text-slate-500">Margin / day</dt><dd class="font-semibold">{inr(r.client_rate - r.staff_rate)}</dd></div>
-            </dl>
-            {client?.lat ? <a target="_blank" href={`https://www.google.com/maps?q=${client.lat},${client.lng}`} class="mt-3 inline-block text-sm text-teal-700 underline">Client location</a>
-              : <p class="mt-3 text-xs text-amber-700">Add the client's latitude/longitude to enable the check-in geofence.</p>}
-          </div>
+          <EstimateCard r={r} e={est} canSeeMoney={canPay || app.can('care')} />
+          {client?.lat ? <a target="_blank" href={`https://www.google.com/maps?q=${client.lat},${client.lng}`} class="inline-block text-sm text-teal-700 underline">Client location</a>
+            : <p class="text-xs text-amber-700">Add the client's latitude/longitude to enable the check-in geofence.</p>}
           </div>
         </div>
         <Card title={`Cycles (${r.cycle_days} days · salary on day ${r.cycle_days + 1})`} cls="mt-4 overflow-x-auto">
           <table class="tbl w-full"><thead><tr><th>#</th><th>Period</th><th>Days worked</th><th>Client invoice</th><th>Staff salary</th></tr></thead><tbody>
+            {/* a cycle without an invoice or salary yet shows the tentative amount (days × rate) beside the button */}
             {cycles.map((c) => (
               <tr>
                 <td>{c.n}</td><td>{dmy(c.start)} – {dmy(c.end)} {c.start <= t && c.end >= t ? <span class="text-xs text-teal-700">(current)</span> : null}</td><td>{c.days}</td>
-                <td>{c.invoice ? <><a class="text-teal-700" href={`/m/invoices/${c.invoice.id}`}>{c.invoice.invoice_no}</a> <Badge v={c.invoice.status} /></> : canPay ? gen('invoice', c.start, 'Create invoice') : '—'}</td>
-                <td>{c.salary ? <><a class="text-teal-700" href={`/m/salaries/${c.salary.id}`}>{inr(c.salary.net)}</a> <Badge v={c.salary.status} /></> : canPay ? gen('salary', c.start, 'Prepare salary') : '—'}</td>
+                <td>{c.invoice ? <><a class="text-teal-700" href={`/m/invoices/${c.invoice.id}`}>{c.invoice.invoice_no}</a> {inr(c.invoice.amount)} <Badge v={c.invoice.status} /></> : <><span class="text-slate-500">≈ {inr(r.billing_mode === 'fixed' && Number(r.plan_amount) > 0 ? Number(r.plan_amount) : c.days * Number(r.client_rate))}</span> {canPay ? gen('invoice', c.start, 'Create invoice') : null}</>}</td>
+                <td>{c.salary ? <><a class="text-teal-700" href={`/m/salaries/${c.salary.id}`}>{inr(c.salary.net)}</a> <Badge v={c.salary.status} /></> : <><span class="text-slate-500">≈ {inr(c.days * Number(r.staff_rate))}</span> {canPay ? gen('salary', c.start, 'Prepare salary') : null}</>}</td>
               </tr>
             ))}
           </tbody></table>
@@ -528,6 +537,45 @@ export const duties = resource({
   },
 });
 void maxDate;
+
+/** Tentative attendance and money for the current cycle (duty page) */
+function EstimateCard({ r, e, canSeeMoney }: { r: any; e: Awaited<ReturnType<typeof dutyEstimate>>; canSeeMoney: boolean }) {
+  const Row = ({ l, a, b, strong }: { l: string; a: string; b: string; strong?: boolean }) => (
+    <tr class={strong ? 'border-t font-semibold' : ''}><td class="py-0.5 text-slate-500">{l}</td><td class="py-0.5 text-right">{a}</td><td class="py-0.5 text-right">{b}</td></tr>);
+  return (
+    <div class="card p-4">
+      <div class="flex items-start justify-between gap-2">
+        <h2 class="font-semibold">{tt('Tentative — this cycle')}</h2>
+        <span class="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">{tt('estimate')}</span>
+      </div>
+      <div class="text-xs text-slate-500">{dmy(e.start)} – {dmy(e.end)} · {e.covered} {tt('days')}</div>
+      <div class="mt-3 grid grid-cols-4 gap-1 text-center">
+        {[['Present', e.present, 'text-emerald-700'], ['Half day', e.half, 'text-amber-700'], ['Leave', e.leave, 'text-slate-600'], ['Absent', e.absent, 'text-rose-600']].map(([l, v, c]) =>
+          <div class="rounded-lg bg-slate-50 py-1.5"><div class={`text-lg font-bold ${c}`}>{v}</div><div class="text-[10px] text-slate-500">{tt(l as string)}</div></div>)}
+      </div>
+      <div class="mt-2 text-sm">{tt('Days worked so far')}: <b>{e.worked}</b>{e.remaining ? <> · {tt('expected by cycle end')}: <b>{e.projected}</b> <span class="text-xs text-slate-500">({e.remaining} {tt('days left, counted as present')})</span></> : null}</div>
+      {canSeeMoney ? (
+        <table class="mt-3 w-full text-sm">
+          <thead><tr class="text-[11px] uppercase text-slate-400"><th></th><th class="text-right font-medium">{tt('So far')}</th><th class="text-right font-medium">{tt('Full cycle')}</th></tr></thead>
+          <tbody>
+            <Row l={e.fixed ? tt('From client (fixed plan)') : `${tt('From client')} · ${inr(r.client_rate)}/${tt('day')}`} a={inr(e.client.soFar)} b={inr(e.client.cycle)} />
+            <Row l={`${tt('Staff pay')} · ${inr(r.staff_rate)}/${tt('day')}`} a={inr(e.staff.soFar)} b={inr(e.staff.cycle)} />
+            {e.staff.advRecover > 0 ? <Row l={tt('Less advance to recover')} a="" b={`− ${inr(e.staff.advRecover)}`} /> : null}
+            {e.staff.advRecover > 0 ? <Row l={tt('Staff take-home')} a="" b={inr(e.staff.net)} /> : null}
+            <Row l={tt('Margin')} a={inr(e.client.soFar - e.staff.soFar)} b={inr(e.margin)} strong />
+          </tbody>
+        </table>) : null}
+      {canSeeMoney ? (
+        <dl class="mt-3 grid grid-cols-2 gap-x-3 gap-y-0.5 border-t pt-2 text-xs">
+          <dt class="text-slate-500">{tt('Billed to client (all cycles)')}</dt><dd class="text-right">{inr(e.totals.billed)}</dd>
+          <dt class="text-slate-500">{tt('Received from client')}</dt><dd class="text-right text-emerald-700">{inr(e.totals.received)}</dd>
+          <dt class="text-slate-500">{tt('Client balance due')}</dt><dd class={`text-right ${e.totals.due > 0 ? 'font-semibold text-rose-600' : ''}`}>{inr(e.totals.due)}</dd>
+          <dt class="text-slate-500">{tt('Staff salary made / paid')}</dt><dd class="text-right">{inr(e.totals.salaries)} / {inr(e.totals.salaryPaid)}</dd>
+        </dl>) : null}
+      <p class="mt-2 text-[11px] text-slate-400">{tt('Tentative: changes as attendance is marked. The real amounts are fixed when the invoice and salary are made at cycle end.')}</p>
+    </div>
+  );
+}
 
 /** Plan status on the duty page: repeats automatically, or stops on a date; stop / resume buttons */
 async function PlanCard({ app, r }: { app: any; r: any }) {

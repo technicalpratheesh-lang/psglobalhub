@@ -170,6 +170,13 @@ print("\n8. Privacy & audit")
 ok(nurse.get(BASE + "/recruitment", allow_redirects=False).status_code in (302, 403) and nurse.get(BASE + "/feedback", allow_redirects=False).status_code in (302, 403), "nurse blocked from office pages")
 ok(rec.get(BASE + "/performance", allow_redirects=False).status_code in (302, 403), "reception cannot see performance & incentives")
 ok(val("SELECT COUNT(*) FROM audit_logs WHERE subject_type='staff_members' AND subject_id=? AND action='updated'", qn["id"]) >= 3, "recruitment changes are in the audit trail")
+print("\n10. Tentative cycle figures on duties")
+pg = mgr.get(BASE + f"/m/duties/{duty['id']}").text
+ok("Tentative — this cycle" in pg and "Full cycle" in pg and "Client balance due" in pg, "duty page shows tentative attendance, client and staff amounts")
+lst = mgr.get(BASE + "/m/duties").text
+ok("This cycle (so far)" in lst and " / 28 days" in lst, "duties list shows days this cycle with client and staff amounts")
+ok("Full cycle" not in nurse.get(BASE + f"/m/duties/{duty['id']}").text, "nurses do not see duty money")
+
 print("\n9. Loader and error screens")
 r = mgr.get(BASE + "/no-such-page")
 ok(r.status_code == 404 and "Page not found" in r.text and "es-ico" in r.text, "404 shows the illustrated error screen")

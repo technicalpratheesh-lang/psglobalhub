@@ -1,7 +1,7 @@
 import { autoPresent } from './autopresent';
 // Duty cycles, nurse salaries, client invoices and faculty payroll.
 import type { App } from '../lib/app';
-import { addDays, diffDays, inr, label, minDate, monthEnd, monthStart, round2 } from '../lib/util';
+import { addDays, diffDays, inr, label, minDate, monthEnd, monthStart, round2, today } from '../lib/util';
 
 /** [start, end, number] of the duty cycle containing `date` (cycles of cycle_days from start_date) */
 export function cycleFor(duty: { start_date: string; cycle_days: number }, date: string): [string, string, number] {
@@ -105,4 +105,39 @@ export async function facultyMonth(app: App, facultyId: number, month: string): 
   });
   if (sessions.length) await app.db.run(`UPDATE faculty_sessions SET salary_id = ? WHERE id IN (${sessions.map(() => '?').join(',')})`, id, ...sessions.map((s) => s.id));
   return id;
+}
+
+/** Tentative figures for a duty's current cycle (checklist: duty page + list). Same rules as staffCycle / clientCycle:
+ *  present = 1 day, half day = ½; the rest of the cycle is assumed present while the duty runs. Nothing is saved. */
+export async function dutyEstimate(app: App, duty: any, on = today()) {
+  const upto = duty.end_date && duty.end_date < on ? duty.end_date : on;
+  const [start, fullEnd] = cycleFor(duty, upto < duty.start_date ? duty.start_date : upto);
+  const end = duty.end_date ? minDate(fullEnd, duty.end_date) : fullEnd;
+  const [att, adv, inv, sal] = await Promise.all([
+    app.db.first<any>(`SELECT SUM(status = 'present') AS present, SUM(status = 'half_day') AS half, SUM(status = 'absent') AS absent, SUM(status = 'leave') AS leave, SUM(status = 'replacement') AS repl
+      FROM attendances WHERE assignment_id = ? AND date BETWEEN ? AND ?`, duty.id, start, minDate(upto, end)),
+    advanceBalance(app, 'staff', duty.staff_member_id),
+    app.db.first<any>(`SELECT COALESCE(SUM(amount), 0) AS billed, COALESCE(SUM(paid_amount), 0) AS received FROM invoices WHERE assignment_id = ? AND status != 'cancelled'`, duty.id),
+    app.db.first<any>(`SELECT COALESCE(SUM(net), 0) AS total, COALESCE(SUM(CASE WHEN status = 'paid' THEN net ELSE 0 END), 0) AS paid FROM salaries WHERE assignment_id = ? AND status != 'cancelled'`, duty.id),
+  ]);
+  const n = (k: string) => Number(att?.[k] ?? 0);
+  const worked = n('present') + n('half') * 0.5;
+  const running = duty.status === 'active' && upto >= duty.start_date;
+  const remaining = running ? Math.max(0, diffDays(upto, end)) : 0; // days after today still in the cycle
+  const projected = worked + remaining;
+  const covered = diffDays(start, end) + 1;
+  const fixed = duty.billing_mode === 'fixed' && Number(duty.plan_amount) > 0;
+  const plan = fixed ? round2(Number(duty.plan_amount) * Math.min(1, covered / duty.cycle_days)) : 0;
+  const staffSoFar = round2(worked * Number(duty.staff_rate)), staffCycle = round2(projected * Number(duty.staff_rate));
+  const clientSoFar = fixed ? plan : round2(worked * Number(duty.client_rate)), clientCycle = fixed ? plan : round2(projected * Number(duty.client_rate));
+  const advRecover = Math.min(adv, staffCycle);
+  return {
+    start, end, covered, upto, fixed,
+    present: n('present'), half: n('half'), absent: n('absent'), leave: n('leave'), replacement: n('repl'),
+    worked, remaining, projected,
+    staff: { soFar: staffSoFar, cycle: staffCycle, advance: adv, advRecover, net: round2(staffCycle - advRecover) },
+    client: { soFar: clientSoFar, cycle: clientCycle },
+    margin: round2(clientCycle - staffCycle),
+    totals: { billed: Number(inv?.billed ?? 0), received: Number(inv?.received ?? 0), due: round2(Number(inv?.billed ?? 0) - Number(inv?.received ?? 0)), salaries: Number(sal?.total ?? 0), salaryPaid: Number(sal?.paid ?? 0) },
+  };
 }
