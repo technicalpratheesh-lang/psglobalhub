@@ -14,7 +14,7 @@ import { waNumber } from '../services/bills';
 import * as Ledger from '../services/ledger';
 import { autoPresent } from '../services/autopresent';
 import { queueMessage } from '../services/people';
-import { dutyConflicts } from '../services/dutyrules';
+import * as Pause from '../services/pause';
 import { bumpLedger } from '../lib/cache';
 import { t } from '../i18n';
 
@@ -149,14 +149,33 @@ r.post('/duties/:id{[0-9]+}/activate', need('care'), async (c) => {
   const app = c.get('app');
   const d = await scoped(app, 'assignments', c.req.param('id'));
   if (d.status !== 'hold') throw new UserError('Only a duty on hold can be activated.');
-  const st = await app.db.find('staff_members', d.staff_member_id);
-  if (st.approval && st.approval !== 'approved') throw new UserError(`${st.name} is not an approved staff member yet.`);
-  const problems = await dutyConflicts(app, { id: d.id, entity_id: d.entity_id, client_id: d.client_id, staff_member_id: d.staff_member_id, shift: d.shift, start_date: d.start_date, end_date: d.end_date, position: d.position });
-  if (problems.length) throw new UserError(problems);
-  await app.patch('assignments', d.id, { status: 'active', hold_reason: null, notes: [d.notes, `Verified and activated by ${app.user!.name} on ${dmy(today())}.`].filter(Boolean).join(' ') }, d);
-  if (st.status !== 'on_duty') await app.patch('staff_members', st.id, { status: 'on_duty' }, st);
-  await autoPresent(app, { assignmentId: d.id });
+  if (d.paused_from_id) {  // a duty on a break starts today with a fresh cycle
+    return app.back({ ok: await Pause.setResumeDate(app, d, d.start_date > today() ? today() : d.start_date) }, `/m/duties/${d.id}`);
+  }
+  await Pause.activateDuty(app, d, `Verified and activated by ${app.user!.name}`);
   return app.back({ ok: 'Duty verified and active. Attendance is marked present from its start date.' }, `/m/duties/${d.id}`);
+});
+
+/* ============================ duty break (family takes care for a while) ============================ */
+r.post('/duties/:id{[0-9]+}/pause', need('care'), async (c) => {
+  const app = c.get('app');
+  const d = await scoped(app, 'assignments', c.req.param('id'));
+  const cl = await app.db.find('clients', d.client_id);
+  const f = await form(c);
+  const r = await Pause.pauseDuty(app, { ...d, client_name: cl?.name }, String(f.get('from') ?? ''), Number(f.get('days') ?? 0), String(f.get('reason') ?? '').trim() || null, !!f.get('staff_leave'));
+  return app.back({ ok: `Break saved. ${d.duty_code} stops after ${dmy(r.last)}; ${r.code} starts again on ${dmy(r.resume)} with a new cycle. Nothing is billed or paid for the break.` }, `/m/duties/${r.id}`);
+});
+r.post('/duties/:id{[0-9]+}/resume-date', need('care'), async (c) => {
+  const app = c.get('app');
+  const d = await scoped(app, 'assignments', c.req.param('id'));
+  const f = await form(c);
+  return app.back({ ok: await Pause.setResumeDate(app, d, String(f.get('date') ?? '')) }, `/m/duties/${d.id}`);
+});
+r.post('/duties/:id{[0-9]+}/cancel-pause', need('care'), async (c) => {
+  const app = c.get('app');
+  const d = await scoped(app, 'assignments', c.req.param('id'));
+  const oldId = await Pause.cancelPause(app, d);
+  return app.back({ ok: 'Break cancelled. The duty carries on as before.' }, `/m/duties/${oldId}`);
 });
 
 /* ============================ 10. client & staff agreements ============================ */

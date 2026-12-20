@@ -242,3 +242,11 @@ Stay under the free plan's 5M rows/day. Use `cached()` from `src/lib/cache.ts` f
 - New categories: stationery, staff_food, donation, external_payment, bank_charges. The Daybook importer's `expenseCategory()` maps food / donation / stationery / bank charge keywords.
 - `/expenses/reclassify` (`finance.approve`): suggests a better category for old office_expense / other_expense entries from payee + note; only ticked rows change; each change is audited; `bumpLedger` after.
 - Test: `tests/expenses_test.py` (29 checks).
+
+## Duty break — family takes care for a while (migration 0023)
+- `src/services/pause.ts`: `pauseDuty(app, duty, from, days, reason, staffLeave)` — the running duty gets `end_date = from − 1`, `auto_renew = 0` and a "Break: …" stop reason (the morning job bills and pays its short last cycle and closes it, as for any stopped plan); a continuation duty is created **on hold** with the same client, staff, rates and plan, `start_date = resume_date = from + days`, `paused_from_id` = the old duty, a fixed end date shifted by the break. Nothing is billed or paid for the break days (no duty covers them).
+- Refused when the break starts inside a cycle that is already billed (`renewed_cycles`), when an invoice or salary already covers the break, more than 60 days ahead, or when a break is already planned.
+- `resumeDue()` in the 02:00 UTC cron (after `runPlans`): continuation duties whose `start_date` has come are activated (`activateDuty`, also used by `POST /duties/:id/activate`) → fresh cycle from that day; problems (staff inactive / on another duty) raise `duty_resume_blocked`. With `pause_staff_leave = 1` the staff member is set to `leave` once the break has started (only if no other running duty).
+- Routes (priority.tsx): `POST /duties/:id/pause`, `POST /duties/:id/resume-date` (move the restart; today or earlier starts it now), `POST /duties/:id/cancel-pause` (only before the break starts; restores the running duty). Activating a paused duty early starts it today.
+- Duty page: "Break — family will take care for a while" card (action *Family care break…*), banner on the old duty, "On a break" card on the continuation.
+- Test: `tests/pause_test.py` (32 checks).

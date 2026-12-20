@@ -446,6 +446,7 @@ export const duties = resource({
       const carry = new URLSearchParams({ client_id: String(r.client_id), replaces_id: String(r.id), client_rate: String(r.client_rate), staff_rate: String(r.staff_rate), shift: r.shift, cycle_days: String(r.cycle_days), billing_mode: r.billing_mode, auto_renew: String(r.auto_renew), ...(r.plan_name ? { plan_name: r.plan_name } : {}), ...(r.plan_amount ? { plan_amount: String(r.plan_amount) } : {}) });
       a.push({ label: 'Find replacement', href: `/match?duty_id=${r.id}`, style: 'p' });
       a.push({ label: 'Replace staff', href: `/m/duties/new?${carry}` });
+      if (!String(r.stop_reason ?? '').startsWith('Break:')) a.push({ label: 'Family care break…', href: '#pause' });
       a.push({ label: 'End duty…', href: '#end', style: 'd' });
     }
     a.push({ label: 'Add review', href: `/m/reviews/new?client_id=${r.client_id}&staff_member_id=${r.staff_member_id}&assignment_id=${r.id}` });
@@ -479,7 +480,9 @@ export const duties = resource({
       }
       bcycles.reverse();
     }
-    const [curStart, curEnd] = cycleFor(r, minDate(t, end));
+    const [curStart, curEnd] = cycleFor(r, r.start_date > minDate(t, end) ? r.start_date : minDate(t, end));
+    const brk = await app.db.first<any>(`SELECT id, duty_code, start_date, status FROM assignments WHERE paused_from_id = ? AND status IN ('hold','active') ORDER BY id DESC LIMIT 1`, r.id);
+    const prev = r.paused_from_id ? await app.db.first<any>('SELECT id, duty_code, end_date, status FROM assignments WHERE id = ?', r.paused_from_id) : null;
     const att = new Map((await app.db.all('SELECT * FROM attendances WHERE assignment_id = ? AND date BETWEEN ? AND ?', r.id, curStart, curEnd)).map((a) => [a.date, a]));
     const client = await app.db.find('clients', r.client_id);
     const canPay = app.can('payroll') || app.can('finance');
@@ -514,7 +517,34 @@ export const duties = resource({
         </div>
       </div>
     ) : null;
-    const holdCard = r.status === 'hold' ? (
+    const pauseCard = r.status === 'active' && !brk ? (
+      <div id="pause" class="card mb-4 border-sky-200 bg-sky-50/40 p-4">
+        <h2 class="mb-1 flex items-center gap-2 font-semibold text-sky-900"><i data-lucide="pause-circle" class="h-4 w-4"></i>{tt('Break — family will take care for a while')}</h2>
+        <p class="mb-3 text-xs text-slate-600">{tt('The current cycle closes the day before the break and is billed and paid as usual. Nothing is billed or paid during the break. The duty starts again by itself after the break with a new cycle, same staff and rates.')}</p>
+        <form method="post" action={`/duties/${r.id}/pause`} class="grid gap-2 md:grid-cols-5 md:items-end" data-confirm={tt('Start a break for this duty? The current cycle closes the day before.')}>
+          <label class="text-xs text-slate-500">{tt('Family takes care from')}<input type="date" name="from" value={t} min={r.start_date} required class="inp mt-1" /></label>
+          <label class="text-xs text-slate-500">{tt('For how many days')}<input type="number" name="days" value="30" min="1" max="180" required class="inp mt-1" /></label>
+          <label class="text-xs text-slate-500 md:col-span-2">{tt('Reason')}<input name="reason" class="inp mt-1" placeholder={tt('e.g. staff on leave, family taking care')} /></label>
+          <button class="btn btn-p">{tt('Start break')}</button>
+          <label class="flex items-center gap-2 text-sm md:col-span-5"><input type="checkbox" name="staff_leave" value="1" checked class="h-4 w-4 accent-teal-600" />{tt('Staff member is on leave during the break (not offered other duties)')}</label>
+        </form>
+      </div>) : null;
+    const breakNote = brk ? (
+      <div class="card mb-4 border-sky-200 bg-sky-50/60 p-4 text-sm text-sky-900"><i data-lucide="pause-circle" class="mr-1 inline h-4 w-4"></i>
+        {tt('Break planned')}: {tt('this duty stops after')} <b>{dmy(r.end_date)}</b>; {tt('it continues as')} <a class="font-semibold underline" href={`/m/duties/${brk.id}`}>{brk.duty_code}</a> {tt('from')} <b>{dmy(brk.start_date)}</b> {tt('with a new cycle')}.</div>) : null;
+    const holdCard = r.status === 'hold' && r.paused_from_id ? (
+      <div id="activate" class="card mb-4 border-sky-300 bg-sky-50/60 p-4">
+        <h2 class="font-semibold text-sky-900"><i data-lucide="pause-circle" class="mr-1 inline h-4 w-4"></i>{tt('On a break')}: {String(r.hold_reason ?? '').replace(/^Break: /, '')}</h2>
+        <p class="mt-1 text-sm text-sky-900">{tt('Continues')} {prev ? <a class="underline" href={`/m/duties/${prev.id}`}>{prev.duty_code}</a> : null}{prev?.end_date ? <> ({tt('last day')} {dmy(prev.end_date)})</> : null}. {tt('Starts again by itself on')} <b>{dmy(r.start_date)}</b> {tt('with a new billing and salary cycle. Nothing is billed or paid for the break.')}</p>
+        <div class="mt-3 flex flex-wrap items-end gap-2">
+          <form method="post" action={`/duties/${r.id}/resume-date`} class="flex items-end gap-2">
+            <label class="text-xs text-slate-500">{tt('Change restart date')}<input type="date" name="date" value={r.start_date} min={prev?.end_date ? addDays(prev.end_date, 1) : undefined} required class="inp mt-1 !w-auto" /></label>
+            <button class="btn btn-g">{tt('Save date')}</button></form>
+          {r.start_date > t ? <form method="post" action={`/duties/${r.id}/resume-date`} data-confirm={tt('Start this duty again today with a new cycle?')}><input type="hidden" name="date" value={t} /><button class="btn btn-p">{tt('Family needs the staff back — start today')}</button></form> : null}
+          <a href={`/m/duties/${r.id}/edit`} class="btn btn-g">{tt('Change staff or rates')}</a>
+          {prev && prev.status === 'active' ? <form method="post" action={`/duties/${r.id}/cancel-pause`} data-confirm={tt('Cancel the break? The duty carries on as before.')}><button class="btn btn-g text-rose-700">{tt('Cancel break')}</button></form> : null}
+        </div>
+      </div>) : r.status === 'hold' ? (
       <div id="activate" class="card mb-4 border-amber-300 bg-amber-50/60 p-4">
         <h2 class="font-semibold text-amber-900">{tt('On hold')}: {r.hold_reason}</h2>
         <p class="mt-1 text-sm text-amber-900">{tt('No attendance, invoice or salary is made while a duty is on hold. Check the client, the staff member, both start dates and the rates, then activate it.')}</p>
@@ -525,7 +555,9 @@ export const duties = resource({
     return (
       <>
         {holdCard}
+        {breakNote}
         {endCard}
+        {pauseCard}
         {r.status === 'active' ? <LeaveRange action={`/duties/${r.id}/leave-range`} min={r.start_date} /> : null}
         <div class="grid gap-4 xl:grid-cols-3">
           <div class="card p-4 xl:col-span-2">
