@@ -341,6 +341,7 @@ export function MobileLayout({ app, title, children, scripts }: { app: App; titl
     ? [['/field', 'house', 'Home'], ...(u.role === 'nurse' ? [['/jobs', 'briefcase-medical', 'Duties'] as [string, string, string]] : []),
        ...(u.role === 'staff' ? [['/worklog', 'clipboard-pen', 'Daily work'] as [string, string, string]] : []),
        ['/my-reports', 'file-heart', 'Reports'], ['/me', 'user-round', 'Profile']]
+    : u.role === 'client' ? [['/family', 'house', 'Home'], ['/family/reports', 'file-heart', 'Reports'], ['/family/activity', 'calendar-check', 'Activity'], ['/family/payments', 'wallet', 'Payments']]
     : null;
   return (
     <html lang={app.lang} class={app.theme === 'dark' ? 'dark' : ''}>

@@ -12,6 +12,7 @@ export const ROLES: Record<string, string> = {
   nurse: 'Nurse / Field Staff',
   staff: 'Internal staff (daily work entry)',
   student: 'Student',
+  client: 'Customer / family',
 };
 
 /**
@@ -29,6 +30,7 @@ export const MODULES: Record<string, string[]> = {
   nurse: ['field.self'],
   staff: ['field.self'],
   student: ['portal'],
+  client: ['customer'],
 };
 
 /** Never granted below owner */

@@ -175,7 +175,7 @@ r.get('/password', auth, async (c) => {
       <button class="btn btn-p">Save password</button>
     </form>
   );
-  return ['nurse', 'staff', 'field_coordinator', 'student', 'faculty'].includes(app.user!.role) ? mobile(app, 'Change password', body) : page(app, 'Change password', body);
+  return ['nurse', 'staff', 'field_coordinator', 'student', 'faculty', 'client'].includes(app.user!.role) ? mobile(app, 'Change password', body) : page(app, 'Change password', body);
 });
 
 r.post('/password', auth, async (c) => {

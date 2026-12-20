@@ -90,5 +90,5 @@ export async function findByLogin(db: Db, login: string): Promise<(User & { pass
 }
 
 export function homePath(role: string): string {
-  return ({ nurse: '/field', staff: '/field', field_coordinator: '/field', student: '/portal', faculty: '/teach' } as Record<string, string>)[role] ?? '/';
+  return ({ nurse: '/field', staff: '/field', field_coordinator: '/field', student: '/portal', faculty: '/teach', client: '/family' } as Record<string, string>)[role] ?? '/';
 }

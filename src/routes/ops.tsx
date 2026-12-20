@@ -314,10 +314,10 @@ r.post('/field-visits/:id/:decision', need('finance.approve'), async (c) => {
 r.post('/people/:type/:id/login', auth, async (c) => {
   const app = c.get('app');
   const type = c.req.param('type');
-  const map: Record<string, [string, string, string]> = { staff: ['staff', 'staff_members', 'nurse'], student: ['students', 'students', 'student'], faculty: ['faculty', 'faculties', 'faculty'] };
+  const map: Record<string, [string, string, string]> = { staff: ['staff', 'staff_members', 'nurse'], student: ['students', 'students', 'student'], faculty: ['faculty', 'faculties', 'faculty'], client: ['clients', 'clients', 'client'] };
   const m = map[type];
   if (!m) throw notFound();
-  if (!(app.can('users') || (type === 'staff' ? app.can('care') : app.can('academy')))) throw forbid();
+  if (!(app.can('users') || (type === 'staff' || type === 'client' ? app.can('care') : app.can('academy')))) throw forbid();
   const p = await get(c, m[0], c.req.param('id'));
   let role = m[2];
   if (type === 'staff' && /coordinator/i.test(p.designation ?? '')) role = 'field_coordinator';
@@ -328,7 +328,7 @@ r.post('/people/:type/:id/login', auth, async (c) => {
   const pass = `Care@${1000 + (crypto.getRandomValues(new Uint16Array(1))[0] % 9000)}`;
   const uid = await app.insert('users', { name: p.name, phone, email: p.email ?? null, password_hash: await hashPassword(pass), role, entity_id: p.entity_id, branch_id: p.branch_id, is_active: 1 });
   await app.patch(m[1], p.id, { user_id: uid }, p);
-  return app.back({ ok: `Login created. Mobile: ${phone} · Temporary password: ${pass} — share it privately; they should change it after first sign-in.` });
+  return app.back({ ok: `Login created. Mobile: ${phone} · Temporary password: ${pass} — share it privately; they should change it after first sign-in.${type === 'client' ? ' The family opens the same PSGlobalHub app and sees only their own care, reports and payments.' : ''}` });
 });
 
 /* ---------- Prints ---------- */

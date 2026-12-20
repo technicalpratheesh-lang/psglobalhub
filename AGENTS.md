@@ -227,3 +227,10 @@ Stay under the free plan's 5M rows/day. Use `cached()` from `src/lib/cache.ts` f
 - **Migration register workbook** (`src/services/migrationbook.ts`): Data import recognises the Tata migration workbook (sheets "Office duties" + "Transactions"); office duties via the duty-sheet importer in conservative mode (new duties ON HOLD, existing codes never changed, existing records only get empty fields filled); transactions via the Daybook importer (final rows of the chosen business; drafts/personal/other businesses skipped; held/duplicate rows and contras as drafts; `DB:<record id>` keeps re-imports idempotent). The Excel reader now accepts namespaced XML (`<x:row>`).
 - Tata logo: `public/brand/ent-tata.webp` (colour) and `logo-tata-white.webp`; brand colours orange #f08019 / charcoal #3d3a3a.
 - Test: `tests/priority_test.py` (43 checks).
+
+## Customer / family app (migration 0021)
+- Role `client` (ROLES "Customer / family", module `customer`, no workspace). `clients.user_id` links the login; created from the client page → **Create customer app login** (`POST /people/client/:id/login`, phone + temporary password). Home path `/family`.
+- `src/routes/customer.tsx`: `/family` (carer with photo / biodata, today's attendance, amount due, feedback, agreements, call / WhatsApp office), `/family/reports` (+ `/visit/:id`, `/assessment/:id`, read-only, GPS details hidden), `/family/activity` (45 days of attendance with check-in/out, visits, service history), `/family/payments` (statement; bills and receipts open through their private /i/ and /r/ links, created on demand). Every query is keyed on the client linked to the signed-in user; `canReachClient` lets a client reach only its own record.
+- Mobile bottom nav for `client`: Home · Reports · Activity · Payments.
+- New DearCare Services / Academy logos: `ent-dcs.webp`, `ent-dca.webp` (colour), `logo-dcs-white.webp`, `logo-dca-white.webp`; brand teal #015962 with orange #f7941d (DCS) / green #5fae2e (DCA). SW cache psg-v7.
+- Test: `tests/customer_test.py` (20 checks).
