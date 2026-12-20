@@ -21,6 +21,11 @@ migrations_dir = "migrations"
 binding = "FILES"
 bucket_name = "carehub-files"
 
+# second, separate bucket: nightly copy of every uploaded document and photo (created by the deploy workflow)
+[[r2_buckets]]
+binding = "FILES_BACKUP"
+bucket_name = "carehub-files-backup"
+
 [vars]
 APP_NAME = "PSGlobalHub"
 APP_TAGLINE = "Centralised ERP Platform"

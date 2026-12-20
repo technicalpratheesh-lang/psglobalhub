@@ -163,13 +163,20 @@ export function planDutySheet(rows: Record<string, any>[], viewDate: string, bra
       `Loaded from duty sheet row ${r.__row}.`,
     ].filter(Boolean).join(' ');
     const status = (clean(r['pool status']) ?? 'active').toLowerCase();
-    p.duties.push({
+    // client billed on its own 28-day cycle when its start differs from the staff start (allowed up to 2 cycles earlier)
+    let bill: string | null = null;
+    if (cStart.date && cStart.date !== sStart.date) {
+      const gap = (Date.parse(sStart.date) - Date.parse(cStart.date)) / 86400000;
+      if (gap > 0 && gap < 2 * cCycle) bill = cStart.date;
+      else p.warnings.push(`${at} (${cName}): client start ${cStart.date.split('-').reverse().join('/')} is ${gap < 0 ? 'after' : 'long before'} the staff start ${sStart.date.split('-').reverse().join('/')} — billing kept on the staff start; set "Client billing cycle starts" on the duty if needed`);
+    }
+    p.duties.push({ bill_start_date: bill, code: clean(r['psglobalhub duty code']), hold_reason: status === 'hold' ? (clean(r['hold reason']) ?? 'Imported — verify client, staff and dates') : null,
       clientKey: cKey, staffKey: sKey, branch_id: branch, legacy_ref: `XL:${cReg ?? cKey}:${sReg}:${sStart.date}`,
       service_type: svc, shift: SHIFT[(clean(r.shift) ?? '').toLowerCase()] ?? '24h',
       start_date: sStart.date, end_date: repeat ? null : addDays(sStart.date, cycle - 1), cycle_days: cycle,
       client_rate: per ? charge : Math.round((charge / cCycle) * 100) / 100, staff_rate: per ? pay : Math.round((pay / cycle) * 100) / 100,
       billing_mode: per ? 'per_day' : 'fixed', plan_amount: per ? null : charge, auto_renew: repeat ? 1 : 0,
-      status: ['active', 'completed', 'cancelled', 'replaced'].includes(status) ? status : 'active', notes, row: r.__row,
+      status: ['active', 'hold', 'completed', 'cancelled', 'replaced'].includes(status) ? status : 'active', notes, row: r.__row,
     });
     const adv = money(r['staff advance for this duty']);
     if (adv && adv > 0) p.advances.push({ staffKey: sKey, name: p.staff.get(sKey).name, branch_id: branch, date: sStart.date, amount: adv, legacy_ref: `XL:${cReg ?? cKey}:${sReg}:${sStart.date}` });
@@ -178,7 +185,9 @@ export function planDutySheet(rows: Record<string, any>[], viewDate: string, bra
 }
 
 /** Write a planned duty sheet. Everything goes in a few batches (one request, well under the free-plan query limit). */
-export async function importDutySheet(app: App, rows: Record<string, any>[], viewDate: string, where: { id: number; entity_id: number }, dry: boolean) {
+/** `conservative` (migration workbook): existing duties are never changed (differences are reported instead) and existing
+ *  client / staff records only get fields that are still empty. */
+export async function importDutySheet(app: App, rows: Record<string, any>[], viewDate: string, where: { id: number; entity_id: number }, dry: boolean, opts: { conservative?: boolean } = {}) {
   const E = where.entity_id;
   const branches = await app.db.all<{ id: number; name: string }>(`SELECT id, name FROM branches WHERE entity_id = ? AND active = 1`, E);
   const p = planDutySheet(rows, viewDate, branches, where.id);
@@ -188,6 +197,19 @@ export async function importDutySheet(app: App, rows: Record<string, any>[], vie
   const exC = new Map((await app.db.all<any>(`SELECT id, legacy_id FROM clients WHERE entity_id = ? AND legacy_id IS NOT NULL`, E)).map((x) => [x.legacy_id, x.id]));
   const exS = new Map((await app.db.all<any>(`SELECT id, legacy_id FROM staff_members WHERE entity_id = ? AND legacy_id IS NOT NULL`, E)).map((x) => [x.legacy_id, x.id]));
   const exD = new Map((await app.db.all<any>(`SELECT id, legacy_ref FROM assignments WHERE entity_id = ? AND legacy_ref LIKE 'XL:%'`, E)).map((x) => [x.legacy_ref, x.id]));
+  if (opts.conservative) {
+    // a row naming an existing duty code, or the same client + staff + start, is that duty: report differences, change nothing
+    const codes = p.duties.map((d) => d.code).filter(Boolean);
+    const byCode = new Map((codes.length ? await app.db.all<any>(`SELECT a.*, c.legacy_id AS c_leg, s.legacy_id AS s_leg FROM assignments a JOIN clients c ON c.id = a.client_id JOIN staff_members s ON s.id = a.staff_member_id WHERE a.entity_id = ? AND a.duty_code IN (${codes.map(() => '?').join(',')})`, E, ...codes) : []).map((x) => [x.duty_code, x]));
+    for (const d of p.duties) {
+      const ex = d.code ? byCode.get(d.code) : null;
+      if (!ex) { if (d.code) stats.errors.push(`⚠ Row ${d.row}: duty code ${d.code} not found in the system — a new duty is created (on hold)`); continue; }
+      exD.set(d.legacy_ref, ex.id);
+      const diff = [ex.start_date !== d.start_date && `staff start ${ex.start_date} here vs ${d.start_date} in the file`, Math.abs(Number(ex.staff_rate) - d.staff_rate) > 1 && `staff rate ₹${ex.staff_rate}/day vs ₹${d.staff_rate}/day`,
+        Math.abs(Number(ex.client_rate) - d.client_rate) > 1 && `client rate ₹${ex.client_rate}/day vs ₹${d.client_rate}/day`, (ex.bill_start_date ?? null) !== d.bill_start_date && d.bill_start_date && `client billing start not set (file: ${d.bill_start_date})`].filter(Boolean);
+      stats.errors.push(`⚠ Row ${d.row}: ${d.code} already exists (${ex.status}) — not changed${diff.length ? '; check: ' + diff.join('; ') : ''}`);
+    }
+  }
   const newC = [...p.clients.values()].filter((c) => !c.legacy_id || !exC.has(c.legacy_id));
   const newS = [...p.staff.values()].filter((s) => !exS.has(s.legacy_id));
   let newD = p.duties.filter((d) => !exD.has(d.legacy_ref));
@@ -197,15 +219,25 @@ export async function importDutySheet(app: App, rows: Record<string, any>[], vie
   stats.updated = (p.clients.size - newC.length) + (p.staff.size - newS.length) + p.duties.filter((d) => exD.has(d.legacy_ref)).length;
   if (dry) return stats;
 
+  // conservative: only fields that are still empty on an existing record
+  const fill = { c: new Map<number, any>(), s: new Map<number, any>() };
+  if (opts.conservative) {
+    const cIdsEx = [...p.clients.values()].map((c) => c.legacy_id && exC.get(c.legacy_id)).filter(Boolean);
+    const sIdsEx = [...p.staff.values()].map((s) => exS.get(s.legacy_id)).filter(Boolean);
+    if (cIdsEx.length) for (const x of await app.db.all<any>(`SELECT * FROM clients WHERE id IN (${cIdsEx.map(() => '?').join(',')})`, ...cIdsEx)) fill.c.set(x.id, x);
+    if (sIdsEx.length) for (const x of await app.db.all<any>(`SELECT * FROM staff_members WHERE id IN (${sIdsEx.map(() => '?').join(',')})`, ...sIdsEx)) fill.s.set(x.id, x);
+  }
+  const keep = (ex: any, v: any) => { const o = Object.fromEntries(Object.entries(v).filter(([k, x]) => x !== null && (!ex || ex[k] === null || ex[k] === undefined || ex[k] === ''))); return o; };
+  const upd = (t: string, id: number, v: Record<string, any>) => Object.keys(v).length ? app.db.updateStmt(t, id, v) : null;
   const [cc, sc, dc] = await Promise.all([
     newC.length ? app.reserveCodes(E, 'CL', newC.length) : [], newS.length ? app.reserveCodes(E, 'ST', newS.length) : [], newD.length ? app.reserveCodes(E, 'DT', newD.length) : [],
   ]);
   const s1 = [
     ...newC.map((c, i) => app.db.insertStmt('clients', { ...c, entity_id: E, client_code: cc[i], status: 'active', kind: 'family', source: 'Duty sheet import' })),
-    ...[...p.clients.values()].filter((c) => c.legacy_id && exC.has(c.legacy_id)).map((c) => app.db.updateStmt('clients', exC.get(c.legacy_id)!, Object.fromEntries(Object.entries(c).filter(([, v]) => v !== null)))),
+    ...[...p.clients.values()].filter((c) => c.legacy_id && exC.has(c.legacy_id)).map((c) => upd('clients', exC.get(c.legacy_id)!, keep(fill.c.get(exC.get(c.legacy_id)!), c))),
     ...newS.map((s, i) => app.db.insertStmt('staff_members', { ...s, entity_id: E, staff_code: sc[i], status: 'on_duty', verification: 'pending', employment: 'temporary' })),
-    ...[...p.staff.values()].filter((s) => exS.has(s.legacy_id)).map((s) => app.db.updateStmt('staff_members', exS.get(s.legacy_id)!, Object.fromEntries(Object.entries(s).filter(([, v]) => v !== null)))),
-  ];
+    ...[...p.staff.values()].filter((s) => exS.has(s.legacy_id)).map((s) => upd('staff_members', exS.get(s.legacy_id)!, keep(fill.s.get(exS.get(s.legacy_id)!), s))),
+  ].filter((x): x is NonNullable<typeof x> => !!x);
   for (let i = 0; i < s1.length; i += 100) await app.db.batch(s1.slice(i, i + 100));
 
   // ids of everyone in this sheet
@@ -215,10 +247,11 @@ export async function importDutySheet(app: App, rows: Record<string, any>[], vie
     branch_id: d.branch_id, client_id: cIds.get(d.clientKey), staff_member_id: sIds.get(d.staffKey), service_type: d.service_type, shift: d.shift,
     start_date: d.start_date, end_date: d.end_date, cycle_days: d.cycle_days, client_rate: d.client_rate, staff_rate: d.staff_rate,
     billing_mode: d.billing_mode, plan_amount: d.plan_amount, auto_renew: d.auto_renew, status: d.status, notes: d.notes,
+    bill_start_date: d.bill_start_date ?? null, hold_reason: d.hold_reason ?? null,
   });
   const s2 = [
     ...newD.map((d, i) => app.db.insertStmt('assignments', { ...duty(d), entity_id: E, duty_code: dc[i], legacy_ref: d.legacy_ref, created_by: app.user?.id ?? null })),
-    ...p.duties.filter((d) => exD.has(d.legacy_ref)).map((d) => app.db.updateStmt('assignments', exD.get(d.legacy_ref)!, duty(d))),
+    ...(opts.conservative ? [] : p.duties.filter((d) => exD.has(d.legacy_ref)).map((d) => app.db.updateStmt('assignments', exD.get(d.legacy_ref)!, duty(d)))),
   ];
   for (let i = 0; i < s2.length; i += 100) await app.db.batch(s2.slice(i, i + 100));
 

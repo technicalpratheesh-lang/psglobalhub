@@ -125,11 +125,26 @@ export async function record(app: App, d: TxInput): Promise<number> {
   });
 }
 
+/** Is "entry → office check → MD approval" switched on for this business? (app_settings two_step:<entity>) */
+export async function twoStep(app: App, entityId: number): Promise<boolean> {
+  return (await app.db.value<string>('SELECT value FROM app_settings WHERE key = ?', `two_step:${entityId}`)) === '1';
+}
+export async function setTwoStep(app: App, entityId: number, on: boolean) {
+  await app.db.run(`INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, `two_step:${entityId}`, on ? '1' : '0', app.now());
+  await app.audit('two_step_approval', 'entities', entityId, null, { on }, entityId);
+}
+
 export async function approve(app: App, txId: number) {
   const t = await app.db.find('transactions', txId);
   if (!t) throw new UserError('Entry not found.');
   if (t.status !== 'draft') throw new UserError('Only draft entries can be approved.');
   if (t.created_by === app.user!.id && !app.access.isOwner) throw new UserError('Maker-checker: another authorised person must approve an entry you created.');
+  // Two-step control (Organisation setting per business): entry → office cross-check by another person → MD / owner approval
+  if (await twoStep(app, t.entity_id)) {
+    if (!t.office_checked_at) throw new UserError('Two-step approval is on: this entry must first be office-checked by another person (Office check), then approved by the MD.');
+    if (!app.access.isOwner && app.user!.role !== 'entity_admin') throw new UserError('Two-step approval is on: only the MD / owner gives the final approval.');
+    if (t.office_checked_by && t.office_checked_by === app.user!.id && !app.access.isOwner) throw new UserError('The office check and the final approval must be done by different people.');
+  }
   const stamp = { status: 'approved', approved_by: app.user!.id, approved_at: app.now() };
   await app.patch('transactions', t.id, stamp, t);
   await bumpLedger(app);

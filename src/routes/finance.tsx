@@ -69,8 +69,12 @@ r.get('/finance/approvals', need('finance', 'academy'), async (c) => {
     </div>
   );
 
+  const twoStepOn = (await Promise.all(app.access.entityIds().map((e: number) => Ledger.twoStep(app, e)))).some(Boolean);
   return page(app, 'Approvals', (
     <>
+      <a href="/finance/controls" class={`mb-3 flex items-center gap-2 rounded-xl px-3 py-2 text-sm ${twoStepOn ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800'}`}>
+        <i data-lucide={twoStepOn ? 'shield-check' : 'shield-alert'} class="h-4 w-4"></i>
+        {twoStepOn ? 'Two-step approval is on: entry → office check by another person → MD approval.' : 'Two-step approval is off: one approval by another person posts an entry.'} <span class="ml-auto underline">Change</span></a>
       <div class="mb-4 flex flex-wrap items-end gap-3">
         <div><h1 class="text-xl font-semibold">Approvals</h1>
           <p class="text-sm text-slate-500">{total ? `${total} waiting for a decision` : 'Nothing waiting. 🎉'} · Entries count in balances only after someone other than the maker approves them (the owner may approve anything).</p></div>

@@ -8,9 +8,9 @@ import { Opt } from '../options';
 import { resource } from '../types';
 import { UserError } from '../../lib/app';
 import { ENQUIRY_SOURCES, SERVICE_TYPES } from '../../lib/config';
-import { addDays, dmy, enumOptions, inr, label, minDate, maxDate, timeIst, today, truncate } from '../../lib/util';
+import { addDays, diffDays, dmy, enumOptions, inr, label, minDate, maxDate, timeIst, today, truncate } from '../../lib/util';
 import { Badge, Card, Empty } from '../../views/ui';
-import { cycleFor, daysWorked, advanceBalance, dutyEstimate } from '../../services/payroll';
+import { cycleFor, daysWorked, advanceBalance, dutyEstimate, billAnchor, separateBilling } from '../../services/payroll';
 import { liveStatus } from '../../services/field';
 import { ago } from '../../lib/util';
 import { StaffDocs } from '../../views/staffdocs';
@@ -211,6 +211,7 @@ export const staff = resource({
     F.select('staff_type', 'Staff type', { nurse: 'Nurse / caregiver (duties at client homes)', internal: 'Internal staff (logs a daily work entry)' }, { default: 'nurse', help: 'Internal staff mark their day in the staff app; a manager approves it before it counts as present.' }),
     F.number('daily_rate', 'Default pay per day (₹)'),
     F.number('monthly_salary', 'Monthly salary (₹) — internal staff', { help: 'Paid for approved days: monthly salary ÷ days in the month × approved days.' }),
+    F.text('qualification', 'Qualification', { maxLength: 120, placeholder: 'e.g. GNM, ANM, GDA, BSc Nursing' }),
     F.number('experience_years', 'Experience (years)', { integer: true, max: 60 }),
     F.text('languages', 'Languages'),
     F.textarea('skills', 'Skills (e.g. catheter care, Ryles tube, bed-sore care)'),
@@ -258,6 +259,7 @@ export const staff = resource({
       : [{ label: 'Assign duty', href: `/m/duties/new?staff_member_id=${r.id}`, style: 'p' },
          { label: 'Make inactive', href: `/staff/${r.id}/inactive`, post: true, style: 'd', confirm: 'Make this staff member inactive? They cannot be given new duties until made active again.' }];
     if (!r.user_id && (app.can('users') || app.can('care'))) a.push({ label: 'Create field-app login', href: `/people/staff/${r.id}/login`, post: true, confirm: 'Create a login for this staff member using their phone number?' });
+    a.push({ label: 'Biodata (share / PDF)', href: `/staff/${r.id}/biodata` });
     return a;
   },
   panels: async (app, r) => {
@@ -355,7 +357,9 @@ export const duties = resource({
     F.number('cycle_days', 'Billing / salary cycle (days)', { required: true, integer: true, min: 1, max: 31, default: 28 }),
     F.number('client_rate', 'Client charge per day (₹)', { help: 'Leave empty for a fixed plan: it is worked out from the plan amount.' }),
     F.number('staff_rate', 'Staff pay per day (₹)', { required: true }),
-    F.select('status', 'Status', enumOptions(['active', 'completed', 'cancelled', 'replaced']), { required: true, default: 'active' }),
+    F.date('bill_start_date', 'Client billing cycle starts', { help: 'Only when the client is billed on a different date from the staff salary cycle (e.g. the client started with an earlier nurse). Leave empty to use the start date for both.' }),
+    F.select('status', 'Status', { active: 'Active', hold: 'On hold — waiting for office verification', completed: 'Completed', cancelled: 'Cancelled', replaced: 'Replaced' }, { required: true, default: 'active' }),
+    F.text('hold_reason', 'Hold reason', { maxLength: 200, placeholder: 'e.g. imported — verify client and staff profiles' }),
     F.select('replaces_id', 'Continues duty (replacement for)', Opt.duties),
     F.text('position', 'Second carer / position', { maxLength: 80, placeholder: 'e.g. Second carer — night help', help: 'Only when the client really needs two carers on the same shift. Duplicate duties are refused otherwise.' }),
     F.section('Plan / scheme'),
@@ -370,7 +374,7 @@ export const duties = resource({
     { key: 'duty_code', label: 'Duty' },
     { key: 'client_name', label: 'Client', render: (r) => two(r.client_name, r.client_location) },
     { key: 'staff_name', label: 'Staff', render: (r) => two(r.staff_name, r.staff_phone) },
-    { key: 'start_date', label: 'Period', render: (r) => `${dmy(r.start_date)} → ${r.end_date ? dmy(r.end_date) : 'ongoing'}` },
+    { key: 'start_date', label: 'Period', render: (r) => <>{dmy(r.start_date)} → {r.end_date ? dmy(r.end_date) : 'ongoing'}{r.bill_start_date && r.bill_start_date !== r.start_date ? <div class="text-[11px] text-sky-700">client billing from {dmy(r.bill_start_date)}</div> : null}{r.status === 'hold' && r.hold_reason ? <div class="text-[11px] text-amber-700">{r.hold_reason}</div> : null}</> },
     { key: 'rates', label: 'Rates / day', render: (r) => `${inr(r.client_rate)} / ${inr(r.staff_rate)}` },
     { key: 'cyc_days', label: 'This cycle (so far)', render: (r) => r.cyc_start ? (
       <div class="whitespace-nowrap text-xs leading-5" title={`Cycle from ${dmy(r.cyc_start)}. Tentative: present days × rate; nothing is billed until the invoice and salary are made.`}>
@@ -381,13 +385,24 @@ export const duties = resource({
     { key: 'status', label: 'Status', render: (r) => <><Badge v={r.status} />{r.status === 'active' ? <div class="mt-0.5 text-[11px] text-slate-500">{r.auto_renew ? '↻ repeats' : r.end_date ? `stops ${dmy(r.end_date)}` : ''}</div> : null}</> },
     { key: 'branch_name', label: 'Branch' },
   ],
-  filters: { status: ['Status', enumOptions(['active', 'completed', 'cancelled', 'replaced'])], auto_renew: ['Plan', { '1': 'Repeats every cycle', '0': 'Stopping' }], shift: ['Shift', enumOptions(['24h', 'day_12h', 'night_12h', 'hourly'])] },
+  customFilters: ['view'],
+  filters: { view: ['Show', { active: 'Active', hold: 'On hold', history: 'History (ended)' }], status: ['Status', enumOptions(['active', 'hold', 'completed', 'cancelled', 'replaced'])], auto_renew: ['Plan', { '1': 'Repeats every cycle', '0': 'Stopping' }], shift: ['Shift', enumOptions(['24h', 'day_12h', 'night_12h', 'hourly'])] },
+  where: (_a, q) => {
+    const v = q.get('view');
+    return v === 'active' ? { sql: `t.status = 'active'`, params: [] } : v === 'hold' ? { sql: `t.status = 'hold'`, params: [] }
+      : v === 'history' ? { sql: `t.status IN ('completed','cancelled','replaced')`, params: [] } : null;
+  },
   display: (r) => `${r.duty_code}${r.client_name ? ' · ' + r.client_name : ''}`,
   beforeSave: async (app, d, rec) => {
     const c = await app.db.find('clients', d.client_id);
     const s = await app.db.find('staff_members', d.staff_member_id);
     if (!c || !s || c.entity_id !== d.entity_id || s.entity_id !== d.entity_id) throw new UserError('Client, staff and duty must belong to the same entity.');
     if (d.end_date && d.end_date < d.start_date) throw new UserError('End date is before the start date.');
+    if (d.bill_start_date === d.start_date) d.bill_start_date = null;
+    if (d.bill_start_date && (d.bill_start_date > d.start_date || diffDays(d.bill_start_date, d.start_date) >= 2 * Number(d.cycle_days)))
+      throw new UserError('Client billing cycle start must be on or before the duty start, within the last two cycles.');
+    if (d.status === 'hold') d.hold_reason ||= 'Waiting for office verification';
+    else d.hold_reason = null;
     if (s.approval && s.approval !== 'approved') throw new UserError(`${s.name} signed up and is not approved yet. Approve them in Staff approvals first.`);
     // only active staff get duties (a duty already running with someone keeps them when other details are edited)
     if (d.status === 'active' && (!rec || rec.staff_member_id !== d.staff_member_id) && (s.status === 'inactive' || s.status === 'leave'))
@@ -425,6 +440,7 @@ export const duties = resource({
   },
   actions: (_app, r) => {
     const a: any[] = [];
+    if (r.status === 'hold') a.push({ label: 'Verify & activate', href: `#activate`, style: 'p' });
     if (r.status === 'active') {
       const carry = new URLSearchParams({ client_id: String(r.client_id), replaces_id: String(r.id), client_rate: String(r.client_rate), staff_rate: String(r.staff_rate), shift: r.shift, cycle_days: String(r.cycle_days), billing_mode: r.billing_mode, auto_renew: String(r.auto_renew), ...(r.plan_name ? { plan_name: r.plan_name } : {}), ...(r.plan_amount ? { plan_amount: String(r.plan_amount) } : {}) });
       a.push({ label: 'Find replacement', href: `/match?duty_id=${r.id}`, style: 'p' });
@@ -444,17 +460,30 @@ export const duties = resource({
       const ce = addDays(cs, r.cycle_days - 1);
       cycles.push({
         n, start: cs, end: ce, days: await daysWorked(app, r.id, cs, ce),
-        invoice: await app.db.first(`SELECT * FROM invoices WHERE assignment_id = ? AND period_start = ? AND status != 'cancelled'`, r.id, cs),
+        invoice: separateBilling(r) ? null : await app.db.first(`SELECT * FROM invoices WHERE assignment_id = ? AND period_start = ? AND status != 'cancelled'`, r.id, cs),
         salary: await app.db.first(`SELECT * FROM salaries WHERE assignment_id = ? AND period_start = ? AND status != 'cancelled'`, r.id, cs),
       });
       cs = addDays(ce, 1);
     }
     cycles.reverse();
+    // client billing cycles on their own date (only when it differs from the staff salary cycle)
+    const bcycles: any[] = [];
+    if (separateBilling(r)) {
+      let bs = billAnchor(r);
+      for (let n = 1; bs <= end && n <= 60; n++) {
+        const be = addDays(bs, r.cycle_days - 1), from = bs < r.start_date ? r.start_date : bs;
+        if (be >= r.start_date) bcycles.push({ n, start: bs, end: r.end_date && r.end_date < be ? r.end_date : be, from, days: await daysWorked(app, r.id, from, be),
+          invoice: await app.db.first(`SELECT * FROM invoices WHERE assignment_id = ? AND period_start = ? AND status != 'cancelled'`, r.id, bs) });
+        bs = addDays(be, 1);
+      }
+      bcycles.reverse();
+    }
     const [curStart, curEnd] = cycleFor(r, minDate(t, end));
     const att = new Map((await app.db.all('SELECT * FROM attendances WHERE assignment_id = ? AND date BETWEEN ? AND ?', r.id, curStart, curEnd)).map((a) => [a.date, a]));
     const client = await app.db.find('clients', r.client_id);
     const canPay = app.can('payroll') || app.can('finance');
     const est = await dutyEstimate(app, r, t);
+    const agrs = await app.db.all(`SELECT id, kind, status FROM agreements WHERE assignment_id = ? AND status != 'cancelled' ORDER BY id DESC`, r.id);
     const days: string[] = [];
     for (let d = curStart; d <= curEnd; d = addDays(d, 1)) days.push(d);
     const tone: Record<string, string> = { present: 'bg-emerald-50 border-emerald-200', half_day: 'bg-amber-50 border-amber-200', absent: 'bg-rose-50 border-rose-200', leave: 'bg-slate-100', replacement: 'bg-sky-50' };
@@ -484,8 +513,17 @@ export const duties = resource({
         </div>
       </div>
     ) : null;
+    const holdCard = r.status === 'hold' ? (
+      <div id="activate" class="card mb-4 border-amber-300 bg-amber-50/60 p-4">
+        <h2 class="font-semibold text-amber-900">{tt('On hold')}: {r.hold_reason}</h2>
+        <p class="mt-1 text-sm text-amber-900">{tt('No attendance, invoice or salary is made while a duty is on hold. Check the client, the staff member, both start dates and the rates, then activate it.')}</p>
+        <form method="post" action={`/duties/${r.id}/activate`} class="mt-3 flex flex-wrap gap-2" data-confirm={tt('Activate this duty? Attendance is marked present from its start date.')}>
+          <button class="btn btn-p">{tt('Verified — activate duty')}</button><a href={`/m/duties/${r.id}/edit`} class="btn btn-g">{tt('Edit details first')}</a>
+        </form>
+      </div>) : null;
     return (
       <>
+        {holdCard}
         {endCard}
         {r.status === 'active' ? <LeaveRange action={`/duties/${r.id}/leave-range`} min={r.start_date} /> : null}
         <div class="grid gap-4 xl:grid-cols-3">
@@ -516,6 +554,12 @@ export const duties = resource({
           <div class="space-y-4">
           {await PlanCard({ app, r })}
           <EstimateCard r={r} e={est} canSeeMoney={canPay || app.can('care')} />
+          <div class="card p-4">
+            <h2 class="mb-2 font-semibold">{tt('Agreements')}</h2>
+            {agrs.length ? agrs.map((x: any) => <a href={`/agreements/${x.id}`} class="flex justify-between py-0.5 text-sm"><span>{x.kind === 'client' ? tt('Client') : tt('Staff')}</span><Badge v={x.status} tone={x.status === 'accepted' ? 'green' : 'amber'} /></a>) : <p class="text-xs text-slate-500">{tt('None sent yet.')}</p>}
+            {app.can('care') ? <div class="mt-2 flex gap-2">{['client', 'staff'].map((k) => <form method="post" action={`/duties/${r.id}/agreement`} class="flex-1"><input type="hidden" name="kind" value={k} /><button class="btn btn-g w-full !py-1 text-xs">{k === 'client' ? tt('Send client agreement') : tt('Send staff agreement')}</button></form>)}</div> : null}
+            <a href={`/staff/${r.staff_member_id}/biodata`} class="mt-2 block text-sm text-teal-700">{tt('Share staff biodata with the family')} →</a>
+          </div>
           {client?.lat ? <a target="_blank" href={`https://www.google.com/maps?q=${client.lat},${client.lng}`} class="inline-block text-sm text-teal-700 underline">Client location</a>
             : <p class="text-xs text-amber-700">Add the client's latitude/longitude to enable the check-in geofence.</p>}
           </div>
@@ -526,12 +570,23 @@ export const duties = resource({
             {cycles.map((c) => (
               <tr>
                 <td>{c.n}</td><td>{dmy(c.start)} – {dmy(c.end)} {c.start <= t && c.end >= t ? <span class="text-xs text-teal-700">(current)</span> : null}</td><td>{c.days}</td>
-                <td>{c.invoice ? <><a class="text-teal-700" href={`/m/invoices/${c.invoice.id}`}>{c.invoice.invoice_no}</a> {inr(c.invoice.amount)} <Badge v={c.invoice.status} /></> : <><span class="text-slate-500">≈ {inr(r.billing_mode === 'fixed' && Number(r.plan_amount) > 0 ? Number(r.plan_amount) : c.days * Number(r.client_rate))}</span> {canPay ? gen('invoice', c.start, 'Create invoice') : null}</>}</td>
+                <td>{bcycles.length ? <span class="text-xs text-sky-700">{tt('separate billing date — see below')}</span> : c.invoice ? <><a class="text-teal-700" href={`/m/invoices/${c.invoice.id}`}>{c.invoice.invoice_no}</a> {inr(c.invoice.amount)} <Badge v={c.invoice.status} /></> : <><span class="text-slate-500">≈ {inr(r.billing_mode === 'fixed' && Number(r.plan_amount) > 0 ? Number(r.plan_amount) : c.days * Number(r.client_rate))}</span> {canPay ? gen('invoice', c.start, 'Create invoice') : null}</>}</td>
                 <td>{c.salary ? <><a class="text-teal-700" href={`/m/salaries/${c.salary.id}`}>{inr(c.salary.net)}</a> <Badge v={c.salary.status} /></> : <><span class="text-slate-500">≈ {inr(c.days * Number(r.staff_rate))}</span> {canPay ? gen('salary', c.start, 'Prepare salary') : null}</>}</td>
               </tr>
             ))}
           </tbody></table>
         </Card>
+        {bcycles.length ? (
+          <Card title={`Client billing cycles (from ${dmy(billAnchor(r))} · bill due on day ${r.cycle_days + 1})`} cls="mt-4 overflow-x-auto">
+            <table class="tbl w-full"><thead><tr><th>#</th><th>Billing period</th><th>Days with this duty</th><th>Client invoice</th></tr></thead><tbody>
+              {bcycles.map((c) => {
+                const fixed = r.billing_mode === 'fixed' && Number(r.plan_amount) > 0;
+                const est = fixed ? Number(r.plan_amount) * Math.min(1, (diffDays(c.from, c.end) + 1) / r.cycle_days) : c.days * Number(r.client_rate);
+                return <tr><td>{c.n}</td><td>{dmy(c.start)} – {dmy(c.end)}{c.from !== c.start ? <div class="text-[11px] text-slate-500">{tt('billed here from')} {dmy(c.from)}</div> : null} {c.start <= t && c.end >= t ? <span class="text-xs text-teal-700">(current)</span> : null}</td><td>{c.days}</td>
+                  <td>{c.invoice ? <><a class="text-teal-700" href={`/m/invoices/${c.invoice.id}`}>{c.invoice.invoice_no}</a> {inr(c.invoice.amount)} <Badge v={c.invoice.status} /></> : <><span class="text-slate-500">≈ {inr(Math.round(est))}</span> {canPay ? gen('invoice', c.start, 'Create invoice') : null}</>}</td></tr>;
+              })}
+            </tbody></table>
+          </Card>) : null}
       </>
     );
   },
@@ -548,7 +603,8 @@ function EstimateCard({ r, e, canSeeMoney }: { r: any; e: Awaited<ReturnType<typ
         <h2 class="font-semibold">{tt('Tentative — this cycle')}</h2>
         <span class="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">{tt('estimate')}</span>
       </div>
-      <div class="text-xs text-slate-500">{dmy(e.start)} – {dmy(e.end)} · {e.covered} {tt('days')}</div>
+      <div class="text-xs text-slate-500">{e.separate ? tt('Staff salary cycle') + ': ' : ''}{dmy(e.start)} – {dmy(e.end)} · {e.covered} {tt('days')}</div>
+      {e.separate ? <div class="text-xs text-sky-700">{tt('Client billing cycle')}: {dmy(e.billStart)} – {dmy(e.billEnd)} · {e.clientDays} {tt('days with this duty so far')}</div> : null}
       <div class="mt-3 grid grid-cols-4 gap-1 text-center">
         {[['Present', e.present, 'text-emerald-700'], ['Half day', e.half, 'text-amber-700'], ['Leave', e.leave, 'text-slate-600'], ['Absent', e.absent, 'text-rose-600']].map(([l, v, c]) =>
           <div class="rounded-lg bg-slate-50 py-1.5"><div class={`text-lg font-bold ${c}`}>{v}</div><div class="text-[10px] text-slate-500">{tt(l as string)}</div></div>)}

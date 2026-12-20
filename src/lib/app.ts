@@ -10,6 +10,7 @@ import { isLang, t, type Lang } from '../i18n';
 export type Env = {
   DB: D1Database;
   FILES: R2Bucket;
+  FILES_BACKUP?: R2Bucket; // copy of documents and photos (backup.ts syncFiles)
   ASSETS: Fetcher;
   SESSION_SECRET: string;
   APP_NAME: string;

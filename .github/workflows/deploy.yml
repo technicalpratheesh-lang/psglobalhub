@@ -30,6 +30,8 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build:css
+      - name: Backup bucket for documents and photos (first run only)
+        run: npx wrangler r2 bucket create carehub-files-backup >/dev/null 2>&1 || true
       - name: Restore point before migrations
         # D1 Time Travel keeps the database restorable to any minute (7 days on the free plan, 30 on paid).
         # The bookmark printed here restores the exact state before this deploy:

@@ -10,6 +10,14 @@ export function cycleFor(duty: { start_date: string; cycle_days: number }, date:
   return [s, addDays(s, duty.cycle_days - 1), n + 1];
 }
 
+/** Client billing can run on its own 28-day cycle (bill_start_date), separate from the staff salary cycle (start_date). */
+export const billAnchor = (d: { start_date: string; bill_start_date?: string | null }) => d.bill_start_date || d.start_date;
+export const separateBilling = (d: { start_date: string; bill_start_date?: string | null }) => !!d.bill_start_date && d.bill_start_date !== d.start_date;
+export function billCycleFor(d: { start_date: string; bill_start_date?: string | null; cycle_days: number }, date: string): [string, string, number] {
+  const a = billAnchor(d);
+  return cycleFor({ start_date: a, cycle_days: d.cycle_days }, date < a ? a : date);
+}
+
 /** Present = 1, half day = 0.5 */
 export async function daysWorked(app: App, dutyId: number, from: string, to: string): Promise<number> {
   const v = await app.db.value<number>(
@@ -46,23 +54,26 @@ export async function staffCycle(app: App, dutyId: number, start: string): Promi
   });
 }
 
-/** Client invoice for the same cycle */
+/** Client invoice for one client billing cycle (starting `start` on the duty's billing anchor). When the client's cycle
+ *  began before this duty (e.g. with an earlier nurse), only the days from this duty's start are billed here. */
 export async function clientCycle(app: App, dutyId: number, start: string): Promise<number> {
   await autoPresent(app, { assignmentId: dutyId });
   const duty = await app.db.find('assignments', dutyId);
   const existing = await app.db.value<number>(`SELECT id FROM invoices WHERE assignment_id = ? AND period_start = ? AND status != 'cancelled'`, dutyId, start);
   if (existing) return existing;
   const end = cycleEnd(duty, start);
-  const days = await daysWorked(app, dutyId, start, end);
-  // Fixed plan: the agreed amount per cycle (pro-rated for a shorter last cycle), whatever the attendance
+  const from = start < duty.start_date ? duty.start_date : start;
+  const days = await daysWorked(app, dutyId, from, end);
+  // Fixed plan: the agreed amount per cycle (pro-rated for a shorter cycle), whatever the attendance
   const fixed = duty.billing_mode === 'fixed' && Number(duty.plan_amount) > 0;
-  const covered = diffDays(start, end) + 1;
+  const covered = Math.max(0, diffDays(from, end) + 1);
   const amount = fixed ? round2(Number(duty.plan_amount) * Math.min(1, covered / duty.cycle_days)) : round2(days * Number(duty.client_rate));
+  const part = from !== start ? ` Billed from ${from.split('-').reverse().join('/')} (this duty's start).` : '';
   return app.insert('invoices', {
     entity_id: duty.entity_id, branch_id: duty.branch_id, client_id: duty.client_id, assignment_id: duty.id,
     invoice_no: await app.nextCode(duty.entity_id, 'INV'), period_start: start, period_end: end, days, rate: fixed ? Number(duty.plan_amount) : duty.client_rate,
     amount, due_on: addDays(end, 1), status: 'issued',
-    notes: fixed ? `${duty.plan_name ? duty.plan_name + ' — ' : ''}fixed plan amount per ${duty.cycle_days}-day cycle${covered < duty.cycle_days ? ` (pro-rated for ${covered} days)` : ''}` : null,
+    notes: (fixed ? `${duty.plan_name ? duty.plan_name + ' — ' : ''}fixed plan amount per ${duty.cycle_days}-day cycle${covered < duty.cycle_days ? ` (pro-rated for ${covered} days)` : ''}.` : '') + part || null,
   });
 }
 
@@ -127,12 +138,22 @@ export async function dutyEstimate(app: App, duty: any, on = today()) {
   const projected = worked + remaining;
   const covered = diffDays(start, end) + 1;
   const fixed = duty.billing_mode === 'fixed' && Number(duty.plan_amount) > 0;
-  const plan = fixed ? round2(Number(duty.plan_amount) * Math.min(1, covered / duty.cycle_days)) : 0;
   const staffSoFar = round2(worked * Number(duty.staff_rate)), staffCycle = round2(projected * Number(duty.staff_rate));
-  const clientSoFar = fixed ? plan : round2(worked * Number(duty.client_rate)), clientCycle = fixed ? plan : round2(projected * Number(duty.client_rate));
+  // client side: its own billing cycle when the duty has a separate billing date
+  let bStart = start, bEnd = end, cWorked = worked, cProjected = projected;
+  if (separateBilling(duty)) {
+    const [bs, be] = billCycleFor(duty, upto);
+    bStart = bs; bEnd = duty.end_date ? minDate(be, duty.end_date) : be;
+    const from = bs < duty.start_date ? duty.start_date : bs;
+    cWorked = await daysWorked(app, duty.id, from, minDate(upto, bEnd));
+    cProjected = cWorked + (running ? Math.max(0, diffDays(upto, bEnd)) : 0);
+  }
+  const bFrom = bStart < duty.start_date ? duty.start_date : bStart;
+  const plan = fixed ? round2(Number(duty.plan_amount) * Math.min(1, (diffDays(bFrom, bEnd) + 1) / duty.cycle_days)) : 0;
+  const clientSoFar = fixed ? plan : round2(cWorked * Number(duty.client_rate)), clientCycle = fixed ? plan : round2(cProjected * Number(duty.client_rate));
   const advRecover = Math.min(adv, staffCycle);
   return {
-    start, end, covered, upto, fixed,
+    start, end, covered, upto, fixed, billStart: bStart, billEnd: bEnd, separate: separateBilling(duty), clientDays: cWorked,
     present: n('present'), half: n('half'), absent: n('absent'), leave: n('leave'), replacement: n('repl'),
     worked, remaining, projected,
     staff: { soFar: staffSoFar, cycle: staffCycle, advance: adv, advRecover, net: round2(staffCycle - advRecover) },

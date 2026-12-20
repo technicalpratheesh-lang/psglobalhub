@@ -13,7 +13,7 @@ export function brandOf(ent: any): Brand {
   const code = String(ent?.code ?? '').toUpperCase();
   if (code === 'DCS') return { navy: '#24476b', accent: '#f58220', logo: '/brand/logo-dcs-white.webp', onWhite: false };
   if (code === 'DCA') return { navy: '#24476b', accent: '#6ab43e', logo: '/brand/logo-dca-white.webp', onWhite: false };
-  if (code === 'TATA') return { navy: '#0f3b52', accent: '#14a38b', logo: '/brand/ent-tata.webp', onWhite: true };
+  if (code === 'TATA') return { navy: '#3d3a3a', accent: '#f08019', logo: '/brand/logo-tata-white.webp', onWhite: false }; // new Tata Home Nursing logo (Dec 2026): orange + charcoal
   return { navy: '#24476b', accent: ent?.color ?? '#14a38b', logo: '/brand/logo-mark.webp', onWhite: true };
 }
 

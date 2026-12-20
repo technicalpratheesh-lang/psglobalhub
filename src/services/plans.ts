@@ -16,12 +16,31 @@ export const cycleStart = (d: { start_date: string; cycle_days: number }, n: num
 /** Bill one finished cycle. Both calls are idempotent: an invoice or salary made by hand is reused.
  *  A cycle with no attendance gets no salary (a ₹0 salary would only clutter Approvals). */
 async function bill(app: App, d: any, start: string) {
-  const inv = await Payroll.clientCycle(app, d.id, start);
+  // separate billing date: the client is billed on its own cycle (billClientCycles), only the salary here
+  const inv = Payroll.separateBilling(d) ? null : await Payroll.clientCycle(app, d.id, start);
   const worked = await Payroll.daysWorked(app, d.id, start, addDays(start, d.cycle_days - 1));
   const sal = worked > 0 || (await app.db.value(`SELECT id FROM salaries WHERE assignment_id = ? AND period_start = ? AND status != 'cancelled'`, d.id, start)) ? await Payroll.staffCycle(app, d.id, start) : null;
-  const i = await app.db.find('invoices', inv);
+  const i = inv ? await app.db.find('invoices', inv) : null;
   const s = sal ? await app.db.find('salaries', sal) : null;
   return { invoice: i, salary: s };
+}
+
+/** Client invoices on the client's own billing cycle (duties with a separate billing date). Idempotent; the newest 3. */
+async function billClientCycles(app: App, d: any, upto: string) {
+  const a = Payroll.billAnchor(d);
+  if (upto < a) return 0;
+  const done = Math.floor((diffDays(a, upto) + 1) / d.cycle_days);
+  let n = 0;
+  for (let k = Math.max(1, done - 2); k <= done; k++) {
+    const start = addDays(a, (k - 1) * d.cycle_days);
+    if (addDays(start, d.cycle_days - 1) < d.start_date) continue; // cycle ended before this duty began
+    if (await app.db.value(`SELECT id FROM invoices WHERE assignment_id = ? AND period_start = ? AND status != 'cancelled'`, d.id, start)) continue;
+    if (await attendanceMissing(app, d, start < d.start_date ? d.start_date : start)) break;
+    const inv = await app.db.find('invoices', await Payroll.clientCycle(app, d.id, start));
+    n++;
+    await app.alert('plan_cycle', `Client billed: ${d.client_name} — invoice ${inr(inv?.amount)}`, { entity_id: d.entity_id, branch_id: d.branch_id, url: `/m/duties/${d.id}`, dedupe_key: `planbill-${d.id}-${start}` });
+  }
+  return n;
 }
 
 /** Per-day plans are billed only once attendance for the cycle is marked; until then the office is reminded daily */
@@ -62,12 +81,13 @@ export async function runPlans(app: App, t = today()) {
       const { invoice, salary } = await bill(app, d, cycleStart(d, n));
       handled = n;
       out.billed++;
-      await app.alert('plan_cycle', `Cycle ${n} billed: ${d.client_name} — invoice ${inr(invoice?.amount)}${salary ? `, salary ${inr(salary.net)}` : ''}`, {
+      await app.alert('plan_cycle', `Cycle ${n} billed: ${d.client_name} — ${invoice ? `invoice ${inr(invoice.amount)}` : 'staff cycle'}${salary ? `, salary ${inr(salary.net)}` : ''}`, {
         entity_id: d.entity_id, branch_id: d.branch_id, url: `/m/duties/${d.id}`, dedupe_key: `plan-${d.id}-${n}`,
-        body: `${d.duty_code}${d.plan_name ? ' · ' + d.plan_name : ''} · ${d.staff_name}. Invoice ${invoice?.invoice_no} is issued${salary ? '; the salary is a draft waiting for approval' : ''}.${d.auto_renew ? ' The next cycle has started automatically.' : ''}`,
+        body: `${d.duty_code}${d.plan_name ? ' · ' + d.plan_name : ''} · ${d.staff_name}. ${invoice ? `Invoice ${invoice.invoice_no} is issued` : 'The client is billed on its own billing date'}${salary ? '; the salary is a draft waiting for approval' : ''}.${d.auto_renew ? ' The next cycle has started automatically.' : ''}`,
       });
     }
     if (handled > d.renewed_cycles) await app.db.run('UPDATE assignments SET renewed_cycles = ? WHERE id = ?', handled, d.id);
+    if (Payroll.separateBilling(d)) out.billed += await billClientCycles(app, d, ends ? d.end_date : yesterday);
 
     if (!ended) continue;
     if (d.auto_renew) {
@@ -89,6 +109,10 @@ export async function runPlans(app: App, t = today()) {
         }
         await bill(app, d, last);
         out.billed++;
+      }
+      if (Payroll.separateBilling(d)) {
+        const [bs] = Payroll.billCycleFor(d, d.end_date);
+        await Payroll.clientCycle(app, d.id, bs); // the client's last (short) billing cycle
       }
       await app.patch('assignments', d.id, { status: 'completed' }, d);
       await freeStaff(app, d.staff_member_id);

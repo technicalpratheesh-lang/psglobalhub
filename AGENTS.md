@@ -212,3 +212,18 @@ Stay under the free plan's 5M rows/day. Use `cached()` from `src/lib/cache.ts` f
 - `dutyEstimate(app, duty)` in `src/services/payroll.ts`: current cycle (clamped to end_date), present / half / leave / absent counts, days worked so far, days left (counted as present while the duty runs), client and staff amounts so far and for the full cycle (fixed plans: plan amount pro-rated as in `clientCycle`), advance that would be recovered, margin, and all-cycle billed / received / due / salaries. Nothing is saved.
 - Duty page: `EstimateCard` beside the calendar (money shown to care / finance / payroll). Cycles table shows ≈ amounts for cycles not yet invoiced or paid.
 - Duties list: column "This cycle (so far)" from SQL (`CYC_START`, `UPTO` in care.tsx; today in IST).
+
+## Engineer priority checklist (20/12/2026) — migration 0020
+- **Separate billing and salary dates**: `assignments.bill_start_date` (NULL = start_date). `billAnchor / billCycleFor / separateBilling` in payroll.ts. Salary cycles run from `start_date`; client invoices from the billing anchor (`clientCycle(start)` bills only days from the duty start; fixed plans pro-rated). `runPlans` bills client cycles separately (`billClientCycles`). Duty page shows a second "Client billing cycles" table.
+- **Duty status `hold`** (+ `hold_reason`): no attendance, billing or salary; `POST /duties/:id/activate` (checks duplicates) → active. Duties list tabs: Active / On hold / History (custom filter `view`).
+- **Two-step approval** (per business, `app_settings two_step:<entity>`, `/finance/controls`, owner): `Ledger.approve` then requires office check first, a different checker, and owner / entity_admin for the final approval. Off by default.
+- **Reconciliation** `/reconcile` (`account_reconciliations`): actual vs book balance on a date, difference alerted.
+- **Commission & GST** `/reports/commission`: billed / collected / staff payable / commission per duty; GST shown on commission and on billing.
+- **Agreements** (`agreements`): `POST /duties/:id/agreement` (client | staff, personalised text snapshot), public `/a/<token>` accept (tick + typed name, IP, time), `/agreements`, `/agreements/:id/print`.
+- **Biodata** `/staff/:id/biodata` → public `/bio/<staff.bio_token>` (no phone / ID numbers); new link revokes the old one. `staff_members.qualification`.
+- **Client page** `/s/<token>` now also shows the client's running care, staff biodata links, agreements and pending feedback.
+- **Management dashboard** `/management` (owner / entity_admin).
+- **Backups**: nightly `syncFiles` copies new documents/photos and the DB backup into the separate bucket `carehub-files-backup` (binding FILES_BACKUP, created by deploy.yml). `.github/workflows/restore-test.yml` = restore drill: live DB export → staging DB, row counts compared.
+- **Migration register workbook** (`src/services/migrationbook.ts`): Data import recognises the Tata migration workbook (sheets "Office duties" + "Transactions"); office duties via the duty-sheet importer in conservative mode (new duties ON HOLD, existing codes never changed, existing records only get empty fields filled); transactions via the Daybook importer (final rows of the chosen business; drafts/personal/other businesses skipped; held/duplicate rows and contras as drafts; `DB:<record id>` keeps re-imports idempotent). The Excel reader now accepts namespaced XML (`<x:row>`).
+- Tata logo: `public/brand/ent-tata.webp` (colour) and `logo-tata-white.webp`; brand colours orange #f08019 / charcoal #3d3a3a.
+- Test: `tests/priority_test.py` (43 checks).

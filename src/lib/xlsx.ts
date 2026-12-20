@@ -11,7 +11,8 @@ export const isXlsx = (bytes: Uint8Array) => bytes[0] === 0x50 && bytes[1] === 0
 
 export function readXlsx(bytes: Uint8Array): Record<string, { row: number; cells: string[] }[]> {
   const files = unzipSync(bytes, { filter: (f) => f.name.startsWith('xl/') && f.name.endsWith('.xml') || f.name.endsWith('.rels') });
-  const get = (p: string) => (files[p] ? strFromU8(files[p]) : '');
+  // some generators (e.g. .NET / OpenXML SDK) write prefixed tags like <x:row>; drop the prefix from tag names
+  const get = (p: string) => (files[p] ? strFromU8(files[p]).replace(/<(\/?)[A-Za-z][\w.-]*:(?=[A-Za-z])/g, '<$1') : '');
   const shared = [...get('xl/sharedStrings.xml').matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) => texts(m[1]));
   const rels = new Map([...get('xl/_rels/workbook.xml.rels').matchAll(/<Relationship\b[^>]*>/g)].map((m) => [
     /Id="([^"]+)"/.exec(m[0])?.[1] ?? '', (/Target="([^"]+)"/.exec(m[0])?.[1] ?? '').replace(/^\/?(xl\/)?/, 'xl/'),

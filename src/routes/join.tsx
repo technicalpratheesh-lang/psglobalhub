@@ -209,7 +209,7 @@ r.post('/join', async (c) => {
     experience_years: exp, languages: s('languages', 100), skills: s('skills', 600), address: s('address', 400), home_area: s('home_area', 80), district: s('district', 60), state: 'Kerala',
     id_proof_type: idType, id_proof_last4: last4, aadhaar_key: idKey, photo_key: photoKey, employment: 'temporary', staff_type: 'nurse',
     approval: 'pending', status: 'inactive', verification: 'pending', signup_at: app.now(),
-    recruit_stage: 'screening', screening_json: JSON.stringify(screening), source: quick?.source ?? (src && /^[a-z_]+$/.test(src) ? src : 'website'),
+    recruit_stage: 'screening', screening_json: JSON.stringify(screening), qualification: screening.qualification ?? null, source: quick?.source ?? (src && /^[a-z_]+$/.test(src) ? src : 'website'),
   };
   let sid: number;
   if (quick) { sid = quick.id; await app.patch('staff_members', sid, rec, quick); }

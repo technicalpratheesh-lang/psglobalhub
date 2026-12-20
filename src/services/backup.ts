@@ -71,3 +71,31 @@ export async function listBackups(app: App) {
   } while (cursor);
   return out.sort((a, b) => b.uploaded.getTime() - a.uploaded.getTime());
 }
+
+/** Copy every document / photo uploaded since the last run into the separate backup bucket (nightly). Deleted files stay
+ *  in the backup. Returns a short summary for the cron log. */
+export async function syncFiles(app: App) {
+  const dst = app.env.FILES_BACKUP;
+  if (!dst) return 'files: no backup bucket';
+  const since = (await app.db.value<string>(`SELECT value FROM app_settings WHERE key = 'files_backup_at'`)) ?? '1970-01-01T00:00:00Z';
+  const started = new Date().toISOString();
+  let cursor: string | undefined, copied = 0, bytes = 0, seen = 0;
+  do {
+    const r = await app.env.FILES.list({ cursor, limit: 1000 } as R2ListOptions);
+    for (const o of r.objects) {
+      seen++;
+      if (o.key.startsWith(BACKUP_PREFIX) || o.key.startsWith('imports/') || o.uploaded.toISOString() <= since) continue;
+      const obj = await app.env.FILES.get(o.key);
+      if (!obj) continue;
+      await dst.put(o.key, obj.body, { httpMetadata: obj.httpMetadata, customMetadata: obj.customMetadata });
+      copied++; bytes += o.size;
+      if (copied >= 500) break; // the rest next night (keeps one run short)
+    }
+    cursor = r.truncated && copied < 500 ? r.cursor : undefined;
+  } while (cursor);
+  // the database backup of the night goes to the second bucket too
+  const latest = (await listBackups(app))[0];
+  if (latest && !(await dst.head(latest.key))) { const b = await app.env.FILES.get(latest.key); if (b) await dst.put(latest.key, b.body, { httpMetadata: b.httpMetadata, customMetadata: b.customMetadata }); }
+  if (copied < 500) await app.db.run(`INSERT INTO app_settings (key, value, updated_at) VALUES ('files_backup_at', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, started, started);
+  return `files: ${copied} copied (${Math.round(bytes / 1024)} KB) of ${seen}`;
+}

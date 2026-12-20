@@ -35,7 +35,7 @@ ok(val("SELECT COUNT(*) FROM invoices WHERE client_id=?", cl) == 2, "a service t
 page = rec.get(BASE + f"/m/invoices/{inv['id']}").text
 ok("IV drip / infusion" in page and "Record payment received" not in page and "WhatsApp" in page, "reception sees and shares the invoice, cannot record payments")
 doc = mgr.get(BASE + f"/invoices/{inv['id']}/print").text
-ok("ent-tata.webp" in doc and "INVOICE" in doc and "Spencer Plaza" in doc and "One Thousand Five Hundred Rupees Only" in doc, "branded invoice: Tata logo, address, amount in words")
+ok("logo-tata-white.webp" in doc and "INVOICE" in doc and "Spencer Plaza" in doc and "One Thousand Five Hundred Rupees Only" in doc, "branded invoice: Tata logo, address, amount in words")
 
 print("3. Payment and receipt")
 acc = val("SELECT id FROM accounts WHERE entity_id=1 AND type='cash' AND active=1 LIMIT 1")

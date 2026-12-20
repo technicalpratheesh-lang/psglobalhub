@@ -116,6 +116,19 @@ export async function importDaybookMd(app: App, rows: Record<string, string>[], 
     else if (kind.includes('staff payment')) { party_type = 'staff'; ({ p: party, how } = find(allStaff, staff, reg, payee)); category = /advance/i.test(ptype) ? 'staff_advance' : 'staff_salary'; }
     else if (kind.includes('office expense')) { category = expenseCategory(payee, notes); party_type = /^staff$/i.test(payee) ? 'other' : 'vendor'; }
     else if (kind.includes('loan received')) { direction = 'in'; category = 'loan_received'; party_type = 'other'; }
+    else if (kind.includes('client refund')) { category = 'refund'; party_type = 'client'; ({ p: party, how } = find(allClients, clients, reg, payee)); }
+    else if (kind.includes('contra')) {
+      // a transfer between two of this business's accounts: one entry out, one in, both drafts for cross-approval
+      const from = clean(r['contra from']), to = clean(r['contra to']), date = (r.__date ?? '').slice(0, 10);
+      if (!from || !to || !/^\d{4}-\d{2}-\d{2}$/.test(date)) { skip('contra without from / to account', r); continue; }
+      if (done.has(legacy + ':out')) { stats.updated++; continue; }
+      const common = { date, amount, mode: 'neft', reference: clean(r.ref), checker: clean(r['cross approval']), party_type: 'entity', party_id: null, newKey: null, held: true, sheetAdv: null, transfer_group: legacy,
+        description: `Contra ${from} → ${to}${clean(r.notes) ? ' · ' + clean(r.notes) : ''} — check both bank statements, then approve` };
+      plan.push({ ...common, legacy: legacy + ':out', direction: 'out', category: 'contra_out', account: accountFor(from), party_name: to, staffName: to });
+      plan.push({ ...common, legacy: legacy + ':in', direction: 'in', category: 'contra_in', account: accountFor(to), party_name: from, staffName: from });
+      stats.errors.push(`⚠ ${date} contra ₹${amount} ${from} → ${to}: saved as two DRAFT entries (out and in) — approve after checking the bank statements`);
+      continue;
+    }
     else { skip(`kind "${clean(r.kind)}" is not loaded automatically`, r); continue; }
     const desc = [
       kind.includes('client') ? (patient ? `Patient: ${patient}` : null) : kind.includes('staff') ? (patient ? `Client: ${patient}` : null) : null,
@@ -190,7 +203,7 @@ export async function importDaybookMd(app: App, rows: Record<string, string>[], 
       entity_id: E, branch_id: where.id, account_id: accId.get(p.account), voucher_no: p.direction === 'in' ? rv[ri++] : pv[pi++], date: p.date, direction: p.direction,
       category: p.category, amount: p.amount, mode: p.mode, reference: p.reference, party_name: p.party_name, party_type: p.party_type, party_id: p.party_id,
       link_type: advId ? 'advance' : null, link_id: advId, description: p.description, status: p.held ? 'draft' : 'approved', created_by: app.user?.id ?? null,
-      approved_by: p.held ? null : app.user?.id ?? null, approved_at: p.held ? null : now, legacy_ref: p.legacy,
+      approved_by: p.held ? null : app.user?.id ?? null, approved_at: p.held ? null : now, legacy_ref: p.legacy, ...(p.transfer_group ? { transfer_group: p.transfer_group } : {}),
       ...(p.checker ? { office_checked_name: p.checker, office_checked_at: now } : {}),
     });
   });

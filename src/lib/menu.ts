@@ -39,6 +39,7 @@ export const MENU: MenuSection[] = [
     { key: 'staff_docs', href: '/staff-documents', icon: 'file-badge', label: 'Staff documents', can: (a) => a.can('care'), kinds: care },
     { key: 'feedback', href: '/feedback', icon: 'message-square-heart', label: 'Client feedback', can: (a) => a.can('care'), kinds: care },
     { key: 'reviews', href: '/m/reviews', icon: 'star', label: 'Reviews & complaints', can: (a) => a.can('care'), kinds: care },
+    { key: 'agreements', href: '/agreements', icon: 'file-signature', label: 'Agreements', can: (a) => a.can('care'), kinds: care },
     { key: 'messages', href: '/messages', icon: 'send', label: 'Messages to send', can: (a) => a.can('care') || a.can('finance') || a.can('staff.approve'), kinds: care },
   ] },
   { title: 'DearCare Academy', items: [
@@ -69,6 +70,8 @@ export const MENU: MenuSection[] = [
     { key: 'service_list', href: '/invoices/services', icon: 'list', label: 'Service list & rates', can: (a) => a.can('finance') || a.can('care'), kinds: care },
     { key: 'invoices', href: '/m/invoices', icon: 'file-text', label: 'Client invoices', can: (a) => a.can('finance') || a.can('care'), kinds: care },
     { key: 'accounts', href: '/m/accounts', icon: 'landmark', label: 'Cash & bank', can: (a) => a.can('finance') },
+    { key: 'reconcile', href: '/reconcile', icon: 'scale', label: 'Bank & cash reconciliation', can: (a) => a.can('finance') },
+    { key: 'fin_controls', href: '/finance/controls', icon: 'shield-check', label: 'Approval controls', can: owner },
   ] },
   { title: 'Payroll', items: [
     { key: 'payroll', href: '/payroll', icon: 'wallet', label: 'Payroll', can: (a) => a.can('payroll') },
@@ -77,6 +80,8 @@ export const MENU: MenuSection[] = [
     { key: 'work_logs', href: '/work-logs', icon: 'clipboard-pen', label: 'Daily work (internal staff)', can: (a) => a.can('payroll') || a.can('staff.approve'), kinds: care },
   ] },
   { title: 'Reports', items: [
+    { key: 'management', href: '/management', icon: 'gauge', label: 'Management dashboard', can: (a) => a.isOwner || a.user?.role === 'entity_admin' },
+    { key: 'commission', href: '/reports/commission', icon: 'percent', label: 'Commission & GST', can: (a) => a.can('reports'), kinds: care },
     { key: 'pl', href: '/reports/profit-loss', icon: 'chart-column', label: 'Profit & loss', can: (a) => a.can('reports') },
     { key: 'profit_duty', href: '/reports/profit', icon: 'trending-up', label: 'Profit by duty', can: (a) => a.can('reports'), kinds: care },
     { key: 'branches_report', href: '/reports/branches', icon: 'git-compare', label: 'Branch comparison', can: (a) => a.can('reports') },

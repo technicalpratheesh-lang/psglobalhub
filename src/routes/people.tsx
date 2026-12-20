@@ -86,9 +86,22 @@ r.get('/s/:token', async (c) => {
   if (!tokenOk(tk)) throw notFound();
   const client = await app.db.first<any>('SELECT * FROM clients WHERE statement_token = ?', tk);
   if (!client) throw notFound();
-  const [ent, st] = await Promise.all([app.db.find('entities', client.entity_id), clientStatement(app, client.id)]);
+  const [ent, st, duties, agrs, fb] = await Promise.all([app.db.find('entities', client.entity_id), clientStatement(app, client.id),
+    app.db.all<any>(`SELECT a.duty_code, a.start_date, a.end_date, a.shift, a.service_type, a.status, s.name AS staff_name, s.designation, s.bio_token, s.staff_code FROM assignments a JOIN staff_members s ON s.id = a.staff_member_id WHERE a.client_id = ? AND a.status IN ('active','hold') ORDER BY a.start_date DESC`, client.id),
+    app.db.all<any>(`SELECT token, title, status, signed_at FROM agreements WHERE client_id = ? AND kind = 'client' AND status != 'cancelled' ORDER BY id DESC`, client.id),
+    app.db.first<any>(`SELECT token FROM feedback_requests WHERE client_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1`, client.id)]);
   noIndex(c);
-  return c.html(<BarePage title={`${ent.name} — statement`} appName={ent.name} lang={app.lang}><div class="mx-auto max-w-3xl p-4"><StatementBody ent={ent} client={client} st={st} customer /></div></BarePage>);
+  // the client's own page: current care, staff biodata, agreements, feedback, invoices and payments — nothing about anyone else
+  const care = (
+    <div class="card mb-4 p-5">
+      <div class="font-semibold">Your care · നിങ്ങളുടെ പരിചരണം</div>
+      {duties.length ? duties.map((d) => <div class="mt-2 flex items-center justify-between gap-2 rounded-xl bg-slate-50 p-3 text-sm">
+        <div><div class="font-medium">{d.staff_name} <span class="text-xs text-slate-500">· {d.designation} · ID {d.staff_code}</span></div><div class="text-xs text-slate-500">{label(d.service_type ?? '')} · {label(d.shift)} · from {dmy(d.start_date)}</div></div>
+        {d.bio_token ? <a class="text-teal-700" href={`/bio/${d.bio_token}`}>Biodata →</a> : null}</div>) : <p class="mt-1 text-sm text-slate-500">No running service.</p>}
+      {agrs.map((a) => <a href={`/a/${a.token}`} class="mt-2 flex justify-between rounded-xl border border-slate-200 p-3 text-sm"><span>{a.title}</span><b class={a.status === 'accepted' ? 'text-emerald-700' : 'text-amber-700'}>{a.status === 'accepted' ? `✓ accepted ${dmy(a.signed_at)}` : 'Please read & accept →'}</b></a>)}
+      {fb ? <a href={`/f/${fb.token}`} class="mt-2 block rounded-xl bg-amber-50 p-3 text-sm font-medium text-amber-900">★ Rate this month's care — 1 minute →</a> : null}
+    </div>);
+  return c.html(<BarePage title={`${ent.name} — my account`} appName={ent.name} lang={app.lang}><div class="mx-auto max-w-3xl p-4">{care}<StatementBody ent={ent} client={client} st={st} customer /></div></BarePage>);
 });
 
 /* ============================ public monthly feedback ============================ */
