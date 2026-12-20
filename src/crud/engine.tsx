@@ -221,6 +221,7 @@ function fieldValue(f: Field, record: any, values: Record<string, any> | null) {
 }
 
 async function FieldInput({ app, f, record, values, errors }: { app: App; f: Field; record: any; values: Record<string, any> | null; errors: Record<string, string> }) {
+  if (f.type === 'custom') return <div class="sm:col-span-2">{await f.render!(app, record)}</div>;
   if (f.type === 'section') return <div class="form-sec -mx-5 mt-3 flex items-center gap-2 border-y px-5 py-2 text-xs font-semibold uppercase tracking-wider text-teal-700 sm:col-span-2"><i data-lucide="chevrons-right" class="h-3.5 w-3.5"></i>{t(f.label)}</div>;
   const v = fieldValue(f, record, values);
   const err = errors[f.name];
@@ -328,7 +329,7 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export async function save(app: App, r: Resource, record: any | null, form: FormData) {
   const creating = !record;
-  const fields = r.fields(app, record).filter((f) => f.type !== 'section' && !(record && f.createOnly) && !f.readonly);
+  const fields = r.fields(app, record).filter((f) => f.type !== 'section' && f.type !== 'custom' && !(record && f.createOnly) && !f.readonly);
   const errors: Record<string, string> = {};
   const values: Record<string, any> = {};
   const data: Record<string, any> = {};
@@ -445,7 +446,7 @@ export async function save(app: App, r: Resource, record: any | null, form: Form
 /* ======================= SHOW ======================= */
 
 export async function showPage(app: App, r: Resource, row: any) {
-  const fields = r.fields(app, row).filter((f) => f.type !== 'section' && !f.virtual && f.type !== 'multiselect');
+  const fields = r.fields(app, row).filter((f) => f.type !== 'section' && f.type !== 'custom' && !f.virtual && f.type !== 'multiselect');
   const items: Child[] = [];
   for (const f of fields) {
     const v = row[f.name];

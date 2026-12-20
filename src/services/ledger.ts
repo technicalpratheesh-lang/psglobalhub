@@ -12,7 +12,7 @@ export type TxInput = {
   category: string; amount: number; mode?: string | null; reference?: string | null; party_name?: string | null;
   party_type?: string | null; party_id?: number | null; batch_id?: number | null; link_type?: string | null;
   link_id?: number | null; transfer_group?: string | null; description?: string | null; attachment_key?: string | null;
-  allow_duplicate?: boolean;
+  allow_duplicate?: boolean; counterparty_name?: string | null; // who sent / received it (payer name, GPay / account holder name)
 };
 
 export async function accountBalance(app: App, accountId: number, upto?: string): Promise<number> {
@@ -63,7 +63,7 @@ export async function voucherNo(app: App, entityId: number, direction: string) {
   return app.nextCode(entityId, direction === 'in' ? 'RV' : 'PV', true);
 }
 
-export type PayPart = { account_id: number; amount: number; mode: string | null; reference: string | null };
+export type PayPart = { account_id: number; amount: number; mode: string | null; reference: string | null; counterparty_name?: string | null };
 const MODE_NAME: Record<string, string> = { cash: 'Cash', upi: 'UPI', neft: 'Bank', cheque: 'Cheque', card: 'Card' };
 
 /** Payment parts from a form: repeated part_account / part_amount / part_mode / part_ref fields (split payment), or the
@@ -80,6 +80,8 @@ export function parseParts(f: FormData, total?: number | null): PayPart[] {
     parts = [{ account_id: Number(f.get('account_id')), amount, mode: String(f.get('mode') ?? '') || null, reference: String(f.get('reference') ?? '').trim() || null }];
   }
   if (!parts.length) throw new UserError('Enter the amount.');
+  const who = String(f.get('counterparty_name') ?? '').trim().slice(0, 100) || null;
+  if (who) parts = parts.map((p) => ({ ...p, counterparty_name: who }));
   if (parts.some((p) => !p.account_id)) throw new UserError('Choose the account for each part.');
   if (parts.length > 5) throw new UserError('Split into at most 5 parts.');
   const sum = round2(parts.reduce((a, p) => a + p.amount, 0));

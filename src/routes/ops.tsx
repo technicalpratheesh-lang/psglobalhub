@@ -1,4 +1,6 @@
 // Care-operations actions: enquiry conversion, duty close/attendance, cycles, receipts, reception actions, logins, prints.
+import { voucherData } from '../services/docdata';
+import { voucherHtml, actionBar } from '../views/docs';
 import * as Svc from '../services/svccycle';
 import { AUTO_NOTE, autoPresent, clearAutoAfter } from '../services/autopresent';
 import { t } from '../i18n';
@@ -359,24 +361,12 @@ function Head({ e, doc, no, date }: { e: any; doc: string; no: string; date: str
 
 // invoice print: routes/invoicing.tsx (branded invoice with logo)
 
+// receipts (money in) open the branded receipt; payments out open the salary / payment voucher (layout agreed Dec 2026)
 r.get('/transactions/:id/print', need('finance'), async (c) => {
   const app = c.get('app');
   const t = await get(c, 'transactions', c.req.param('id'));
-  const e = await app.db.find('entities', t.entity_id);
-  const approver = t.approved_by ? await app.db.find('users', t.approved_by) : null;
-  return c.html(
-    <PrintLayout title={t.voucher_no}>
-      <Head e={e} doc={t.direction === 'in' ? 'Receipt' : 'Payment voucher'} no={t.voucher_no} date={dmy(t.date)} />
-      <table class="w-full">
-        <tr><th class="w-48">{t.direction === 'in' ? 'Received from' : 'Paid to'}</th><td>{t.party_name ?? '—'}</td></tr>
-        <tr><th>Amount</th><td class="text-lg font-semibold">{inr(t.amount)}</td></tr>
-        <tr><th>Towards</th><td>{ALL_CATEGORIES[t.category] ?? label(t.category)}{t.description ? ` — ${t.description}` : ''}</td></tr>
-        <tr><th>Mode / account</th><td>{label(t.mode)} · {t.account_name}{t.reference ? ` · Ref ${t.reference}` : ''}</td></tr>
-        <tr><th>Status</th><td>{label(t.status)}{approver ? ` by ${approver.name} on ${dmy(t.approved_at, true)}` : ''}</td></tr>
-      </table>
-      <div class="mt-16 grid grid-cols-2 gap-10 text-center text-sm"><div class="border-t pt-2">Prepared by {t.creator_name}</div><div class="border-t pt-2">{t.direction === 'in' ? 'Authorised signatory' : 'Receiver signature'}</div></div>
-    </PrintLayout>,
-  );
+  if (t.direction === 'in') return c.redirect(`/transactions/${t.id}/receipt`);
+  return c.html(voucherHtml(await voucherData(app, t), actionBar({ back: `/m/transactions/${t.id}` })));
 });
 
 export default r;

@@ -7,6 +7,7 @@ import { page, mobile } from '../lib/render';
 import { clearFailures, endSession, findByLogin, hashPassword, homePath, recordFailure, startSession, tooManyAttempts, verifyPassword } from '../lib/auth';
 import { phone10 } from '../lib/util';
 import { getCookie } from 'hono/cookie';
+import { publicBrand } from '../lib/pubbrand';
 import { sha256 } from '../lib/util';
 
 const r = router();
@@ -25,7 +26,7 @@ const AUTH_CSS = raw(`<style>
 .chip{display:flex;align-items:center;justify-content:center;background:#fff;border-radius:.9rem;padding:.6rem .9rem;height:58px;box-shadow:0 8px 24px -14px #000}
 </style>`);
 
-function AuthShell({ appName, tagline, title, subtitle, error, children, lang = 'en' }: { appName: string; tagline: string; title: string; subtitle: string; error?: string; children: any; lang?: any }) {
+function AuthShell({ appName, tagline, title, subtitle, error, children, lang = 'en', brand }: { appName: string; tagline: string; title: string; subtitle: string; error?: string; children: any; lang?: any; brand?: { mark: string; full: string; name: string } | null }) {
   return (
     <div class="grid min-h-full lg:grid-cols-[1.05fr_1fr]">
       {AUTH_CSS}
@@ -33,8 +34,8 @@ function AuthShell({ appName, tagline, title, subtitle, error, children, lang = 
         <span class="blob" style="width:340px;height:340px;background:#14a38b;top:-80px;left:-60px"></span>
         <span class="blob" style="width:300px;height:300px;background:#2563eb;bottom:-90px;right:-40px;animation-delay:-6s"></span>
         <div class="relative flex items-center gap-3 rise">
-          <span class="grid h-12 w-12 place-items-center rounded-2xl bg-white p-1.5 shadow-lg"><img src="/brand/logo-mark.webp" alt="" class="h-full w-full object-contain" /></span>
-          <span class="leading-tight"><span class="block text-xl font-extrabold tracking-wide">PSGLOBAL<span class="text-[#2dd4bf]">HUB</span></span><span class="block text-[11px] uppercase tracking-[.2em] text-[#9cc0e3]">{t(tagline)}</span></span>
+          <span class="grid h-12 w-12 place-items-center rounded-2xl bg-white p-1.5 shadow-lg"><img src={brand?.mark ?? '/brand/logo-mark.webp'} alt="" class="h-full w-full object-contain" /></span>
+          <span class="leading-tight">{brand ? <span class="block text-xl font-extrabold tracking-wide">{brand.name}</span> : <span class="block text-xl font-extrabold tracking-wide">PSGLOBAL<span class="text-[#2dd4bf]">HUB</span></span>}<span class="block text-[11px] uppercase tracking-[.2em] text-[#9cc0e3]">{t(tagline)}</span></span>
         </div>
         <div class="relative my-auto max-w-md">
           <h2 class="rise d1 text-4xl font-bold leading-tight">{t('Manage. Operate. Grow.')}<br /><span class="bg-gradient-to-r from-[#5eead4] to-[#93c5fd] bg-clip-text text-transparent">{t('In one platform.')}</span></h2>
@@ -50,7 +51,7 @@ function AuthShell({ appName, tagline, title, subtitle, error, children, lang = 
       <main class="relative flex items-center justify-center bg-white p-6 sm:p-10">
         <div class="absolute right-4 top-4"><LangSwitch app={{ lang }} /></div>
         <div class="w-full max-w-[400px]">
-          <img src="/brand/logo-full.webp" alt={appName} class="rise mx-auto mb-8 w-56 lg:hidden" />
+          <img src={brand?.full ?? '/brand/logo-full.webp'} alt={brand?.name ?? appName} class="rise mx-auto mb-8 max-h-24 w-56 object-contain lg:hidden" />
           <h1 class="rise d1 text-2xl font-bold text-slate-900">{t(title)}</h1>
           <p class="rise d1 mt-1 text-sm text-slate-500">{t(subtitle)}</p>
           {error ? <div class="rise mt-5 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700"><i data-lucide="circle-alert" class="mt-0.5 h-4 w-4 shrink-0"></i>{t(error)}</div> : null}
@@ -80,9 +81,9 @@ function LoginForm({ login }: { login?: string }) {
   );
 }
 
-function signIn(app: any, error?: string, login?: string) {
+function signIn(app: any, error?: string, login?: string, brand?: any) {
   return (
-    <AuthShell lang={app.lang} appName={app.env.APP_NAME} tagline={app.env.APP_TAGLINE ?? 'Centralised ERP Platform'} title="Welcome back" subtitle="Sign in to your PSGlobalHub workspace." error={error}>
+    <AuthShell brand={brand} lang={app.lang} appName={app.env.APP_NAME} tagline={app.env.APP_TAGLINE ?? 'Centralised ERP Platform'} title="Welcome back" subtitle="Sign in to your PSGlobalHub workspace." error={error}>
       <LoginForm login={login} />
     </AuthShell>
   );
@@ -104,7 +105,7 @@ r.get('/login', async (c) => {
   const app = c.get('app');
   if (app.user) return c.redirect(homePath(app.user.role));
   if (!(await app.db.value('SELECT id FROM users LIMIT 1'))) return c.redirect('/setup');
-  return c.html(<BarePage title={t('Sign in')} appName={app.env.APP_NAME} lang={app.lang}>{signIn(app)}</BarePage>);
+  return c.html(<BarePage title={t('Sign in')} appName={app.env.APP_NAME} lang={app.lang}>{signIn(app, undefined, undefined, await publicBrand(c, app))}</BarePage>);
 });
 
 r.post('/login', async (c) => {
@@ -112,7 +113,8 @@ r.post('/login', async (c) => {
   const f = await form(c);
   const login = String(f.get('login') ?? '').trim();
   const key = `login:${login.toLowerCase()}|${c.req.header('cf-connecting-ip') ?? ''}`;
-  const fail = (msg: string) => c.html(<BarePage title={t('Sign in')} appName={app.env.APP_NAME} lang={app.lang}>{signIn(app, msg, login)}</BarePage>, 422);
+  const brand = await publicBrand(c, app);
+  const fail = (msg: string) => c.html(<BarePage title={t('Sign in')} appName={app.env.APP_NAME} lang={app.lang}>{signIn(app, msg, login, brand)}</BarePage>, 422);
   if (await tooManyAttempts(app.db, key)) return fail('Too many attempts. Try again in 5 minutes.');
   const u = await findByLogin(app.db, login);
   if (!u || !u.is_active || !(await verifyPassword(String(f.get('password') ?? ''), u.password_hash))) {

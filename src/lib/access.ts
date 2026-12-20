@@ -32,6 +32,9 @@ export class Access {
   workspace: Entity | null = null;
   scopeEntityId: number | null = null;
   scopeBranchId: number | null = null;
+  /** The person's role in each business they work for (main role + user_roles); the open business decides the role */
+  roles: { entity_id: number; role: string; branch_id: number | null; main: boolean }[] = [];
+  baseRole: string | null = null;
 
   constructor(public db: Db, public user: User | null) {}
 
@@ -51,6 +54,21 @@ export class Access {
         user.branch_id ?? 0, user.id,
       );
     }
+    // other businesses this person works for, each with its own role (user_roles)
+    const extras = user.role === 'owner' ? [] : await db.all<any>('SELECT entity_id, role, branch_id FROM user_roles WHERE user_id = ? AND active = 1', user.id).catch(() => [] as any[]);
+    if (extras.length) {
+      const more = await db.all<Branch>(`${base} WHERE b.entity_id IN (${extras.map(() => '?').join(',')}) ORDER BY b.entity_id, b.name`, ...extras.map((x) => x.entity_id));
+      for (const b of more) {
+        const x = extras.find((e) => e.entity_id === b.entity_id)!;
+        if (x.branch_id && x.branch_id !== b.id) continue;
+        if (!a.branches.some((y) => y.id === b.id)) a.branches.push(b);
+      }
+    }
+    a.baseRole = user.role;
+    a.roles = [
+      ...(user.entity_id ? [{ entity_id: user.entity_id, role: user.role, branch_id: user.branch_id, main: true }] : []),
+      ...extras.filter((x) => x.entity_id !== user.entity_id).map((x) => ({ entity_id: x.entity_id, role: x.role, branch_id: x.branch_id ?? null, main: false })),
+    ];
     if (user.role !== 'owner') {
       const ids = [...new Set([...a.branches.map((b) => b.entity_id), user.entity_id].filter(Boolean))] as number[];
       a.entities = ids.length ? await db.all<Entity>(`SELECT * FROM entities WHERE id IN (${ids.map(() => '?').join(',')}) ORDER BY id`, ...ids) : [];
@@ -58,7 +76,8 @@ export class Access {
     a.allBranches = a.branches;
     a.allEntities = a.entities;
     if (scopeBranchId && a.branches.some((b) => b.id === scopeBranchId)) a.scopeBranchId = scopeBranchId;
-    if (NO_WORKSPACE.includes(user.role) || !a.entities.length) {
+    const multi = a.roles.length > 1;
+    if ((NO_WORKSPACE.includes(user.role) && !multi) || !a.entities.length) {
       if (scopeEntityId && a.entities.some((e) => e.id === scopeEntityId)) a.scopeEntityId = scopeEntityId;
       return a;
     }
@@ -69,6 +88,14 @@ export class Access {
     a.scopeEntityId = ws.id;
     a.entities = [ws];
     a.branches = a.allBranches.filter((b) => b.entity_id === ws.id);
+    // the role this person has in the open business (e.g. manager in Tata, field staff in DearCare Services)
+    const here = a.roles.find((r) => r.entity_id === ws.id);
+    if (multi && here && !here.main) {
+      user.role = here.role;
+      user.entity_id = ws.id;
+      user.branch_id = here.branch_id ?? a.branches[0]?.id ?? null;
+      if (here.branch_id) a.branches = a.branches.filter((b) => b.id === here.branch_id);
+    }
     if (a.scopeBranchId && !a.branches.some((b) => b.id === a.scopeBranchId)) a.scopeBranchId = null;
     return a;
   }

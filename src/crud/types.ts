@@ -6,7 +6,7 @@ export type Options = Record<string, string>;
 export type OptionSource = Options | ((app: App) => Promise<Options>);
 
 export type Field = {
-  type: 'text' | 'tel' | 'email' | 'number' | 'date' | 'datetime' | 'time' | 'textarea' | 'select' | 'multiselect' | 'bool' | 'file' | 'section' | 'coords';
+  type: 'text' | 'tel' | 'email' | 'number' | 'date' | 'datetime' | 'time' | 'textarea' | 'select' | 'multiselect' | 'bool' | 'file' | 'section' | 'coords' | 'custom';
   name: string;
   label: string;
   required?: boolean;
@@ -27,6 +27,7 @@ export type Field = {
   unique?: boolean;       // value must be unique in the table
   pair?: string;          // coords: the longitude column (name = latitude column)
   selected?: (app: App, record: any) => Promise<string[]>; // multiselect current values
+  render?: (app: App, record: any) => Child | Promise<Child>; // custom: a form block of its own (read in the resource's beforeSave)
 };
 
 export type Column = { key: string; label: string; render?: (row: any, app: App) => Child | Promise<Child> };

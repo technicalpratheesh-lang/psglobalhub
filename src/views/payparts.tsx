@@ -32,6 +32,8 @@ export function PayParts(p: { accounts: Record<string, string>; total?: number |
             <button type="button" class="btn btn-g !px-2" x-show="rows.length>1" {...{ '@click': 'rows.splice(i,1)' }} title={t('Remove')}><i data-lucide="x"></i></button></div>
         </div>
       </template>
+      <label class="block text-sm"><span class="mb-0.5 block text-[11px] text-slate-500">{t('Payment sent by / GPay name (as shown in the bank or UPI app)')}</span>
+        <input name="counterparty_name" class="inp" maxlength={100} placeholder={t('e.g. the son who paid, or the account holder who received it')} /></label>
       <div class="flex flex-wrap items-center gap-3 text-sm">
         <button type="button" class="btn btn-g" {...{ '@click': 'add()' }} x-show="rows.length<5"><i data-lucide="split"></i>{t('Split (e.g. cash + UPI)')}</button>
         <span x-show="rows.length>1" class="text-slate-600">{t('Total')}: <b x-text={"'₹'+sum().toLocaleString('en-IN')"}></b></span>

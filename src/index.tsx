@@ -47,6 +47,8 @@ import expenses from './routes/expenses';
 import selffill from './routes/selffill';
 import welcome from './routes/welcome';
 import commission from './routes/commission';
+import multibiz from './routes/multibiz';
+import homecheck from './routes/homecheck';
 import customer from './routes/customer';
 import invoicing from './routes/invoicing';
 
@@ -78,7 +80,7 @@ app.use('*', async (c, next) => {
 app.use('*', async (c, next) => (c.req.path.startsWith('/api/') ? next() : csrf()(c, next)));
 
 app.route('/api/v1', api);
-for (const r of [invoicing, authRoutes, dashboard, live, field, ops, finance, reports, academy, portal, system, website, insights, search, complete, quick, android, errors, join, staffapp, staffadmin, carereports, bills, dutyreview, people, staffself, priority, customer, expenses, selffill, welcome, commission]) app.route('/', r);
+for (const r of [invoicing, authRoutes, dashboard, live, field, ops, finance, reports, academy, portal, system, website, insights, search, complete, quick, android, errors, join, staffapp, staffadmin, carereports, bills, dutyreview, people, staffself, priority, customer, expenses, selffill, welcome, commission, multibiz, homecheck]) app.route('/', r);
 
 /* ---------- Generic module screens: /m/<slug> ---------- */
 const res = (slug: string) => {

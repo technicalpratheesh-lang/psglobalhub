@@ -57,7 +57,7 @@ export async function signInLink(app: App, userId: number, fresh = false): Promi
 
 export async function findLink(app: App, token: string) {
   if (!/^[A-Za-z0-9_-]{20,60}$/.test(token)) return null;
-  return app.db.first<any>(`SELECT l.*, u.name, u.role, u.is_active FROM login_links l JOIN users u ON u.id = l.user_id WHERE l.token = ?`, token);
+  return app.db.first<any>(`SELECT l.*, u.name, u.role, u.is_active, u.entity_id FROM login_links l JOIN users u ON u.id = l.user_id WHERE l.token = ?`, token);
 }
 
 /** Use the link: one sign-in, then the link is spent. */

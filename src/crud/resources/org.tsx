@@ -1,4 +1,5 @@
 // Organisation: entities, branches & zones, users & roles, office shifts.
+import { UserRolesCard } from '../../routes/multibiz';
 import { F } from '../fields';
 import { Opt } from '../options';
 import { resource } from '../types';
@@ -127,6 +128,7 @@ export const users = resource({
       ...chosen.map((b) => app.db.stmt('INSERT OR IGNORE INTO branch_user (branch_id, user_id) VALUES (?, ?)', b, id)),
     ]);
   },
+  panels: async (app, r) => <div class="mt-4">{await UserRolesCard({ app, user: r })}</div>,
   display: (r) => r.name,
 });
 

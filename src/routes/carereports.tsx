@@ -1,4 +1,5 @@
 // Patient care card (supervisor / nurse / doctor visits), care assessments, and the office review list.
+import { linkAssessment } from '../services/homecheck';
 import { router, auth, need, form, forbid, notFound } from './_shared';
 import { page } from '../lib/render';
 import { UserError } from '../lib/app';
@@ -159,6 +160,7 @@ r.post('/care/assess', auth, async (c) => {
     assessor_name: v.assessor, assessor_role: v.role, visit_date: v.visit, review_date: v.review || null, data_json: JSON.stringify(v), ...place, status: 'submitted',
   });
   await app.alert('care_report', `${app.user!.name} submitted a care assessment for ${cl.name}`, { entity_id: cl.entity_id, branch_id: cl.branch_id, url: `/care/assess/${id}`, dedupe_key: `as-${id}` });
+  await linkAssessment(app, cl.id, id); // a home check sent to this person: now waits for the office to verify
   return app.back({ ok: `Assessment ${ref} submitted to the office. · ഓഫീസിലേക്ക് അയച്ചു.` }, `/care/assess/${id}`);
 });
 

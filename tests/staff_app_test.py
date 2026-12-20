@@ -39,8 +39,8 @@ form = {"entity_id": "1", "branch_id": "1", "name": "Signup Nurse One", "phone":
         "q_qualification": "GNM", "q_experience": "1–3 years", "q_live_in": "Yes", "q_tasks": "Yes", "q_start": "Immediately", "q_travel": "Yes"}
 r = pub.post(BASE + "/join", data={**form, "password": "short", "confirm": "short"}, files={"id_file": png()}, headers=H, allow_redirects=False)
 ok(r.status_code == 422 and not val("SELECT id FROM users WHERE phone='9000079101'"), "weak password refused")
-r = pub.post(BASE + "/join", data=form, headers=H, allow_redirects=False)
-ok(r.status_code == 422, "ID proof upload is required")
+r = pub.post(BASE + "/join", data={**form, "name": "", "phone": ""}, headers=H, allow_redirects=False)
+ok(r.status_code == 422, "name and mobile are required (ID proof is optional since Dec 2026)")
 r = pub.post(BASE + "/join", data=form, files={"id_file": png()}, headers=H, allow_redirects=False)
 ok(r.status_code == 302 and r.headers["location"] == "/field", "sign-up accepted and signed in")
 st1 = one("SELECT * FROM staff_members WHERE phone='9000079101'")

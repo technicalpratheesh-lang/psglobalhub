@@ -38,7 +38,7 @@ async function staffKit(app: any, row: any, base: string, fresh = false) {
   const { user, created } = await W.ensureLogin(app, row);
   const needsLink = created || !!user.must_change_pw || fresh;
   const link = needsLink ? await W.signInLink(app, user.id, fresh) : null;
-  return { user, created, link, signIn: link ? `${base}/welcome/${link.token}` : `${base}/login`, getApp: `${base}/get-app` };
+  return { user, created, link, signIn: link ? `${base}/welcome/${link.token}` : `${base}/login`, getApp: `${base}/get-app${row.entity_id ? `?b=${encodeURIComponent((await app.db.value('SELECT code FROM entities WHERE id = ?', row.entity_id)) ?? '')}` : ''}` };
 }
 const staffText = (row: any, ent: any, k: Awaited<ReturnType<typeof staffKit>>) =>
   `Dear ${row.name}, welcome to ${ent.name}.\n1. Sign in to the staff app${k.link ? ' (one-time link, valid 7 days)' : ''}: ${k.signIn}\n   Your login mobile: ${k.user.phone}${k.link ? '' : ' (use your password)'}\n2. Install the app: ${k.getApp}\n3. Fill in your details (address, qualification, salary account, ID and photo):`;

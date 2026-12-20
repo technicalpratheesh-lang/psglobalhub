@@ -1,5 +1,6 @@
 // Service invoices (injection, IV drip, dressing … rates typed on the invoice), branded invoice + receipt documents,
 // and the customer links for receipts.
+import { receiptSections } from '../services/docdata';
 import { raw } from 'hono/html';
 import { router, need, form, notFound } from './_shared';
 import { page } from '../lib/render';
@@ -175,14 +176,15 @@ export async function receiptData(app: any, tx: any): Promise<ReceiptData> {
     const b = await app.db.find('staff_bills', tx.link_id);
     if (b) { acct = Number(b.total); paid = Number(tx.amount); due = Math.max(0, acct - paid); extra = `Bill ${b.bill_no}`; }
   }
-  let total: number | undefined, modes: string[] | undefined;
+  let total: number | undefined, modes: string[] | undefined, parts: any[] = [];
   if (tx.split_group) {
-    const parts = await app.db.all(`SELECT amount, mode FROM transactions WHERE split_group = ? AND status IN ('draft','approved')`, tx.split_group);
+    parts = await app.db.all(`SELECT amount, mode, reference FROM transactions WHERE split_group = ? AND status IN ('draft','approved')`, tx.split_group);
     if (parts.length > 1) { total = parts.reduce((a: number, p: any) => a + Number(p.amount), 0); modes = parts.map((p: any) => String(p.mode ?? '')); if (paid !== null && tx.status === 'draft') paid = paid - Number(tx.amount) + total!; if (acct !== null && paid !== null) due = Math.max(0, acct - paid); }
   }
   if (course === undefined && ent?.code === 'DCA') course = tx.batch_id ? await app.db.value('SELECT co.name FROM batches b JOIN courses co ON co.id = b.course_id WHERE b.id = ?', tx.batch_id) : null;
   if (!course && ent?.code === 'DCA') course = /\b(ANM|GDA|care\s*giver)\b/i.exec(String(tx.description ?? ''))?.[1] ?? course ?? null;
-  return { ent, tx, receivedBy: by, acct, paid, due, paymentFor: paymentForText(tx, extra?.replace(/ · Split \d\/\d:.*$/, '') ?? null), course, status: tx.status, total, modes, period };
+  const extraDocs = await receiptSections(app, tx, parts);
+  return { ent, tx, sections: extraDocs.sections, clientId: extraDocs.clientId, location: extraDocs.location, receivedBy: by, acct, paid, due, paymentFor: paymentForText(tx, extra?.replace(/ · Split \d\/\d:.*$/, '') ?? null), course, status: tx.status, total, modes, period };
 }
 
 r.get('/r/:token', async (c) => {

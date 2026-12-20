@@ -40,7 +40,7 @@ export async function pauseDuty(app: App, d: any, from: string, days: number, re
     entity_id: d.entity_id, branch_id: d.branch_id, duty_code: code, client_id: d.client_id, staff_member_id: d.staff_member_id,
     service_type: d.service_type, shift: d.shift, start_date: resume, end_date: d.end_date ? addDays(d.end_date, days) : null,
     cycle_days: d.cycle_days, client_rate: d.client_rate, staff_rate: d.staff_rate, billing_mode: d.billing_mode, plan_amount: d.plan_amount,
-    plan_name: d.plan_name, auto_renew: d.auto_renew, position: d.position, scope: d.scope, status: 'hold', paused_from_id: d.id, resume_date: resume,
+    plan_name: d.plan_name, care_json: d.care_json ?? null, incentive_pct: d.incentive_pct ?? null, client_cycle_basis: d.client_cycle_basis ?? 'service', auto_renew: d.auto_renew, position: d.position, scope: d.scope, status: 'hold', paused_from_id: d.id, resume_date: resume,
     pause_staff_leave: staffLeave ? 1 : 0, hold_reason: `Break: ${why} (${span}). Starts again on ${dmy(resume)}.`, created_by: app.user!.id,
     notes: `Continues ${d.duty_code} after the break.`,
   });

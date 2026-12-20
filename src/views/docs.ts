@@ -40,6 +40,7 @@ const CSS = (b: Brand) => `<style>
 .amt{display:flex;align-items:center;gap:10px;border:1.5px solid #b8c4d6;border-radius:12px;padding:8px 14px;font-size:22px;font-weight:700;margin-top:6px}.amt i{color:${b.accent};font-style:normal;font-size:24px}
 .words{font-size:12px;color:#475569;margin-top:6px}
 .apd{display:grid;grid-template-columns:auto 1fr;gap:8px 8px;margin-top:16px}.apd .k{border:1px solid #b8c4d6;border-radius:6px;padding:5px 10px;font-weight:700;font-size:12px;color:#24476b;text-align:center}
+.sec{margin:0 26px 14px;border:1px solid #d5deea;border-radius:12px;overflow:hidden}.sec h4{margin:0;padding:7px 14px;background:var(--c,#24476b);color:#fff;font-size:11px;letter-spacing:.08em;text-transform:uppercase}.sec .g{display:grid;grid-template-columns:repeat(2,1fr)}.sec .c{padding:8px 14px;border-top:1px solid #edf1f6;font-size:13px}.sec .c:nth-child(odd){border-right:1px solid #edf1f6}.sec .c small{display:block;font-size:10.5px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.04em}.sec .c b.ok{color:#145c3c}.sec .c b.no{color:#795619}@media(max-width:560px){.sec .g{grid-template-columns:1fr}.sec .c:nth-child(odd){border-right:0}}
 .apd .x{border:1px solid #b8c4d6;border-radius:6px;padding:5px 10px;text-align:right;font-weight:600}
 .modes{display:grid;gap:8px;margin-top:16px}.mode{display:flex;align-items:center;gap:8px;font-size:13px}.mode .c{width:14px;height:14px;border-radius:50%;border:1.5px solid #8a9bb4;display:inline-block}.mode .c.on{background:${b.accent};border-color:${b.accent};box-shadow:inset 0 0 0 2px #fff}
 .sig{display:grid;grid-template-columns:1fr 1fr;gap:30px;margin-top:30px;text-align:center;font-size:12px;color:#24476b;font-weight:600}.sig div{border-top:1px solid #b8c4d6;padding-top:6px}.sig .n{font-weight:400;color:#475569;display:block;margin-bottom:22px}
@@ -75,7 +76,21 @@ export type ReceiptData = {
   total?: number; modes?: string[];     // a split payment (e.g. cash + UPI) shows as one receipt
   period?: string | null;               // the duty period the payment is for (from the linked invoice)
   customer?: boolean;                   // the customer's copy: "Received" (the office copy says pending until verified)
+  clientId?: string | null; location?: string | null;
+  sections?: DocSection[];              // Service details / Payment details / Office verification (empty rows are left out)
 };
+/** [title, [label, value][]] — a value starting with "✓ " or "… " is shown green / amber */
+export type DocSection = [string, [string, string | number | null | undefined][]];
+export function sectionsHtml(list: DocSection[] = []) {
+  return list.map(([title, rows]) => {
+    const r = rows.filter(([, v]) => v != null && String(v).trim() !== '' && String(v) !== '0');
+    if (!r.length) return '';
+    return `<div class="sec"><h4>${esc(title)}</h4><div class="g">${r.map(([k, v]) => {
+      const s = String(v), cls = s.startsWith('✓ ') ? 'ok' : s.startsWith('… ') ? 'no' : '';
+      return `<div class="c"><small>${esc(k)}</small><b class="${cls}">${esc(cls ? s.slice(2) : s)}</b></div>`;
+    }).join('')}</div></div>`;
+  }).join('');
+}
 
 export function receiptHtml(d: ReceiptData, bar = '') {
   const b = brandOf(d.ent), t = d.tx;
@@ -94,8 +109,9 @@ export function receiptHtml(d: ReceiptData, bar = '') {
     <div>
       <div class="f"><label>Date</label><div class="v">${esc(dmy(t.date))}</div></div>
       <div class="f"><label>From</label><div class="v">${esc(t.party_name ?? '')}</div></div>
+      ${d.location ? `<div class="f"><label>Location</label><div class="v">${esc(d.location)}</div></div>` : ''}
       ${t.reference ? `<div class="f"><label>Ref.</label><div class="v">${esc(t.reference)}</div></div>` : ''}
-      ${d.period ? `<div class="f"><label>Duty period</label><div class="v">${esc(d.period)}</div></div>` : ''}
+      ${d.period && !d.sections?.length ? `<div class="f"><label>Duty period</label><div class="v">${esc(d.period)}</div></div>` : ''}
       ${(() => { // only the figures that mean something: no ₹0 "paid" or "due" boxes
         const cells = ([['Acct.', d.acct], ['Paid', d.paid], ['Due', d.due]] as [string, number | null | undefined][]).filter(([, v]) => v != null && Number(v) > 0);
         return cells.length ? `<div class="apd">${cells.map(([k, v]) => `<span class="k">${k}</span><span class="x">${esc(inr(Number(v)))}</span>`).join('')}</div>` : '';
@@ -112,8 +128,36 @@ export function receiptHtml(d: ReceiptData, bar = '') {
       </div>
     </div>
   </div></div>
+  ${sectionsHtml(d.sections)}
   <div class="foot">${courseRow}${courseRow ? '<div style="height:8px"></div>' : ''}${stamp} &nbsp; Computer-generated receipt · ${esc(d.ent.name)}${t.description ? ` · ${esc(t.description)}` : ''}</div>`;
   return page(`Receipt ${t.voucher_no}`, b, body, bar);
+}
+
+/* ---------------- payment voucher (salary and other money paid out) ---------------- */
+export type VoucherData = { ent: any; tx: any; payee: string; payeeId?: string | null; title: string; paymentFor: string; sections: DocSection[]; status: string };
+export function voucherHtml(d: VoucherData, bar = '') {
+  const b = brandOf(d.ent), t = d.tx, amount = Number(t.amount);
+  const cancelled = ['rejected', 'void'].includes(d.status);
+  const stamp = cancelled ? `<span class="stamp" style="background:#fde8e8;color:#8a1c1c">CANCELLED</span>`
+    : d.status === 'approved' ? `<span class="stamp" style="background:#e4f4ec;color:#145c3c">PAID · FINAL</span>` : `<span class="stamp" style="background:#fff3d9;color:#795619">PENDING VERIFICATION</span>`;
+  const body = `${header(d.ent, b, d.title, t.voucher_no)}
+  <div class="bd"><div class="row">
+    <div>
+      <div class="f"><label>Date</label><div class="v">${esc(dmy(t.date))}</div></div>
+      <div class="f"><label>Paid to</label><div class="v">${esc(d.payee)}</div></div>
+      ${d.payeeId ? `<div class="f"><label>ID</label><div class="v">${esc(d.payeeId)}</div></div>` : ''}
+      <div class="f"><label>For</label><div class="v">${esc(d.paymentFor)}</div></div>
+    </div>
+    <div>
+      <div class="f" style="margin-top:0"><label>Amount</label><div class="v"></div></div>
+      <div class="amt"><i>₹</i>${esc(inr(amount, false))}</div>
+      <div class="words">${esc(amountInWords(amount))}</div>
+      <div class="sig" style="grid-template-columns:1fr 1fr;gap:14px;margin-top:26px"><div><span class="n">&nbsp;</span>Paid by</div><div><span class="n">&nbsp;</span>Received by</div></div>
+    </div>
+  </div></div>
+  ${sectionsHtml(d.sections)}
+  <div class="foot">${stamp} &nbsp; Computer-generated voucher · ${esc(d.ent.name)}</div>`;
+  return page(`${d.title} ${t.voucher_no}`, b, body, bar);
 }
 
 export const paymentForText = (t: any, extra: string | null) => [ALL_CATEGORIES[t.category] ?? label(t.category), extra].filter(Boolean).join(' — ');

@@ -21,8 +21,9 @@ export async function dutyConflicts(app: App, d: DutyLike, ignore: number[] = []
   const rows = await app.db.all<any>(
     `SELECT a.id, a.duty_code, a.client_id, a.staff_member_id, a.shift, a.start_date, a.end_date, a.position, c.name AS client_name, s.name AS staff_name, s.phone AS s_phone, c.phone AS c_phone
      FROM assignments a JOIN clients c ON c.id = a.client_id JOIN staff_members s ON s.id = a.staff_member_id
-     WHERE a.status = 'active' AND a.entity_id = ? AND (a.staff_member_id = ? OR a.client_id = ?${sPhone ? ' OR s.phone = ?' : ''}${cPhone ? ' OR c.phone = ?' : ''})`,
-    d.entity_id, d.staff_member_id, d.client_id, ...(sPhone ? [sPhone] : []), ...(cPhone ? [cPhone] : []),
+     WHERE a.status = 'active' AND ((a.entity_id = ? AND (a.staff_member_id = ? OR a.client_id = ?${sPhone ? ' OR s.phone = ?' : ''}${cPhone ? ' OR c.phone = ?' : ''}))
+       OR a.staff_member_id = ?)`, // a nurse who also works for another business can't be booked twice
+    d.entity_id, d.staff_member_id, d.client_id, ...(sPhone ? [sPhone] : []), ...(cPhone ? [cPhone] : []), d.staff_member_id,
   );
   const out: string[] = [];
   for (const o of rows) {

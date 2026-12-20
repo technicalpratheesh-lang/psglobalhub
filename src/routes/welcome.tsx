@@ -6,14 +6,15 @@ import { BarePage } from '../views/layout';
 import { dmy } from '../lib/util';
 import * as W from '../services/welcome';
 import { t } from '../i18n';
+import { publicBrand } from '../lib/pubbrand';
 
 const r = router();
 const noStore = (c: any) => { c.header('Cache-Control', 'no-store'); c.header('X-Robots-Tag', 'noindex'); c.header('Referrer-Policy', 'same-origin'); };
 const setting = async (app: any, key: string) => String((await app.db.value(`SELECT value FROM app_settings WHERE key = ?`, key).catch(() => null)) ?? '');
 const APK_KEY = 'app/psglobalhub.apk';
 
-function Shell({ app, title, children }: { app: any; title: string; children: any }) {
-  return <BarePage title={title} appName="PSGlobalHub" lang={app.lang}>
+function Shell({ app, title, children, brand }: { app: any; title: string; children: any; brand?: any }) {
+  return <BarePage title={title} appName={brand?.name ?? 'PSGlobalHub'} lang={app.lang}>
     <div class="mx-auto max-w-md p-4">
       <div class="mb-3 flex justify-end gap-1">{[['en', 'English'], ['ml', 'മലയാളം'], ['ta', 'தமிழ்']].map(([k, l]) => <form method="post" action="/lang"><input type="hidden" name="lang" value={k} /><button class={`rounded-full px-3 py-1 text-xs ${app.lang === k ? 'bg-slate-800 text-white' : 'bg-white ring-1 ring-slate-200'}`}>{l}</button></form>)}</div>
       {children}
@@ -26,16 +27,17 @@ r.get('/welcome/:token', async (c) => {
   const link = await W.findLink(app, c.req.param('token'));
   noStore(c);
   const bad = !link || link.used_at || link.expires_at <= new Date().toISOString().slice(0, 19).replace('T', ' ') || !link.is_active;
-  return c.html(<Shell app={app} title="Welcome">
+  const brand = await publicBrand(c, app, link?.entity_id ?? null);
+  return c.html(<Shell app={app} title="Welcome" brand={brand}>
     <div class="card p-6 text-center">
-      <img src="/brand/icon-192.png" alt="" class="mx-auto h-16 w-16 rounded-2xl" />
+      <img src={brand?.full ?? '/brand/icon-192.png'} alt="" class={brand ? 'mx-auto max-h-20 max-w-[220px] object-contain' : 'mx-auto h-16 w-16 rounded-2xl'} />
       {bad ? <>
         <h1 class="mt-3 text-lg font-semibold">{t('This sign-in link has expired or was already used')}</h1>
         <p class="mt-1 text-sm text-slate-600">{t('Sign in with your mobile number and password, or ask the office for a new link.')}</p>
         <a href="/login" class="btn btn-p mt-4 w-full">{t('Sign in')}</a>
       </> : <>
         <h1 class="mt-3 text-lg font-semibold">{t('Welcome, {name}', { name: link.name })}</h1>
-        <p class="mt-1 text-sm text-slate-600">{t('Your PSGlobalHub login is ready. Tap Continue to sign in once and choose your own password.')}</p>
+        <p class="mt-1 text-sm text-slate-600">{t('Your app login is ready. Tap Continue to sign in once and choose your own password.')}</p>
         <form method="post" class="mt-4"><button class="btn btn-p w-full !py-3">{t('Continue')}</button></form>
         <p class="mt-2 text-xs text-slate-400">{t('This link works one time only, until {date}.', { date: dmy(link.expires_at.slice(0, 10)) })}</p>
       </>}
@@ -55,8 +57,10 @@ r.get('/get-app', async (c) => {
   const app = c.get('app');
   const [play, apk] = await Promise.all([setting(app, 'android_play_url'), app.env.FILES.head(APK_KEY).catch(() => null)]);
   noStore(c);
-  return c.html(<Shell app={app} title="Get the app">
+  const brand = await publicBrand(c, app, (app.user as any)?.entity_id ?? null);
+  return c.html(<Shell app={app} title="Get the app" brand={brand}>
     <div class="card space-y-4 p-6">
+      {brand ? <img src={brand.full} alt={brand.name} class="mx-auto max-h-20 max-w-[220px] object-contain" /> : null}
       <h1 class="text-lg font-semibold">{c.req.query('welcome') ? t('All set! Now install the app') : t('Install the PSGlobalHub app')}</h1>
       {play ? <a href={play} class="btn btn-p w-full !py-3" rel="noopener">▶ {t('Get it on Google Play')}</a> : null}
       {apk ? <a href="/get-app/android.apk" class="btn btn-p w-full !py-3">⬇ {t('Download the Android app')}</a> : null}

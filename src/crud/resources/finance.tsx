@@ -86,6 +86,7 @@ export const transactions = resource({
     F.select('mode', 'Mode', { cash: 'Cash', upi: 'UPI / GPay', neft: 'NEFT / IMPS', cheque: 'Cheque', card: 'Card' }),
     F.text('reference', 'Reference / UTR'),
     F.text('party_name', 'Received from / paid to'),
+    F.text('counterparty_name', 'Payment sent by / GPay name', { maxLength: 100, help: 'Name shown in the bank or UPI app: who sent the money (receipts) or whose account received it (payments).' }),
     F.text('paid_for', 'Paid for (other business / person)', { maxLength: 100, placeholder: 'e.g. DearCare Services, Owner — personal', help: 'Only for “Paid for another business / person”: who this money was spent for.' }),
     F.select('party_type', 'Party type', enumOptions(['client', 'staff', 'student', 'faculty', 'vendor', 'other'])),
     F.select('batch_id', 'Academy batch (for batch P&L)', Opt.batches),
@@ -167,7 +168,7 @@ export const transactions = resource({
   actions: (app, r) => {
     const a: any[] = r.direction === 'in' && r.status !== 'rejected'
       ? [{ label: 'Receipt (print / PDF)', href: `/transactions/${r.id}/receipt`, blank: true }, ...(['draft', 'approved'].includes(r.status) ? [{ label: 'Share receipt', href: '#share' }] : [])]
-      : [{ label: 'Print voucher', href: `/transactions/${r.id}/print`, blank: true }];
+      : [{ label: 'Voucher (print / PDF)', href: `/transactions/${r.id}/print`, blank: true }];
     if (['draft', 'approved'].includes(r.status) && !r.office_checked_at && app.can('finance.check') && (r.created_by !== app.user?.id || app.access.isOwner))
       a.push({ label: 'Mark office-checked', href: `/transactions/${r.id}/check`, post: true, style: 'p' });
     if (r.office_checked_at && app.can('finance.approve')) a.push({ label: 'Remove office check', href: `/transactions/${r.id}/uncheck`, post: true, confirm: 'Remove the office check from this entry?' });
@@ -220,6 +221,7 @@ export const salaries = resource({
   },
   actions: (app, r) => {
     const a: any[] = [{ label: 'Payslip', href: `/salaries/${r.id}/slip`, blank: true }];
+    if (r.transaction_id) a.push({ label: 'Salary voucher', href: `/transactions/${r.transaction_id}/print`, blank: true });
     if (r.status === 'draft' && app.can('finance.approve')) {
       a.push({ label: 'Approve', href: `/salaries/${r.id}/approve`, post: true, style: 'p' });
       a.push({ label: 'Cancel', href: `/salaries/${r.id}/cancel`, post: true, style: 'd', confirm: 'Cancel this salary?' });

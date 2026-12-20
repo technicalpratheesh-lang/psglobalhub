@@ -74,8 +74,7 @@ ok(val("SELECT approval FROM staff_members WHERE id=?", qn["id"]) == "pending", 
 png = ("id.png", bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8cfc0f01f0005000201a2e5b1b90000000049454e44ae426082"), "image/png")
 full = {"entity_id": "1", "branch_id": "1", "name": "Quick Nurse One", "phone": "9000081001", "gender": "female", "designation": "GNM Nurse", "address": "Test address", "home_area": "Kallai",
         "id_proof_type": "aadhaar", "id_proof_last4": "4321", "password": "NursePass1", "confirm": "NursePass1", "consent": "1", "ref_phone": st1["phone"]}
-r = pub.post(BASE + "/join", data=full, files={"id_file": png}, headers=H, allow_redirects=False)
-ok(r.status_code == 422 and "quick questions" in r.text, "screening questions are required")
+ok("q_qualification" in pub.get(BASE + "/join").text, "screening questions are on the form (optional since Dec 2026)")
 scr = {"q_qualification": "GNM", "q_experience": "1–3 years", "q_live_in": "Yes", "q_tasks": "Yes", "q_start": "Immediately", "q_travel": "No"}
 cand = requests.Session()
 r = cand.post(BASE + "/join", data={**full, **scr}, files={"id_file": png}, headers=H, allow_redirects=False)

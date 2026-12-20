@@ -1,4 +1,5 @@
 // Care operations: enquiries, clients, staff, duties, invoices, reviews.
+import { StaffBusinessesCard } from '../../routes/multibiz';
 import * as Commission from '../../services/commission';
 import * as Svc from '../../services/svccycle';
 import { autoPresent, clearAutoAfter } from '../../services/autopresent';
@@ -11,7 +12,7 @@ import { resource } from '../types';
 import { UserError } from '../../lib/app';
 import { ENQUIRY_SOURCES, SERVICE_TYPES } from '../../lib/config';
 import { NeedsForm, NeedsSummary } from '../../views/careneeds';
-import { parseNeeds } from '../../lib/careneeds';
+import { parseNeeds, readNeeds } from '../../lib/careneeds';
 import { addDays, diffDays, dmy, enumOptions, inr, label, minDate, maxDate, monthsDays, timeIst, today, truncate } from '../../lib/util';
 import { Badge, Card, Empty } from '../../views/ui';
 import { cycleFor, daysWorked, advanceBalance, dutyEstimate, billAnchor, separateBilling } from '../../services/payroll';
@@ -154,6 +155,7 @@ export const clients = resource({
   actions: (app, r) => {
     const a: any[] = [{ label: 'Find a nurse', href: `/match?client_id=${r.id}`, style: 'p' }, { label: 'New duty', href: `/m/duties/new?client_id=${r.id}` }, { label: 'Post open duty', href: `/open-duties/new?client_id=${r.id}` }, { label: 'Service invoice', href: `/invoices/service/new?client_id=${r.id}` }, { label: 'Patient care card', href: `/care/start?client_id=${r.id}` }, { label: 'Add review', href: `/m/reviews/new?client_id=${r.id}` }];
     a.push({ label: 'Link to fill details', href: `/details-link/clients/${r.id}` });
+    if (!r.home_checked_at && app.can('care') && (app.access.isOwner || ['entity_admin', 'branch_manager'].includes(app.user!.role))) a.push({ label: 'Send for a home check', href: '/home-checks?tab=new' });
     if (!r.user_id && app.can('care')) a.push({ label: 'Create customer app login', href: `/people/client/${r.id}/login`, post: true, confirm: 'Create an app login for this family with their mobile number? They will see only their own care, reports and payments.' });
     if (r.lat && r.lng) a.push({ label: 'Map', href: `https://www.google.com/maps?q=${r.lat},${r.lng}`, blank: true });
     return a;
@@ -300,6 +302,7 @@ export const staff = resource({
     return (
       <>
         <Completeness type="staff" row={r} />
+        {await StaffBusinessesCard({ app, staff: r })}
         {docsCard}
         {duties.some((d) => d.status === 'active') ? <LeaveRange action={`/staff/${r.id}/leave-range`} note={tt('Marks the days on every running duty of this staff member (planned leave up to 60 days ahead).')} /> : null}
         <div class="grid gap-3 sm:grid-cols-4">
@@ -366,6 +369,19 @@ export const duties = resource({
     F.select('client_id', 'Client', Opt.clients, { required: true }),
     F.select('staff_member_id', 'Staff member', Opt.staff, { required: true }),
     F.select('service_type', 'Service', SERVICE_TYPES),
+    { type: 'custom', name: '_care_needs', label: 'Job questions', virtual: true, render: async (app: any, rec: any) => {
+      // the questions follow the Service chosen above; a new duty starts from the client's answers
+      let answers = parseNeeds(rec?.care_json);
+      if (!rec?.id) {
+        const cid = Number(app.c?.req.query('client_id') ?? 0);
+        const s = app.access.scope('t');
+        if (cid) answers = parseNeeds(await app.db.value(`SELECT t.care_json FROM clients t WHERE ${s.sql} AND t.id = ?`, ...s.params, cid));
+      }
+      return <details open={!rec?.id || Object.keys(answers).length > 0} class="rounded-xl border border-teal-200 bg-teal-50/40 p-3">
+        <summary class="cursor-pointer text-sm font-semibold text-teal-800">{tt('Job questions for the chosen service')} <span class="font-normal text-slate-500">· {tt('help the staff know the work before they go')}</span></summary>
+        <div class="mt-3"><NeedsForm service={rec?.service_type ?? null} answers={answers} serviceField="service_type" /></div>
+      </details>;
+    } },
     F.select('shift', 'Shift', { '24h': '24 hours (live-in)', day_12h: 'Day 12 hours', night_12h: 'Night 12 hours', hourly: 'Hourly / visits' }, { required: true, default: '24h' }),
     F.date('start_date', 'Start date', { required: true, default: today() }),
     F.date('end_date', 'End date'),
@@ -416,7 +432,8 @@ export const duties = resource({
       : v === 'history' ? { sql: `t.status IN ('completed','cancelled','replaced')`, params: [] } : null;
   },
   display: (r) => `${r.duty_code}${r.client_name ? ' · ' + r.client_name : ''}`,
-  beforeSave: async (app, d, rec) => {
+  beforeSave: async (app, d, rec, form) => {
+    if (form?.get('cn__on')) { const ans = readNeeds(d.service_type ?? rec?.service_type, form); d.care_json = Object.keys(ans).length ? JSON.stringify(ans) : null; }
     const c = await app.db.find('clients', d.client_id);
     const s = await app.db.find('staff_members', d.staff_member_id);
     if (!c || !s || c.entity_id !== d.entity_id || s.entity_id !== d.entity_id) throw new UserError('Client, staff and duty must belong to the same entity.');
@@ -588,6 +605,7 @@ export const duties = resource({
     return (
       <>
         {holdCard}
+        {r.care_json && r.care_json !== '{}' ? <Card title="Job details for this duty" icon="clipboard-list"><div class="p-4"><NeedsSummary service={r.service_type} answers={parseNeeds(r.care_json)} /></div></Card> : null}
         {breakNote}
         {endCard}
         {pauseCard}

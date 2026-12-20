@@ -1,6 +1,6 @@
 // Care requirement questions asked per service (on the family's self-fill link and on the client page).
 // Answers live in clients.care_json as { [question key]: string | string[] }.
-export type Q = { key: string; label: string; kind: 'choice' | 'multi' | 'number' | 'text' | 'date' | 'yesno'; options?: Record<string, string>; show?: { key: string; is: string[] } };
+export type Q = { key: string; label: string; kind: 'choice' | 'multi' | 'number' | 'text' | 'date' | 'yesno'; options?: Record<string, string>; max?: number; show?: { key: string; is: string[] } };
 export type Group = { key: string; title: string; qs: Q[] };
 
 const YES = { yes: 'Yes', no: 'No' };
@@ -10,6 +10,36 @@ export const GROUPS: Record<string, Group> = {
     { key: 'shift', label: 'Hours needed', kind: 'choice', options: { live_in: '24 hours — stays at home', day: 'Day only (12 hours)', night: 'Night only (12 hours)', hourly: 'A few hours a day' } },
     { key: 'start_on', label: 'From which date?', kind: 'date' },
     { key: 'duration', label: 'For how long?', kind: 'choice', options: { under_month: 'Less than a month', one_three: '1–3 months', three_plus: 'More than 3 months', not_sure: 'Not sure yet' } },
+  ] },
+  home: { key: 'home', title: 'Family and home', qs: [
+    { key: 'family_members', label: 'How many members in the family (living in the house)?', kind: 'number' },
+    { key: 'care_count', label: 'How many of them need care?', kind: 'number' },
+    { key: 'care_whom', label: 'Who needs care? (relation, age)', kind: 'text' },
+    { key: 'staff_pref', label: 'Staff preferred', kind: 'choice', options: { female: 'Female', male: 'Male', any: 'Either' } },
+    { key: 'language', label: 'Language spoken at home', kind: 'multi', options: { malayalam: 'Malayalam', tamil: 'Tamil', hindi: 'Hindi', english: 'English', kannada: 'Kannada' } },
+    { key: 'food_given', label: 'Food for the staff', kind: 'choice', options: { family: 'Given by the family', own: 'Staff cooks own food', none: 'Not given' } },
+    { key: 'pets_home', label: 'Pets in the house?', kind: 'yesno', options: YES },
+  ] },
+  elderly: { key: 'elderly', title: 'Elderly care', qs: [
+    { key: 'elder_age', label: 'Age of the elderly person', kind: 'number', max: 120 },
+    { key: 'memory', label: 'Memory', kind: 'choice', options: { fine: 'Good', forgetful: 'Forgets sometimes', dementia: 'Needs watching all the time (dementia)' } },
+    { key: 'fall_risk', label: 'Has fallen before or may fall?', kind: 'yesno', options: YES },
+    { key: 'elder_tasks', label: 'Help needed with', kind: 'multi', options: { company: 'Company and talking', walk: 'Short walks', toilet: 'Toilet', dressing: 'Dressing', meals: 'Meals', medicines: 'Reminding medicines', prayer: 'Taking to prayer / temple / church' } },
+    { key: 'lives_alone', label: 'Stays alone during the day?', kind: 'yesno', options: YES },
+  ] },
+  accident: { key: 'accident', title: 'Accident / after surgery', qs: [
+    { key: 'injury', label: 'What happened (e.g. leg fracture, spine surgery)', kind: 'text' },
+    { key: 'injury_date', label: 'Date of the accident / surgery', kind: 'date' },
+    { key: 'plaster', label: 'Plaster, brace or traction?', kind: 'yesno', options: YES },
+    { key: 'wound_care', label: 'Wound dressing needed?', kind: 'yesno', options: YES },
+    { key: 'review_visits', label: 'Doctor review visits to attend', kind: 'number' },
+  ] },
+  institution: { key: 'institution', title: 'Institution duty', qs: [
+    { key: 'inst_type', label: 'Type of place', kind: 'choice', options: { hospital: 'Hospital', old_age: 'Old age home', rehab: 'Rehabilitation centre', clinic: 'Clinic', other: 'Other' } },
+    { key: 'inst_name', label: 'Name of the place', kind: 'text' },
+    { key: 'patients_count', label: 'Patients to be looked after', kind: 'number' },
+    { key: 'inst_tasks', label: 'Work', kind: 'multi', options: { ward: 'Ward work', vitals: 'Vitals / charting', medicines: 'Medicines', hygiene: 'Patient hygiene', icu: 'ICU support', night: 'Night duty' } },
+    { key: 'uniform', label: 'Uniform given by the place?', kind: 'yesno', options: YES },
   ] },
   maid: { key: 'maid', title: 'Housemaid work', qs: [
     { key: 'maid_for', label: 'The work is for', kind: 'choice', options: { family: 'The whole family', member: 'Only one or some family members', both: 'Mainly one member, plus some family work' } },
@@ -55,10 +85,10 @@ export const GROUPS: Record<string, Group> = {
 
 /** Which question groups each service asks (common is always asked first). */
 export const BY_SERVICE: Record<string, string[]> = {
-  home_nursing: ['nursing'], elderly_care: ['nursing'], accident_support: ['nursing'], nursing_assistance: ['nursing'],
-  home_maid: ['maid'], housemaid_nursing: ['nursing', 'maid'],
-  baby_care: ['baby'], delivery_care: ['baby'],
-  hospital_bystander: ['hospital', 'nursing'], physiotherapy: ['physio'],
+  home_nursing: ['home', 'nursing'], elderly_care: ['home', 'elderly', 'nursing'], accident_support: ['home', 'accident', 'nursing'], nursing_assistance: ['institution'],
+  home_maid: ['home', 'maid'], housemaid_nursing: ['home', 'nursing', 'maid'],
+  baby_care: ['home', 'baby'], delivery_care: ['home', 'baby'],
+  hospital_bystander: ['hospital', 'nursing'], physiotherapy: ['home', 'physio'],
 };
 export const groupsFor = (service: string | null | undefined): Group[] => ['common', ...(BY_SERVICE[service ?? ''] ?? [])].map((k) => GROUPS[k]);
 export const allGroupKeys = Object.keys(GROUPS);
@@ -76,7 +106,7 @@ export function readNeeds(service: string | null | undefined, form: FormData, pr
     }
     const v = String(form.get(prefix + q.key) ?? '').trim();
     if (!v) continue;
-    if (q.kind === 'number') { const n = Number(v); if (Number.isFinite(n) && n >= 0 && n <= 50) out[q.key] = Math.round(n); }
+    if (q.kind === 'number') { const n = Number(v); if (Number.isFinite(n) && n >= 0 && n <= (q.max ?? 50)) out[q.key] = Math.round(n); }
     else if (q.kind === 'date') { if (/^\d{4}-\d{2}-\d{2}$/.test(v)) out[q.key] = v; }
     else if (q.kind === 'choice' || q.kind === 'yesno') { if (v in (q.options ?? {})) out[q.key] = v; }
     else out[q.key] = v.slice(0, 200);

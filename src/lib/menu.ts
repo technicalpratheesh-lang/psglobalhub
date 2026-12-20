@@ -36,6 +36,7 @@ export const MENU: MenuSection[] = [
     { key: 'recruitment', href: '/recruitment', icon: 'user-plus', label: 'Recruitment', can: (a) => a.can('staff.approve'), kinds: care },
     { key: 'performance', href: '/performance', icon: 'trophy', label: 'Performance & incentives', can: (a) => a.can('staff.approve'), kinds: care },
     { key: 'complete', href: '/complete-details', icon: 'user-check', label: 'Complete details', can: (a) => a.can('care'), kinds: care },
+    { key: 'home_checks', href: '/home-checks', icon: 'house', label: 'Home checks', can: (a) => a.can('care') && (a.isOwner || ['entity_admin', 'branch_manager'].includes(a.user?.role ?? '')), kinds: care },
     { key: 'details_sent', href: '/details-sent', icon: 'inbox', label: 'Details sent in', can: (a) => a.can('care'), kinds: care },
     { key: 'staff_docs', href: '/staff-documents', icon: 'file-badge', label: 'Staff documents', can: (a) => a.can('care'), kinds: care },
     { key: 'feedback', href: '/feedback', icon: 'message-square-heart', label: 'Client feedback', can: (a) => a.can('care'), kinds: care },

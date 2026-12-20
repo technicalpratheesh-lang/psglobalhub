@@ -10,9 +10,19 @@ async function scopedList(app: App, table: string, cols: string, where: string, 
   return Object.fromEntries(rows.map((r) => [String(r.id), fmt(r)]));
 }
 
+/** Staff of the open business plus staff of another business linked to work here too (staff_entities). */
+async function staffWithLinked(app: App): Promise<Options> {
+  const s = app.access.scope('t');
+  const e = app.access.entityIds(), b = app.access.branchIds();
+  const linked = `t.id IN (SELECT x.staff_member_id FROM staff_entities x WHERE x.entity_id IN (${e.map(() => '?').join(',') || 'NULL'})${b ? ` AND (x.branch_id IS NULL OR x.branch_id IN (${b.map(() => '?').join(',') || 'NULL'}))` : ''})`;
+  const rows = await app.db.all<any>(`SELECT t.id, t.name, t.staff_code, t.status, t.entity_id, (SELECT code FROM entities en WHERE en.id = t.entity_id) AS ec FROM staff_members t
+    WHERE t.status != 'inactive' AND ((${s.sql}) OR ${linked}) ORDER BY t.name LIMIT 3000`, ...s.params, ...e, ...(b ?? []));
+  return Object.fromEntries(rows.map((r) => [String(r.id), `${r.name} · ${r.staff_code} · ${label(r.status)}${e.includes(r.entity_id) ? '' : ` · ${r.ec}`}`]));
+}
+
 export const Opt = {
   clients: (app: App) => scopedList(app, 'clients', 't.name, t.client_code, t.phone', `t.status IN ('active','prospect','paused')`, 't.name', (r) => `${r.name} · ${r.client_code}${r.phone ? ' · ' + r.phone : ''}`),
-  staff: (app: App) => scopedList(app, 'staff_members', 't.name, t.staff_code, t.status', `t.status != 'inactive'`, 't.name', (r) => `${r.name} · ${r.staff_code} · ${label(r.status)}`),
+  staff: (app: App) => staffWithLinked(app),
   allStaff: (app: App) => scopedList(app, 'staff_members', 't.name, t.staff_code', '1=1', 't.name', (r) => `${r.name} · ${r.staff_code}`),
   duties: (app: App) => scopedList(app, 'assignments', 't.duty_code', '1=1', 't.id DESC', (r) => r.duty_code),
   enquiries: (app: App) => scopedList(app, 'enquiries', 't.enquiry_code, t.name', '1=1', 't.id DESC', (r) => `${r.enquiry_code} · ${r.name}`),

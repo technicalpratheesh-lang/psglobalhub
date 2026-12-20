@@ -102,7 +102,13 @@ const BOOT = raw(`<style>html.psg-boot body{overflow:hidden}html.psg-boot::befor
 const OWN_BRAND = ['nurse', 'staff', 'field_coordinator', 'client'];
 export function ownBrand(app: App) {
   const u: any = app.user;
-  if (!u || !OWN_BRAND.includes(u.role)) return null;
+  if (!u) return null;
+  // office users: the open business's logo everywhere; the owner's side-by-side /group page keeps PSGlobalHub
+  if (!OWN_BRAND.includes(u.role)) {
+    const path = (() => { try { return new URL(app.c!.req.url).pathname; } catch { return ''; } })();
+    const ws: any = app.access.workspace;
+    return ws && !path.startsWith('/group') ? entLogos(ws) : null;
+  }
   const e = app.access.allEntities.find((x: any) => x.id === u.entity_id) ?? app.access.entities.find((x: any) => x.id === u.entity_id) ?? app.access.entities[0];
   return e ? entLogos(e) : null;
 }
@@ -361,7 +367,12 @@ export function MobileLayout({ app, title, children, scripts }: { app: App; titl
       <body class="min-h-screen bg-slate-100 pb-10">
         <header class="brand-bar sticky top-0 z-20 flex items-center gap-3 px-4 py-3 text-white shadow">
           <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white p-1"><img src={ownBrand(app)?.mark ?? '/brand/logo-mark.webp'} alt="" class="h-full w-full object-contain" /></span>
-          <div class="min-w-0 leading-tight"><div class="truncate font-semibold">{u.name}</div><div class="text-xs text-sky-100">{t(ROLES[u.role] ?? u.role)}</div></div>
+          <div class="min-w-0 leading-tight"><div class="truncate font-semibold">{u.name}</div>
+            {app.access.roles.length > 1 ? (
+              <form method="post" action="/scope" class="mt-0.5"><select name="entity_id" onchange="this.form.submit()" class="max-w-[11rem] truncate rounded bg-white/15 px-1 py-0.5 text-xs text-white" aria-label={t('Business')}>
+                {app.access.roles.map((r) => { const e = app.access.allEntities.find((x) => x.id === r.entity_id); return e ? <option value={e.id} selected={app.access.workspace?.id === e.id} class="text-slate-800">{e.name} · {t(ROLES[r.role] ?? r.role)}</option> : null; })}
+              </select></form>
+            ) : <div class="text-xs text-sky-100">{t(ROLES[u.role] ?? u.role)}</div>}</div>
           <div class="ml-auto flex items-center gap-1">
             <LangSwitch app={app} dark />
             <ThemeToggle dark />

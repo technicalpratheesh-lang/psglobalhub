@@ -107,6 +107,8 @@ export async function canReachClient(app: App, clientId: number): Promise<any | 
     return ok ? c : null;
   }
   if (u.role === 'client') return c.user_id === u.id ? c : null; // a family sees only its own client record
+  // a home check sent to this person opens the client's forms to them
+  if (await app.db.value(`SELECT id FROM home_checks WHERE client_id = ? AND assigned_user_id = ? AND status IN ('assigned','sent_back','submitted') LIMIT 1`, c.id, u.id)) return c;
   if (u.role === 'field_coordinator') return app.access.allBranches.some((b) => b.id === c.branch_id) ? c : null;
   // internal staff visit any customer of their own business
   if (u.role === 'staff') return u.entity_id === c.entity_id ? c : null;

@@ -1,4 +1,6 @@
 // Phone staff app home for nurses, internal staff and coordinators (installable to the home screen).
+import { NeedsSummary } from '../views/careneeds';
+import { parseNeeds } from '../lib/careneeds';
 import { raw } from 'hono/html';
 import { router, auth, form, num, str } from './_shared';
 import { mobile } from '../lib/render';
@@ -32,6 +34,8 @@ r.get('/field', auth, async (c) => {
   const month = internal ? summarise(await monthDays(app, st, today())) : null;
   const reportedToday = duty ? await app.db.value(`SELECT id FROM patient_visits WHERE user_id = ? AND client_id = ? AND visit_at >= ? LIMIT 1`, u.id, duty.client_id, today()) : 1;
   const updates = await app.db.all(`SELECT * FROM alerts WHERE user_id = ? AND created_at >= ? ORDER BY id DESC LIMIT 5`, u.id, nowUtc(new Date(Date.now() - 14 * 86400_000)));
+  const checks = await app.db.all<any>(`SELECT h.*, c.name AS client_name, c.location, c.phone AS client_phone, c.address, c.lat, c.lng FROM home_checks h JOIN clients c ON c.id = h.client_id
+    WHERE h.assigned_user_id = ? AND h.status IN ('assigned','sent_back') ORDER BY COALESCE(h.due_on, '9999'), h.id LIMIT 20`, u.id);
   const gps = (extra = '') => <><input type="hidden" name="lat" /><input type="hidden" name="lng" />{extra ? <input type="hidden" name="accuracy" /> : null}</>;
   const Tile = ({ href, icon, text, sub }: { href: string; icon: string; text: string; sub?: string }) => (
     <a href={href} class="card flex items-center gap-3 p-3 active:scale-[.98]"><span class="grid h-10 w-10 place-items-center rounded-xl bg-teal-50 text-teal-700"><i data-lucide={icon} class="h-5 w-5"></i></span><span class="min-w-0"><span class="block text-sm font-semibold">{t(text)}</span>{sub ? <span class="block text-xs text-slate-500">{sub}</span> : null}</span></a>
@@ -50,6 +54,23 @@ r.get('/field', auth, async (c) => {
       {st?.approval === 'approved' && st.staff_type === 'nurse' && !st.agreement_accepted_at ? <a href="/me/agreement" class="card block border-teal-400 bg-teal-50 p-4"><div class="font-semibold text-teal-900">{t('You are approved! Accept the staff agreement to confirm joining')}</div><div class="text-xs text-teal-800">ജോലി കരാർ അംഗീകരിക്കുക →</div></a> : null}
       {st?.approval === 'rejected' ? <div class="card p-4 text-sm text-rose-700">{t('Your registration was not accepted. Contact the office.')}</div> : null}
 
+      {checks.length ? (
+        <div class="card border-teal-300 p-4">
+          <div class="mb-2 font-semibold">{t('Home checks to do')} <span class="rounded-full bg-teal-600 px-2 text-xs text-white">{checks.length}</span></div>
+          {checks.map((h: any) => (
+            <div class="border-t border-slate-100 py-2 text-sm first:border-0">
+              <div class="flex items-center gap-2"><b>{h.client_name}</b>{h.status === 'sent_back' ? <span class="rounded bg-amber-100 px-1.5 text-[11px] text-amber-800">{t('sent back')}</span> : null}{h.due_on ? <span class={`ml-auto text-xs ${h.due_on < today() ? 'text-rose-600' : 'text-slate-500'}`}>{t('by')} {dmy(h.due_on)}</span> : null}</div>
+              <div class="text-xs text-slate-500">{[h.location, h.address].filter(Boolean).join(' · ')}</div>
+              {h.instructions || h.verify_note ? <div class="text-xs text-amber-800">{h.verify_note ?? h.instructions}</div> : null}
+              <div class="mt-1 flex gap-2">
+                <a class="btn btn-p !py-1 text-xs" href={`/care/assess/new?client_id=${h.client_id}`}>{t('Fill the assessment')}</a>
+                {h.client_phone ? <a class="btn btn-g !py-1 text-xs" href={`tel:${h.client_phone}`}>{t('Call')}</a> : null}
+                {h.lat != null ? <a class="btn btn-g !py-1 text-xs" href={`https://www.google.com/maps/dir/?api=1&destination=${h.lat},${h.lng}`} target="_blank" rel="noopener">{t('Directions')}</a> : null}
+              </div>
+            </div>
+          ))}
+        </div>) : null}
+
       {updates.length ? (
         <div class="card p-4"><div class="mb-1 text-xs uppercase tracking-wide text-slate-500">{t('Updates')}</div>
           {updates.map((a) => <a href={a.url ?? '#'} class="block border-t border-slate-100 py-2 text-sm first:border-0">{a.title}<span class="block text-xs text-slate-400">{dmy(a.created_at, true)}</span></a>)}
@@ -62,6 +83,7 @@ r.get('/field', auth, async (c) => {
           <div class="text-sm text-slate-600">{duty.patient_name ? `${t('Patient')}: ${duty.patient_name} · ` : ''}{duty.client_location}</div>
           <div class="mt-1 text-xs text-slate-500">{duty.duty_code} · {label(duty.shift)} · {t('since {d}', { d: dmy(duty.start_date) })}</div>
           {duty.client_lat ? <a class="mt-1 inline-block text-sm text-teal-700 underline" href={`https://www.google.com/maps/dir/?api=1&destination=${duty.client_lat},${duty.client_lng}`}>{t('Directions')}</a> : null}
+          {duty.care_json && duty.care_json !== '{}' ? <details class="mt-2 text-sm"><summary class="cursor-pointer text-slate-600">{t('Job details for this duty')}</summary><div class="mt-2"><NeedsSummary service={duty.service_type} answers={parseNeeds(duty.care_json)} /></div></details> : null}
           {duty.scope ? <details class="mt-2 text-sm"><summary class="cursor-pointer text-slate-600">{t('Duty scope')}</summary><p class="mt-1 whitespace-pre-line">{duty.scope}</p></details> : null}
           <div class="mt-4 grid grid-cols-2 gap-3">
             <form method="post" action="/field/check-in" class="gps-form">{gps('acc')}

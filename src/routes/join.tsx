@@ -38,7 +38,7 @@ function JoinForm({ ents, brs, v = {}, errors = [] }: { ents: any[]; brs: any[];
           <L en="Nearest office" ml="അടുത്തുള്ള ഓഫീസ്" req><select name="branch_id" class="inp" required>{brs.map((b) => <option value={b.id} x-show={`ent=='${b.entity_id}'`} selected={String(b.id) === v.branch_id}>{b.name}</option>)}</select></L>
           <L en="Full name" ml="മുഴുവൻ പേര്" req><input name="name" value={v.name ?? ''} required maxlength={100} class="inp" /></L>
           <L en="Mobile number (your login)" ml="മൊബൈൽ നമ്പർ (ലോഗിൻ)" req><input name="phone" value={v.phone ?? ''} required inputmode="numeric" pattern="[0-9 +]{10,14}" class="inp" placeholder="98xxxxxxxx" /></L>
-          <L en="Gender" ml="ലിംഗം" req><select name="gender" class="inp" required><option value="">—</option>{[['female', 'Female / സ്ത്രീ'], ['male', 'Male / പുരുഷൻ'], ['other', 'Other']].map(([k, l]) => <option value={k} selected={v.gender === k}>{l}</option>)}</select></L>
+          <L en="Gender" ml="ലിംഗം"><select name="gender" class="inp"><option value="">—</option>{[['female', 'Female / സ്ത്രീ'], ['male', 'Male / പുരുഷൻ'], ['other', 'Other']].map(([k, l]) => <option value={k} selected={v.gender === k}>{l}</option>)}</select></L>
           <L en="Date of birth" ml="ജനനത്തീയതി"><input type="date" name="dob" value={v.dob ?? ''} max={today()} class="inp" /></L>
           <L en="I am a" ml="തസ്തിക" req><select name="designation" class="inp" required>{DESIGNATIONS.map((d) => <option selected={v.designation === d}>{d}</option>)}</select></L>
           <L en="Main service" ml="പ്രധാന സേവനം"><select name="service_type" class="inp"><option value="">—</option>{Object.entries(SERVICE_TYPES).map(([k, l]) => <option value={k} selected={v.service_type === k}>{l}</option>)}</select></L>
@@ -47,21 +47,21 @@ function JoinForm({ ents, brs, v = {}, errors = [] }: { ents: any[]; brs: any[];
         </div>
         <L en="Skills" ml="കഴിവുകൾ (ഉദാ: കത്തീറ്റർ കെയർ, ട്യൂബ് ഫീഡിങ്, ബെഡ്സോർ കെയർ)"><textarea name="skills" rows={2} maxlength={600} class="inp">{v.skills ?? ''}</textarea></L>
         <div class="grid gap-4 sm:grid-cols-2">
-          <L en="Address" ml="വിലാസം" req><textarea name="address" rows={2} required maxlength={400} class="inp">{v.address ?? ''}</textarea></L>
+          <L en="Address" ml="വിലാസം"><textarea name="address" rows={2} maxlength={400} class="inp">{v.address ?? ''}</textarea></L>
           <div class="space-y-4">
-            <L en="Home area / place" ml="സ്ഥലം" req><input name="home_area" value={v.home_area ?? ''} required maxlength={80} class="inp" /></L>
+            <L en="Home area / place" ml="സ്ഥലം"><input name="home_area" value={v.home_area ?? ''} maxlength={80} class="inp" /></L>
             <L en="District" ml="ജില്ല"><input name="district" value={v.district ?? ''} maxlength={60} class="inp" /></L>
           </div>
         </div>
         <fieldset class="rounded-xl border border-slate-200 p-4">
           <legend class="px-1 text-sm font-semibold">{t('Proof of identity')} · തിരിച്ചറിയൽ രേഖ</legend>
           <div class="grid gap-4 sm:grid-cols-2">
-            <L en="ID proof type" ml="രേഖയുടെ തരം" req><select name="id_proof_type" class="inp" required>{Object.entries(ID_PROOF_TYPES).map(([k, l]) => <option value={k} selected={(v.id_proof_type ?? 'aadhaar') === k}>{l}</option>)}</select></L>
-            <L en="ID number — last 4 digits only" ml="അവസാന 4 അക്കങ്ങൾ മാത്രം" req><input name="id_proof_last4" value={v.id_proof_last4 ?? ''} required maxlength={24} class="inp" placeholder="e.g. 4821" /></L>
+            <L en="ID proof type" ml="രേഖയുടെ തരം"><select name="id_proof_type" class="inp"><option value="">—</option>{Object.entries(ID_PROOF_TYPES).map(([k, l]) => <option value={k} selected={v.id_proof_type === k}>{l}</option>)}</select></L>
+            <L en="ID number — last 4 digits only" ml="അവസാന 4 അക്കങ്ങൾ മാത്രം"><input name="id_proof_last4" value={v.id_proof_last4 ?? ''} maxlength={24} class="inp" placeholder="e.g. 4821" /></L>
           </div>
           <p class="mt-2 text-xs text-slate-500">{t('Only the last 4 digits are kept. Never type the full Aadhaar number.')}</p>
           <div class="mt-3 grid gap-4 sm:grid-cols-2">
-            <L en="ID proof photo / PDF" ml="രേഖയുടെ ഫോട്ടോ / PDF" req><input type="file" name="id_file" accept="image/*,application/pdf" required class="inp" /></L>
+            <L en="ID proof photo / PDF" ml="രേഖയുടെ ഫോട്ടോ / PDF"><input type="file" name="id_file" accept="image/*,application/pdf" class="inp" /></L>
             <L en="Your photo" ml="നിങ്ങളുടെ ഫോട്ടോ"><input type="file" name="photo" accept="image/*" capture="user" class="inp" /></L>
             <L en="Nursing / caregiver certificate" ml="നഴ്‌സിങ് / കെയർഗിവർ സർട്ടിഫിക്കറ്റ്"><input type="file" name="cert_file" accept="image/*,application/pdf" class="inp" /></L>
           </div>
@@ -69,7 +69,7 @@ function JoinForm({ ents, brs, v = {}, errors = [] }: { ents: any[]; brs: any[];
         <fieldset class="rounded-xl border border-slate-200 p-4">
           <legend class="px-1 text-sm font-semibold">{t('A few quick questions')} · ചില ചോദ്യങ്ങൾ</legend>
           <div class="grid gap-4 sm:grid-cols-2">
-            {SCREENING.map(([k, q, opts]) => <L en={q} ml="" req><select name={`q_${k}`} class="inp" required><option value="">—</option>{opts.map((o) => <option selected={v[`q_${k}`] === o}>{o}</option>)}</select></L>)}
+            {SCREENING.map(([k, q, opts]) => <L en={q} ml=""><select name={`q_${k}`} class="inp"><option value="">—</option>{opts.map((o) => <option selected={v[`q_${k}`] === o}>{o}</option>)}</select></L>)}
           </div>
         </fieldset>
         <L en="Referred by a staff member? Their mobile number" ml="ഞങ്ങളുടെ സ്റ്റാഫ് പരിചയപ്പെടുത്തിയതാണോ? അവരുടെ മൊബൈൽ"><input name="ref_phone" value={v.ref_phone ?? ''} inputmode="numeric" maxlength={14} class="inp" /></L>
@@ -170,23 +170,21 @@ r.post('/join', async (c) => {
   else if (await app.db.value('SELECT id FROM users WHERE phone = ?', phone)) errors.push('This mobile number already has a login. Sign in, or use "Forgot password" with the office.');
   const quick = phone ? await app.db.first<any>('SELECT * FROM staff_members WHERE phone = ?', phone) : null;
   if (quick && (quick.user_id || !quick.recruit_stage)) errors.push('This mobile number is already registered with the office. Ask the office to create your login.');
-  if (!['female', 'male', 'other'].includes(s('gender') ?? '')) errors.push('Choose your gender.');
+  // only the basics are required (business, office, name, mobile, password); the rest can be given later or by the office
+  if (s('gender') && !['female', 'male', 'other'].includes(s('gender')!)) errors.push('Choose your gender.');
   const dob = s('dob');
   if (dob && (!/^\d{4}-\d{2}-\d{2}$/.test(dob) || dob > today())) errors.push('Date of birth is not valid.');
-  if (!s('address') || !s('home_area')) errors.push('Enter your address and home area.');
-  const idType = s('id_proof_type') ?? '';
-  if (!(idType in ID_PROOF_TYPES)) errors.push('Choose the ID proof type.');
+  const idType = s('id_proof_type') && s('id_proof_type')! in ID_PROOF_TYPES ? s('id_proof_type') : null;
   const last4 = idLast4(s('id_proof_last4'));
-  if (!last4) errors.push('ID number: enter the last 4 digits.');
+  if (s('id_proof_last4') && !last4) errors.push('ID number: enter the last 4 digits.');
   const idFile: any = f.get('id_file');
-  if (!(idFile instanceof File) || idFile.size === 0) errors.push('Upload a photo or PDF of your ID proof.');
   const pw = String(f.get('password') ?? '');
   if (pw.length < 8 || pw !== f.get('confirm')) errors.push('Passwords must match and be at least 8 characters.');
   if (!f.get('consent')) errors.push('Tick the box to confirm your details.');
   const exp = s('experience_years') ? Number(s('experience_years')) : null;
   if (exp !== null && (!Number.isInteger(exp) || exp < 0 || exp > 60)) errors.push('Experience must be a whole number of years.');
   const screening: Record<string, string> = {};
-  for (const [k, , opts] of SCREENING) { const a = s(`q_${k}`); if (!a || !opts.includes(a)) errors.push('Answer the quick questions.'); else screening[k] = a; }
+  for (const [k, , opts] of SCREENING) { const a = s(`q_${k}`); if (a && opts.includes(a)) screening[k] = a; }
   if (errors.length) return again([...new Set(errors)]);
 
   // files first: a wrong file type stops the sign-up before anything is saved
@@ -207,7 +205,7 @@ r.post('/join', async (c) => {
     entity_id: ent.id, branch_id: br.id, user_id: uid, name, phone, gender: s('gender'), dob,
     designation: s('designation', 60) ?? 'Home Nurse', service_type: s('service_type') && s('service_type')! in SERVICE_TYPES ? s('service_type') : null,
     experience_years: exp, languages: s('languages', 100), skills: s('skills', 600), address: s('address', 400), home_area: s('home_area', 80), district: s('district', 60), state: 'Kerala',
-    id_proof_type: idType, id_proof_last4: last4, aadhaar_key: idKey, photo_key: photoKey, employment: 'temporary', staff_type: 'nurse',
+    id_proof_type: idType, id_proof_last4: last4 || null, aadhaar_key: idKey, photo_key: photoKey, employment: 'temporary', staff_type: 'nurse',
     approval: 'pending', status: 'inactive', verification: 'pending', signup_at: app.now(),
     recruit_stage: 'screening', screening_json: JSON.stringify(screening), qualification: screening.qualification ?? null, source: quick?.source ?? (src && /^[a-z_]+$/.test(src) ? src : 'website'),
   };
