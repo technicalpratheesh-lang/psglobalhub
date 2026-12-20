@@ -73,6 +73,11 @@ export const EXPENSE_CATEGORIES: Record<string, string> = {
   training_material: 'Training material',
   refund: 'Client / student refund',
   office_expense: 'Office expense',
+  stationery: 'Stationery & printing',
+  staff_food: 'Staff food / room food',
+  donation: 'Donation / charity',
+  external_payment: 'Paid for another business / person',
+  bank_charges: 'Bank charges',
   tax: 'Tax / statutory',
   inter_entity_out: 'Inter-entity transfer out',
   contra_out: 'Contra (withdrawal / transfer out)',
@@ -83,7 +88,19 @@ export const EXPENSE_CATEGORIES: Record<string, string> = {
 export const ALL_CATEGORIES = { ...INCOME_CATEGORIES, ...EXPENSE_CATEGORIES };
 
 /** Balance movements only — excluded from profit & loss */
-export const NON_PL_CATEGORIES = ['inter_entity_in', 'inter_entity_out', 'contra_in', 'contra_out', 'loan_received', 'loan_repayment', 'staff_advance', 'advance_recovery'];
+export const NON_PL_CATEGORIES = ['inter_entity_in', 'inter_entity_out', 'contra_in', 'contra_out', 'loan_received', 'loan_repayment', 'staff_advance', 'advance_recovery', 'external_payment'];
+
+/** Expenses tab groups (Finance → Expenses). `counted: false` = shown separately, not part of the day's expense. */
+export const EXPENSE_GROUPS: { key: string; label: string; icon: string; color: string; cats: string[]; counted: boolean; staff?: boolean }[] = [
+  { key: 'office', label: 'Office expenses', icon: 'building-2', color: '#0284c7', cats: ['office_expense', 'rent', 'utilities', 'stationery'], counted: true },
+  { key: 'food', label: 'Staff food', icon: 'utensils', color: '#ea580c', cats: ['staff_food'], counted: true },
+  { key: 'travel', label: 'Travel', icon: 'bus', color: '#7c3aed', cats: ['travel', 'field_allowance'], counted: true },
+  { key: 'donation', label: 'Donations', icon: 'heart-handshake', color: '#db2777', cats: ['donation'], counted: true },
+  { key: 'other', label: 'Other expenses', icon: 'receipt', color: '#64748b', cats: ['other_expense', 'refund', 'marketing', 'tax', 'training_material', 'bank_charges', 'loan_repayment'], counted: true },
+  { key: 'staff', label: 'Staff payments', icon: 'users', color: '#059669', cats: ['staff_salary', 'faculty_salary', 'office_salary', 'staff_advance', 'staff_incentive'], counted: true, staff: true },
+  { key: 'external', label: 'Other entity / external payments', icon: 'hand-coins', color: '#b45309', cats: ['external_payment', 'inter_entity_out'], counted: false },
+  { key: 'transfer', label: 'Bank transfers', icon: 'arrow-left-right', color: '#475569', cats: ['contra_out'], counted: false },
+];
 
 export const FIELD_ALLOWANCE = { perDay: 300, perVisit: 250 };
 

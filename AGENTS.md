@@ -234,3 +234,11 @@ Stay under the free plan's 5M rows/day. Use `cached()` from `src/lib/cache.ts` f
 - Mobile bottom nav for `client`: Home · Reports · Activity · Payments.
 - New DearCare Services / Academy logos: `ent-dcs.webp`, `ent-dca.webp` (colour), `logo-dcs-white.webp`, `logo-dca-white.webp`; brand teal #015962 with orange #f7941d (DCS) / green #5fae2e (DCA). SW cache psg-v7.
 - Test: `tests/customer_test.py` (20 checks).
+
+## Expenses tab (migration 0022)
+- `/expenses` (`src/routes/expenses.tsx`, permission `finance`): payments out of the open business by group (`EXPENSE_GROUPS` in config.ts). Presets today / yesterday / last 7 days / this month / custom range; filters account, mode, status, search; group chips with totals; day-by-day table for a range; CSV (`?format=csv`) and print.
+- Counted as expense: office (office_expense, rent, utilities, stationery), staff food, travel (+ field_allowance), donations, other (other_expense, refund, marketing, tax, training_material, bank_charges, loan_repayment). Staff payments (salaries, advances, incentives) are a group that is off by default (`?staff=1`).
+- Shown separately, not counted: **external** (`external_payment` + `inter_entity_out`) and **bank transfers** (`contra_out`). `external_payment` is in NON_PL_CATEGORIES (out of P&L) and needs `transactions.paid_for` (form validation).
+- New categories: stationery, staff_food, donation, external_payment, bank_charges. The Daybook importer's `expenseCategory()` maps food / donation / stationery / bank charge keywords.
+- `/expenses/reclassify` (`finance.approve`): suggests a better category for old office_expense / other_expense entries from payee + note; only ticked rows change; each change is audited; `bumpLedger` after.
+- Test: `tests/expenses_test.py` (29 checks).

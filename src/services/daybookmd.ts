@@ -37,6 +37,10 @@ export function daybookMdRows(text: string): Record<string, string>[] | null {
 /** Office-expense category from the payee and notes. */
 export function expenseCategory(payee: string, notes: string): string {
   const s = `${payee} ${notes}`.toLowerCase();
+  if (/donation|charity|temple|church|mosque|masjid|sponsor|സംഭാവന/.test(s)) return 'donation';
+  if (/\bfood\b|room food|meals?\b|tea\b|snacks?|breakfast|lunch|dinner|ഭക്ഷണം/.test(s)) return 'staff_food';
+  if (/stationery|printing|print out|xerox|photocopy|\bpen\b|paper/.test(s)) return 'stationery';
+  if (/bank charge|sms charge|service charge/.test(s)) return 'bank_charges';
   if (/kseb|electric|bsnl|landline|recharge|internet|telephone|phone bill|water bill/.test(s)) return 'utilities';
   if (/\brent\b/.test(s)) return 'rent';
   if (/ksfe|kuri|chit|\bloan\b|കടം|borrow/.test(s)) return 'loan_repayment';

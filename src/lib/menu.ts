@@ -70,6 +70,7 @@ export const MENU: MenuSection[] = [
     { key: 'service_list', href: '/invoices/services', icon: 'list', label: 'Service list & rates', can: (a) => a.can('finance') || a.can('care'), kinds: care },
     { key: 'invoices', href: '/m/invoices', icon: 'file-text', label: 'Client invoices', can: (a) => a.can('finance') || a.can('care'), kinds: care },
     { key: 'accounts', href: '/m/accounts', icon: 'landmark', label: 'Cash & bank', can: (a) => a.can('finance') },
+    { key: 'expenses', href: '/expenses', icon: 'wallet', label: 'Expenses', can: (a) => a.can('finance') },
     { key: 'reconcile', href: '/reconcile', icon: 'scale', label: 'Bank & cash reconciliation', can: (a) => a.can('finance') },
     { key: 'fin_controls', href: '/finance/controls', icon: 'shield-check', label: 'Approval controls', can: owner },
   ] },

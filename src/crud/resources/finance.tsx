@@ -86,6 +86,7 @@ export const transactions = resource({
     F.select('mode', 'Mode', { cash: 'Cash', upi: 'UPI / GPay', neft: 'NEFT / IMPS', cheque: 'Cheque', card: 'Card' }),
     F.text('reference', 'Reference / UTR'),
     F.text('party_name', 'Received from / paid to'),
+    F.text('paid_for', 'Paid for (other business / person)', { maxLength: 100, placeholder: 'e.g. DearCare Services, Owner — personal', help: 'Only for “Paid for another business / person”: who this money was spent for.' }),
     F.select('party_type', 'Party type', enumOptions(['client', 'staff', 'student', 'faculty', 'vendor', 'other'])),
     F.select('batch_id', 'Academy batch (for batch P&L)', Opt.batches),
     F.textarea('description', 'Narration'),
@@ -128,6 +129,8 @@ export const transactions = resource({
     const acc = await app.db.find('accounts', d.account_id);
     if (!acc || acc.entity_id !== d.entity_id) throw new UserError('This account belongs to a different entity. Pick an account of the same entity as the branch.');
     if ((d.category in INCOME_CATEGORIES) !== (d.direction === 'in')) throw new UserError('Category does not match receipt/payment type.');
+    if (d.category === 'external_payment' && !String(d.paid_for ?? '').trim()) throw new UserError('Say who this was paid for (another business or person) in “Paid for”.');
+    if (d.category !== 'external_payment' && d.category !== 'inter_entity_out') d.paid_for = d.paid_for || null;
     d.amount = round2(d.amount);
     const split = round2(Number(form.get('split_amount') ?? 0) || 0);
     if (!rec && split > 0) {
