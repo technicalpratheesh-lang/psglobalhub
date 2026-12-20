@@ -162,6 +162,15 @@ r.get('/me', auth, async (c) => {
         <div><div class="text-lg font-semibold">{st.name}</div><div class="text-sm text-slate-500">{st.staff_code} · {st.designation}</div>
           <div class="mt-1 flex flex-wrap gap-1"><Badge v={st.approval === 'pending' ? 'awaiting approval' : st.approval} tone={st.approval === 'approved' ? 'green' : st.approval === 'pending' ? 'amber' : 'red'} /><Badge v={st.verification === 'verified' ? 'verified' : 'documents pending'} tone={st.verification === 'verified' ? 'green' : 'amber'} /></div></div>
       </div>
+      <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {[['/me/work', 'calendar-days', 'My duties & attendance'], ['/me/pay', 'wallet', 'My pay & slips'], ['/me/reviews', 'star', 'My reviews'], ['/me/agreement', 'file-signature', st.agreement_accepted_at ? 'Staff agreement' : 'Accept agreement']].map(([h, i, l]) =>
+          <a href={h} class="card flex flex-col items-center gap-1 p-3 text-center text-sm font-medium"><i data-lucide={i} class="h-5 w-5 text-teal-700"></i>{t(l)}</a>)}
+      </div>
+      {st.approval === 'approved' && st.status !== 'on_duty' ? (
+        <form method="post" action="/me/availability" class="card flex items-center gap-2 p-4">
+          <div class="flex-1"><div class="font-semibold">{t('Availability')} · ലഭ്യത</div><div class="text-sm text-slate-500">{st.status === 'leave' ? t('You are on leave — no duties are offered.') : t('You are available for new duties.')}</div></div>
+          <button name="status" value={st.status === 'leave' ? 'available' : 'leave'} class={`btn ${st.status === 'leave' ? 'btn-p' : 'btn-g'}`}>{st.status === 'leave' ? t('I am available') : t('Mark me on leave')}</button>
+        </form>) : st.status === 'on_duty' ? <div class="card p-4 text-sm"><b>{t('Availability')}:</b> {t('On duty')}</div> : null}
       <form method="post" action="/me" class="card space-y-3 p-4">
         <div class="font-semibold">{t('My details')} · എന്റെ വിവരങ്ങൾ</div>
         <div class="text-sm text-slate-500">{t('Mobile')}: {st.phone} · {t('ID')}: {st.id_proof_type ? label(st.id_proof_type) : '—'} {st.id_proof_last4 ? `••••${st.id_proof_last4}` : ''}</div>
@@ -178,7 +187,7 @@ r.get('/me', auth, async (c) => {
         <select name="doc_type" class="inp" required>{Object.entries(STAFF_DOC_TYPES).map(([k, [l]]) => <option value={k}>{t(l)}</option>)}</select>
         <input type="file" name="file" accept="image/*,application/pdf" required class="inp" />
         <button class="btn btn-g w-full">{t('Upload for verification')}</button>
-        <table class="tbl w-full">{docs.map((d) => <tr><td>{t(STAFF_DOC_TYPES[d.doc_type]?.[0] ?? d.doc_type)}</td><td class="text-xs text-slate-500">{dmy(d.created_at)}</td><td><Badge v={d.status === 'rejected' ? 'rejected' : 'uploaded'} tone={d.status === 'rejected' ? 'red' : 'slate'} /></td></tr>)}</table>
+        <table class="tbl w-full">{docs.map((d) => <tr><td>{t(STAFF_DOC_TYPES[d.doc_type]?.[0] ?? d.doc_type)}</td><td class="text-xs text-slate-500">{dmy(d.created_at)}{d.expires_on ? <div class={d.expires_on <= addDays(today(), 30) ? 'text-rose-600' : ''}>{t('expires')} {dmy(d.expires_on)}</div> : null}</td><td><Badge v={d.status === 'rejected' ? 'rejected' : 'uploaded'} tone={d.status === 'rejected' ? 'red' : 'slate'} /></td></tr>)}</table>
       </form>
     </>
   ));

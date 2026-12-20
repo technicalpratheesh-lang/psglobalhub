@@ -1,0 +1,33 @@
+# Testing copy of PSGlobalHub — separate Worker, database and file bucket. Deployed by .github/workflows/staging.yml
+# from the "staging" branch. STAGING_DATABASE_ID is filled in by the workflow. No scheduled jobs here, so no
+# reminders or messages are created from test data.
+name = "psglobalhub-staging"
+main = "src/index.tsx"
+compatibility_date = "2024-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "carehub-staging"
+database_id = "STAGING_DATABASE_ID"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "carehub-files-staging"
+
+[vars]
+APP_NAME = "PSGlobalHub (TEST)"
+APP_TAGLINE = "Testing environment — not live data"
+SITE_URL = "https://dearcare-academy.psglobalhub.workers.dev"
+TIMEZONE = "Asia/Kolkata"
+GEOFENCE_METERS = "300"
+PING_SECONDS = "30"
+ALLOW_DEMO = "true"
+
+[observability]
+enabled = true

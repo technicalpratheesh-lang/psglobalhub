@@ -202,6 +202,8 @@ r.get('/open-duties/:id{[0-9]+}', need('care'), async (c) => {
       (SELECT COUNT(*) FROM staff_documents d WHERE d.staff_member_id = s.id AND d.status = 'valid') AS docs
     FROM duty_applications x JOIN staff_members s ON s.id = x.staff_member_id WHERE x.open_duty_id = ? ORDER BY x.status = 'applied' DESC, x.id`, o.id);
   const approver = app.can('staff.approve');
+  const pool = o.status === 'open' ? await app.db.all<any>(`SELECT s.id, s.name, s.staff_code, s.home_area FROM staff_members s WHERE s.entity_id = ? AND s.approval = 'approved' AND s.status = 'available' AND s.staff_type = 'nurse'
+    AND s.id NOT IN (SELECT staff_member_id FROM duty_applications WHERE open_duty_id = ?) ORDER BY s.name LIMIT 300`, o.entity_id, o.id) : [];
   return page(app, o.ref_no, (
     <div class="space-y-4">
       <div class="card p-5">
@@ -223,6 +225,11 @@ r.get('/open-duties/:id{[0-9]+}', need('care'), async (c) => {
               <td class="whitespace-nowrap text-right">{approver && x.status === 'applied' && o.status === 'open' ? <><PostButton action={`/staff-approvals/application/${x.id}/approve`} text="Give duty" style="p" confirm="Give this duty to this nurse?" cls="!py-1.5 text-sm" /> <PostButton action={`/staff-approvals/application/${x.id}/reject`} text="Reject" style="g" cls="!py-1.5 text-sm" /></> : null}</td></tr>); })
             : <Empty cols={6} text="No one has applied yet." />}
         </tbody></table>
+        {pool.length ? <form method="post" action={`/open-duties/${o.id}/offer`} class="flex flex-wrap items-center gap-2 border-t border-slate-100 p-4">
+          <span class="text-sm font-medium">{t('Offer directly to an available nurse')}</span>
+          <select name="staff_member_id" class="inp !w-auto">{pool.map((x) => <option value={x.id}>{x.name} · {x.staff_code}{x.home_area ? ` · ${x.home_area}` : ''}</option>)}</select>
+          <button class="btn btn-g">{t('Send offer')}</button><span class="text-xs text-slate-500">{t('She accepts or declines in the app; an accepted offer appears above as an application to confirm.')}</span>
+        </form> : null}
       </Card>
     </div>
   ));

@@ -57,6 +57,13 @@ r.get('/app', auth, async (c) => {
   if (canCare && clashes) tiles.unshift(['/duty-review', 'copy-x', 'Duty review', clashes, 'amber']);
   if (canCare || fin) tiles.push(['/staff-bills', 'receipt', 'Staff bills', billsToVerify || null, 'amber']);
   if (apr) tiles.push(['/staff-approvals', 'user-round-check', 'Staff approvals', approvals || null, 'amber']);
+  if (canCare || fin) {
+    const row = await app.db.first<any>(`SELECT (SELECT COUNT(*) FROM messages t WHERE t.status = 'pending' AND ${s.sql}) AS msgs,
+      (SELECT COUNT(*) FROM client_reviews t WHERE t.status = 'open' AND ${s.sql}) AS low`, ...s.params, ...s.params).catch(() => null);
+    tiles.push(['/messages', 'send', 'Messages to send', Number(row?.msgs) || null, 'amber']);
+    if (canCare) tiles.push(['/feedback', 'message-square-heart', 'Client feedback', Number(row?.low) || null, 'rose']);
+  }
+  if (apr) tiles.push(['/recruitment', 'user-plus', 'Recruitment', null, 'slate']);
   if (mine) tiles.push(['/worklog', 'clipboard-pen', 'My daily work', null, 'teal']);
   if (fin) tiles.push(['/m/transactions/new?direction=in', 'arrow-down-left', 'New receipt', null, 'emerald'], ['/m/transactions/new?direction=out', 'arrow-up-right', 'New payment', null, 'rose'],
     ['/m/transactions', 'receipt-indian-rupee', 'Day book', null, 'slate'], ['/finance/approvals', 'badge-check', 'Approvals', drafts || null, 'amber']);

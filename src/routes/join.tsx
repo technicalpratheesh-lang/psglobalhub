@@ -6,6 +6,7 @@ import { ID_PROOF_TYPES, SERVICE_TYPES } from '../lib/config';
 import { hashPassword, recordFailure, startSession, tooManyAttempts } from '../lib/auth';
 import { phone10, today } from '../lib/util';
 import { idLast4 } from '../services/importer';
+import { SCREENING, trackReferral } from '../services/people';
 import { t } from '../i18n';
 
 const r = router();
@@ -31,6 +32,7 @@ function JoinForm({ ents, brs, v = {}, errors = [] }: { ents: any[]; brs: any[];
       {errors.length ? <div class="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{errors.map((e) => <div>{t(e)}</div>)}</div> : null}
       <form method="post" action="/join" enctype="multipart/form-data" class="card space-y-4 p-5" x-data={`{ent:'${v.entity_id ?? ents[0]?.id ?? ''}',busy:false}`} {...{ '@submit': 'busy=true' }}>
         <input type="text" name="website" class="hidden" tabindex={-1} autocomplete="off" aria-hidden="true" />
+        <input type="hidden" name="src" value={v.src ?? ''} />
         <div class="grid gap-4 sm:grid-cols-2">
           <L en="Work with" ml="ഏത് സ്ഥാപനത്തിൽ" req><select name="entity_id" class="inp" x-model="ent" required>{ents.map((e) => <option value={e.id} selected={String(e.id) === v.entity_id}>{e.name}</option>)}</select></L>
           <L en="Nearest office" ml="അടുത്തുള്ള ഓഫീസ്" req><select name="branch_id" class="inp" required>{brs.map((b) => <option value={b.id} x-show={`ent=='${b.entity_id}'`} selected={String(b.id) === v.branch_id}>{b.name}</option>)}</select></L>
@@ -64,6 +66,13 @@ function JoinForm({ ents, brs, v = {}, errors = [] }: { ents: any[]; brs: any[];
             <L en="Nursing / caregiver certificate" ml="നഴ്‌സിങ് / കെയർഗിവർ സർട്ടിഫിക്കറ്റ്"><input type="file" name="cert_file" accept="image/*,application/pdf" class="inp" /></L>
           </div>
         </fieldset>
+        <fieldset class="rounded-xl border border-slate-200 p-4">
+          <legend class="px-1 text-sm font-semibold">{t('A few quick questions')} · ചില ചോദ്യങ്ങൾ</legend>
+          <div class="grid gap-4 sm:grid-cols-2">
+            {SCREENING.map(([k, q, opts]) => <L en={q} ml="" req><select name={`q_${k}`} class="inp" required><option value="">—</option>{opts.map((o) => <option selected={v[`q_${k}`] === o}>{o}</option>)}</select></L>)}
+          </div>
+        </fieldset>
+        <L en="Referred by a staff member? Their mobile number" ml="ഞങ്ങളുടെ സ്റ്റാഫ് പരിചയപ്പെടുത്തിയതാണോ? അവരുടെ മൊബൈൽ"><input name="ref_phone" value={v.ref_phone ?? ''} inputmode="numeric" maxlength={14} class="inp" /></L>
         <div class="grid gap-4 sm:grid-cols-2">
           <L en="Password (min 8 characters)" ml="പാസ്‌വേഡ് (കുറഞ്ഞത് 8 അക്ഷരം)" req><input type="password" name="password" required minlength={8} autocomplete="new-password" class="inp" /></L>
           <L en="Repeat password" ml="പാസ്‌വേഡ് വീണ്ടും" req><input type="password" name="confirm" required minlength={8} autocomplete="new-password" class="inp" /></L>
@@ -71,6 +80,7 @@ function JoinForm({ ents, brs, v = {}, errors = [] }: { ents: any[]; brs: any[];
         <label class="flex items-start gap-2 text-sm text-slate-600"><input type="checkbox" name="consent" value="1" required class="mt-1 h-4 w-4" /> <span>{t('My details are true. The office may verify my documents and contact me.')}<span class="block text-xs">എന്റെ വിവരങ്ങൾ ശരിയാണ്; ഓഫീസിന് രേഖകൾ പരിശോധിക്കാം.</span></span></label>
         <button class="btn btn-p w-full !py-3" x-bind:disabled="busy">{t('Register')} · രജിസ്റ്റർ ചെയ്യുക</button>
         <p class="text-center text-sm"><a href="/login" class="text-teal-700 underline">{t('Already registered? Sign in')}</a></p>
+        <p class="text-center text-xs text-slate-500">{t('No time now?')} <a href={`/join/quick${v.src ? `?src=${encodeURIComponent(v.src)}` : ''}`} class="text-teal-700 underline">{t('Leave just your name and mobile')}</a> — {t('the office will call you.')}</p>
       </form>
     </div>
   );
@@ -80,7 +90,62 @@ r.get('/join', async (c) => {
   const app = c.get('app');
   if (app.user) return c.redirect('/field');
   const o = await options(app);
-  return c.html(<BarePage title={t('Register')} appName={app.env.APP_NAME} lang={app.lang}><JoinForm {...o} /></BarePage>);
+  const q = (k: string, n = 40) => String(c.req.query(k) ?? '').replace(/[^\w .+-]/g, '').slice(0, n);
+  const v: Record<string, string> = { src: q('src'), ref_phone: q('ref', 14), phone: q('phone', 14) };
+  const ent = o.ents.find((e: any) => String(e.id) === q('e')); if (ent) v.entity_id = String(ent.id);
+  return c.html(<BarePage title={t('Register')} appName={app.env.APP_NAME} lang={app.lang}><JoinForm {...o} v={v} /></BarePage>);
+});
+
+/* ---------- quick registration: name + mobile only (no login yet). The office calls and sends the full link. ---------- */
+const SOURCES = ['whatsapp', 'facebook', 'instagram', 'website', 'referral', 'walk_in', 'other'];
+r.get('/join/quick', async (c) => {
+  const app = c.get('app');
+  const o = await options(app);
+  const src = String(c.req.query('src') ?? '').replace(/\W/g, '').slice(0, 20);
+  return c.html(<BarePage title={t('Register')} appName={app.env.APP_NAME} lang={app.lang}>
+    <div class="mx-auto max-w-md p-4">
+      <form method="post" action="/join/quick" class="card space-y-3 p-5">
+        <img src="/brand/logo-mark.webp" alt="" class="h-12 w-12 rounded-xl bg-white p-1 shadow" />
+        <h1 class="text-xl font-bold">{t('Nursing jobs — quick registration')}</h1>
+        <p class="text-sm text-slate-500">പേരും മൊബൈലും മാത്രം — ഓഫീസ് നിങ്ങളെ വിളിക്കും.</p>
+        <input type="text" name="website" class="hidden" tabindex={-1} autocomplete="off" aria-hidden="true" />
+        <input type="hidden" name="src" value={src} />
+        <div x-data={`{ent:'${o.ents[0]?.id ?? ''}'}`} class="space-y-3">
+          <select name="entity_id" class="inp" required x-model="ent">{o.ents.map((e: any) => <option value={e.id}>{e.name}</option>)}</select>
+          <select name="branch_id" class="inp" required>{o.brs.map((b: any) => <option value={b.id} x-show={`ent=='${b.entity_id}'`}>{t('Nearest office')}: {b.name}</option>)}</select>
+        </div>
+        <input name="name" required maxlength={100} class="inp" placeholder={t('Full name') + ' · പേര്'} />
+        <input name="phone" required inputmode="numeric" pattern="[0-9 +]{10,14}" class="inp" placeholder={t('Mobile number') + ' · മൊബൈൽ'} />
+        <input name="home_area" maxlength={80} class="inp" placeholder={t('Your place') + ' · സ്ഥലം'} />
+        <button class="btn btn-p w-full !py-3">{t('Send')} · അയയ്ക്കുക</button>
+        <p class="text-center text-xs"><a href={`/join${src ? `?src=${src}` : ''}`} class="text-teal-700 underline">{t('Register fully now')}</a></p>
+      </form>
+    </div></BarePage>);
+});
+
+r.post('/join/quick', async (c) => {
+  const app = c.get('app');
+  const f = await form(c);
+  if (f.get('website')) return c.redirect('/login');
+  const key = `join|${c.req.header('cf-connecting-ip') ?? ''}`;
+  const done = (msg: string, status = 200) => c.html(<BarePage title={t('Register')} appName={app.env.APP_NAME} lang={app.lang}><div class="mx-auto max-w-md p-4"><div class="card p-6 text-center"><p class="text-lg font-semibold">{t(msg)}</p><p class="mt-3 text-sm"><a href="/join" class="text-teal-700 underline">{t('Register fully now')}</a></p></div></div></BarePage>, status as any);
+  if (await tooManyAttempts(app.db, key)) return done('Too many registrations from this connection. Try again in a few minutes.', 429);
+  const o = await options(app);
+  const ent = o.ents.find((e: any) => String(e.id) === String(f.get('entity_id')));
+  const br = o.brs.find((b: any) => String(b.id) === String(f.get('branch_id')) && b.entity_id === ent?.id) ?? o.brs.find((b: any) => b.entity_id === ent?.id);
+  const name = String(f.get('name') ?? '').trim().slice(0, 100);
+  const phone = phone10(f.get('phone'));
+  if (!ent || !br || name.length < 3 || !phone || phone.length !== 10) return done('Enter your name and a valid 10-digit mobile number.', 422);
+  await recordFailure(app.db, key);
+  if (await app.db.value('SELECT id FROM staff_members WHERE phone = ?', phone)) return done('Thank you — we already have your number. The office will contact you.');
+  const src = String(f.get('src') ?? '');
+  const sid = await app.insert('staff_members', {
+    entity_id: ent.id, branch_id: br.id, staff_code: await app.nextCode(ent.id, 'ST'), name, phone, home_area: String(f.get('home_area') ?? '').trim().slice(0, 80) || null,
+    designation: 'Home Nurse', employment: 'temporary', staff_type: 'nurse', approval: 'pending', status: 'inactive', verification: 'pending', signup_at: app.now(),
+    recruit_stage: 'applied', source: SOURCES.includes(src) ? src : 'other', notes: 'Quick registration (name + mobile)',
+  });
+  await app.alert('signup', `Quick registration: ${name} (${phone}) — call and send the full form`, { level: 'warning', entity_id: ent.id, branch_id: br.id, url: `/recruitment/${sid}`, dedupe_key: `signup-${sid}` });
+  return done('Thank you! The office will call you soon. · നന്ദി! ഓഫീസ് ഉടൻ വിളിക്കും.');
 });
 
 r.post('/join', async (c) => {
@@ -103,7 +168,8 @@ r.post('/join', async (c) => {
   const phone = phone10(f.get('phone'));
   if (!phone || phone.length !== 10) errors.push('Enter a valid 10-digit mobile number.');
   else if (await app.db.value('SELECT id FROM users WHERE phone = ?', phone)) errors.push('This mobile number already has a login. Sign in, or use "Forgot password" with the office.');
-  else if (await app.db.value('SELECT id FROM staff_members WHERE phone = ?', phone)) errors.push('This mobile number is already registered with the office. Ask the office to create your login.');
+  const quick = phone ? await app.db.first<any>('SELECT * FROM staff_members WHERE phone = ?', phone) : null;
+  if (quick && (quick.user_id || !quick.recruit_stage)) errors.push('This mobile number is already registered with the office. Ask the office to create your login.');
   if (!['female', 'male', 'other'].includes(s('gender') ?? '')) errors.push('Choose your gender.');
   const dob = s('dob');
   if (dob && (!/^\d{4}-\d{2}-\d{2}$/.test(dob) || dob > today())) errors.push('Date of birth is not valid.');
@@ -119,7 +185,9 @@ r.post('/join', async (c) => {
   if (!f.get('consent')) errors.push('Tick the box to confirm your details.');
   const exp = s('experience_years') ? Number(s('experience_years')) : null;
   if (exp !== null && (!Number.isInteger(exp) || exp < 0 || exp > 60)) errors.push('Experience must be a whole number of years.');
-  if (errors.length) return again(errors);
+  const screening: Record<string, string> = {};
+  for (const [k, , opts] of SCREENING) { const a = s(`q_${k}`); if (!a || !opts.includes(a)) errors.push('Answer the quick questions.'); else screening[k] = a; }
+  if (errors.length) return again([...new Set(errors)]);
 
   // files first: a wrong file type stops the sign-up before anything is saved
   const store = async (folder: string, file: unknown, imageOnly = false) => app.upload(folder, file, imageOnly);
@@ -134,13 +202,19 @@ r.post('/join', async (c) => {
 
   await recordFailure(app.db, key); // counts registrations from this connection (6 → short pause)
   const uid = await app.insert('users', { name, phone, password_hash: await hashPassword(pw), role: 'nurse', entity_id: ent.id, branch_id: br.id, is_active: 1 });
-  const sid = await app.insert('staff_members', {
-    entity_id: ent.id, branch_id: br.id, user_id: uid, staff_code: await app.nextCode(ent.id, 'ST'), name, phone, gender: s('gender'), dob,
+  const src = s('src', 20);
+  const rec: Record<string, any> = {
+    entity_id: ent.id, branch_id: br.id, user_id: uid, name, phone, gender: s('gender'), dob,
     designation: s('designation', 60) ?? 'Home Nurse', service_type: s('service_type') && s('service_type')! in SERVICE_TYPES ? s('service_type') : null,
     experience_years: exp, languages: s('languages', 100), skills: s('skills', 600), address: s('address', 400), home_area: s('home_area', 80), district: s('district', 60), state: 'Kerala',
     id_proof_type: idType, id_proof_last4: last4, aadhaar_key: idKey, photo_key: photoKey, employment: 'temporary', staff_type: 'nurse',
     approval: 'pending', status: 'inactive', verification: 'pending', signup_at: app.now(),
-  });
+    recruit_stage: 'screening', screening_json: JSON.stringify(screening), source: quick?.source ?? (src && /^[a-z_]+$/.test(src) ? src : 'website'),
+  };
+  let sid: number;
+  if (quick) { sid = quick.id; await app.patch('staff_members', sid, rec, quick); }
+  else sid = await app.insert('staff_members', { ...rec, staff_code: await app.nextCode(ent.id, 'ST') });
+  await trackReferral(app, { id: sid, entity_id: ent.id, name }, s('ref_phone', 14));
   if (idKey) await app.insert('staff_documents', { entity_id: ent.id, branch_id: br.id, staff_member_id: sid, doc_type: 'aadhaar', file_key: idKey, notes: 'Uploaded at sign-up', created_by: uid });
   if (certKey) await app.insert('staff_documents', { entity_id: ent.id, branch_id: br.id, staff_member_id: sid, doc_type: 'nursing_cert', file_key: certKey, notes: 'Uploaded at sign-up', created_by: uid });
   await app.alert('signup', `New nurse sign-up: ${name} (${phone})`, { level: 'warning', entity_id: ent.id, branch_id: br.id, url: '/staff-approvals', dedupe_key: `signup-${sid}` });

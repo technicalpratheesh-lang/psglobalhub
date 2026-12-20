@@ -178,10 +178,11 @@ export const transactions = resource({
   panels: async (app, r) => {
     if (r.direction !== 'in' || !['draft', 'approved'].includes(r.status)) return null;
     const ent = await app.db.find('entities', r.entity_id);
-    const phone = r.party_type === 'client' && r.party_id ? await app.db.value<string>('SELECT phone FROM clients WHERE id = ?', r.party_id)
-      : r.party_type === 'student' && r.party_id ? await app.db.value<string>('SELECT phone FROM students WHERE id = ?', r.party_id) : null;
+    const party = r.party_type === 'client' && r.party_id ? await app.db.first<any>('SELECT phone, email FROM clients WHERE id = ?', r.party_id)
+      : r.party_type === 'student' && r.party_id ? await app.db.first<any>('SELECT phone, email FROM students WHERE id = ?', r.party_id) : null;
+    const phone = party?.phone ?? null;
     const link = await receiptLink(app, r, new URL(app.c!.req.url).origin);
-    return <div id="share" class="space-y-2">{r.status === 'draft' ? <div class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900">{t('Pending verification — the customer\'s receipt says "Received"; in the system this payment counts only after the owner, a manager or an accountant approves it. If it is rejected, the customer\'s link shows the receipt as cancelled.')}</div> : null}<ShareBox url={link} wa={waNumber(phone)} title={`Receipt ${r.voucher_no}`} text={`${ent.name} — Receipt ${r.voucher_no}: ${inr(r.amount)} received${r.party_name ? ` from ${r.party_name}` : ''} on ${dmy(r.date)}. Thank you.`} /></div>;
+    return <div id="share" class="space-y-2">{r.status === 'draft' ? <div class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900">{t('Pending verification — the customer\'s receipt says "Received"; in the system this payment counts only after the owner, a manager or an accountant approves it. If it is rejected, the customer\'s link shows the receipt as cancelled.')}</div> : null}<ShareBox url={link} wa={waNumber(phone)} email={party?.email} title={`${ent.name} — Receipt ${r.voucher_no}`} text={`${ent.name} — Receipt ${r.voucher_no}: ${inr(r.amount)} received${r.party_name ? ` from ${r.party_name}` : ''} on ${dmy(r.date)}. Thank you.`} /></div>;
   },
 });
 

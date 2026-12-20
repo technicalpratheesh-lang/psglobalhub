@@ -111,6 +111,7 @@ DEV_STATE=../devstate python3 tests/i18n_test.py         # languages, dark mode,
 DEV_STATE=../devstate BACKUPS=folder python3 tests/import_test.py   # real backup import on a fresh DB
 DEV_STATE=../devstate python3 tests/flows.py             # 88 business checks
 DEV_STATE=../devstate python3 tests/site_flows.py        # 51 website + CMS checks
+DEV_STATE=../devstate python3 tests/people_test.py       # statements, feedback, recruitment, performance, outbox, staff self-service
 DEV_STATE=../devstate python3 tests/owner_tools_test.py  # 70 checks: plans, approvals, matching, documents, risk, backups, exports, academy
 # start the dashboard with --test-scheduled for owner_tools_test (it triggers the daily job)
 ```
@@ -261,3 +262,6 @@ Upload the owner-review report (with a "Full saved Daybook register" table) on D
 - **Branded documents** (`src/views/docs.ts`): receipt in the DearCare receipt-book design (navy band, white logo, coloured RECEIPT No., Acct./Paid/Due, mode ticks, signatures, Academy course row) and invoice with logo. Logos: `public/brand/logo-dcs-white.webp`, `logo-dca-white.webp` (cut from the printed receipt books), `ent-tata.webp`.
 - **Receipts are shareable at once** (`/r/<token>`): the customer copy says Received; the office copy says Pending verification until approved; a rejected receipt's link shows cancelled. Split payments print as one receipt.
 - Entity addresses/phones/website (migration 0018) are printed on documents; phone is free text ("0495 2351412, 9142 113 114").
+
+## Testing environment (staging)
+Push to a `staging` branch to deploy a separate test copy (`psglobalhub-staging`) with its own database and files — production data is never touched. Set its secret once: `npx wrangler secret put SESSION_SECRET --config wrangler.staging.toml`. When the change is right, merge `staging` into `main`. Before every production migration the deploy log prints a D1 Time Travel restore point (`npx wrangler d1 time-travel restore carehub --bookmark=…`).

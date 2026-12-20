@@ -470,9 +470,14 @@ r.post('/salaries/:id/pay', need('finance.approve'), async (c) => {
 r.get('/salaries/:id/slip', need('payroll'), async (c) => {
   const app = c.get('app');
   const s = await get(c, 'salaries', c.req.param('id'));
+  return c.html(await slipDoc(app, s));
+});
+
+/** Printable payslip — used by payroll and by the staff member's own "My pay" page */
+export async function slipDoc(app: any, s: any) {
   const e = await app.db.find('entities', s.entity_id);
   const duty = s.assignment_id ? await app.db.first('SELECT a.duty_code, c.name AS client_name FROM assignments a JOIN clients c ON c.id = a.client_id WHERE a.id = ?', s.assignment_id) : null;
-  return c.html(
+  return (
     <PrintLayout title="Payslip">
       <div class="mb-6 flex items-start justify-between border-b-4 pb-4" style={`border-color:${e.color}`}>
         <div><div class="text-2xl font-bold" style={`color:${e.color}`}>{e.name}</div><div class="text-xs text-slate-600">{e.address}</div></div>
@@ -490,8 +495,8 @@ r.get('/salaries/:id/slip', need('payroll'), async (c) => {
         <tr><th>Status</th><td>{label(s.status)}</td></tr>
       </table>
       {s.breakdown ? <p class="mt-4 whitespace-pre-line text-sm text-slate-600">{s.breakdown}</p> : null}
-    </PrintLayout>,
+    </PrintLayout>
   );
-});
+}
 
 export default r;

@@ -35,7 +35,8 @@ print("1. Nurse sign-up and approval")
 pub = requests.Session()
 ok(pub.get(BASE + "/join").status_code == 200 and "Register" in pub.get(BASE + "/login").text, "public sign-up page, linked from the sign-in page")
 form = {"entity_id": "1", "branch_id": "1", "name": "Signup Nurse One", "phone": "9000079101", "gender": "female", "designation": "GNM Nurse", "experience_years": "4",
-        "languages": "Malayalam", "address": "Test address", "home_area": "Feroke", "id_proof_type": "aadhaar", "id_proof_last4": "123456781234", "password": "NursePass1", "confirm": "NursePass1", "consent": "1"}
+        "languages": "Malayalam", "address": "Test address", "home_area": "Feroke", "id_proof_type": "aadhaar", "id_proof_last4": "123456781234", "password": "NursePass1", "confirm": "NursePass1", "consent": "1",
+        "q_qualification": "GNM", "q_experience": "1–3 years", "q_live_in": "Yes", "q_tasks": "Yes", "q_start": "Immediately", "q_travel": "Yes"}
 r = pub.post(BASE + "/join", data={**form, "password": "short", "confirm": "short"}, files={"id_file": png()}, headers=H, allow_redirects=False)
 ok(r.status_code == 422 and not val("SELECT id FROM users WHERE phone='9000079101'"), "weak password refused")
 r = pub.post(BASE + "/join", data=form, headers=H, allow_redirects=False)
@@ -108,12 +109,12 @@ view = pub.get(BASE + f"/care/assess/{asm['id']}").text
 ok("SUBMITTED TO OFFICE" in view and "Uses walker" in view, "read-only view shows the saved answers")
 card = pub.get(BASE + f"/care/patients/{p1['id']}").text
 ok("Patient Care Card" in card and "അടിസ്ഥാന വിവരങ്ങൾ" in card and 'name="bp"' in card, "care card keeps its tabs and bilingual fields")
-V = {"visit_type": "nurse", "visit_at": T + "T10:00", "complaint": "Mild cough", "bp": "128/80", "sugar": "142 after food", "pulse": "78", "nursing_care": "Dressing changed", "next_visit": d(2), "handover": "Watch sugar"}
+V = {"visit_type": "nurse", "visit_at": d(-1) + "T10:00", "complaint": "Mild cough", "bp": "128/80", "sugar": "142 after food", "pulse": "78", "nursing_care": "Dressing changed", "next_visit": d(2), "handover": "Watch sugar"}
 post(pub, f"/care/patients/{p1['id']}/visits", {**V, "bp": "high", **GPS})
 ok(not val("SELECT id FROM patient_visits WHERE patient_id=?", p1["id"]), "BP must look like 120/80")
 post(pub, f"/care/patients/{p1['id']}/visits", {**V, "lat": "11.40", "lng": "75.90", "accuracy": "15"})
 v = one("SELECT * FROM patient_visits WHERE patient_id=?", p1["id"])
-ok(v and v["bp"] == "128/80" and v["visit_at"] == T + " 10:00" and json.loads(v["data_json"]).get("nursing_care") == "Dressing changed", "visit saved with vitals and nurse section")
+ok(v and v["bp"] == "128/80" and v["visit_at"] == d(-1) + " 10:00" and json.loads(v["data_json"]).get("nursing_care") == "Dressing changed", "visit saved with vitals and nurse section")
 ok(v["geo_flag"] == 1 and val("SELECT COUNT(*) FROM alerts WHERE type='geofence' AND url LIKE ?", f"/care/patients/{p1['id']}%") == 1, "visit sent far from the home is flagged and the office alerted")
 post(pub, f"/care/patients/{p1['id']}/visits", {**V, "visit_type": "doctor", "diagnosis": "Chest infection", **GPS})
 ok(json.loads(val("SELECT data_json FROM patient_visits WHERE visit_type='doctor' AND patient_id=?", p1["id"])).get("diagnosis") == "Chest infection", "doctor visit keeps the doctor section")

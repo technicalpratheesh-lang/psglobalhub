@@ -39,6 +39,8 @@ import staffadmin from './routes/staffadmin';
 import carereports from './routes/carereports';
 import bills from './routes/bills';
 import dutyreview from './routes/dutyreview';
+import people from './routes/people';
+import staffself from './routes/staffself';
 import invoicing from './routes/invoicing';
 
 const app = new Hono<HonoEnv>();
@@ -67,7 +69,7 @@ app.use('*', async (c, next) => {
 app.use('*', async (c, next) => (c.req.path.startsWith('/api/') ? next() : csrf()(c, next)));
 
 app.route('/api/v1', api);
-for (const r of [invoicing, authRoutes, dashboard, live, field, ops, finance, reports, academy, portal, system, website, insights, search, complete, quick, android, errors, join, staffapp, staffadmin, carereports, bills, dutyreview]) app.route('/', r);
+for (const r of [invoicing, authRoutes, dashboard, live, field, ops, finance, reports, academy, portal, system, website, insights, search, complete, quick, android, errors, join, staffapp, staffadmin, carereports, bills, dutyreview, people, staffself]) app.route('/', r);
 
 /* ---------- Generic module screens: /m/<slug> ---------- */
 const res = (slug: string) => {

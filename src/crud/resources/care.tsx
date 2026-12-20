@@ -161,7 +161,7 @@ export const clients = resource({
             {duties.length ? duties.map((d) => <tr><td><a class="text-teal-700" href={`/m/duties/${d.id}`}>{d.duty_code}</a></td><td>{d.staff_name}</td><td>{dmy(d.start_date)} → {d.end_date ? dmy(d.end_date) : 'now'}</td><td>{inr(d.client_rate)}</td><td><Badge v={d.status} /></td></tr>) : <Empty cols={5} text="No duties yet." />}
           </tbody></table>
         </Card>
-        <Card title="Invoices" right={<span class="text-sm">Outstanding <b class="text-rose-600">{inr(outstanding)}</b></span>} cls="overflow-x-auto">
+        <Card title="Invoices" right={<span class="text-sm">Outstanding <b class="text-rose-600">{inr(outstanding)}</b> · <a class="text-teal-700" href={`/clients/${r.id}/statement`}>Account statement →</a></span>} cls="overflow-x-auto">
           <table class="tbl w-full"><thead><tr><th>Invoice</th><th>Period</th><th>Amount</th><th>Balance</th><th>Status</th></tr></thead><tbody>
             {invoices.length ? invoices.map((i) => <tr><td><a class="text-teal-700" href={`/m/invoices/${i.id}`}>{i.invoice_no}</a></td><td>{i.period_start ? `${dmy(i.period_start)} – ${dmy(i.period_end)}` : '—'}</td><td>{inr(i.amount)}</td><td>{inr(i.amount - i.paid_amount)}</td><td><Badge v={i.status} /></td></tr>) : <Empty cols={5} text="No invoices." />}
           </tbody></table>
@@ -270,6 +270,14 @@ export const staff = resource({
     const photo = await app.fileUrl(r.photo_key);
     const tone: Record<string, string> = { present: 'bg-emerald-100 text-emerald-800', half_day: 'bg-amber-100 text-amber-800', absent: 'bg-rose-100 text-rose-800', leave: 'bg-slate-200', replacement: 'bg-sky-100' };
     const docsCard = await StaffDocs({ app, staff: r });
+    const [asm, inc, repl] = await Promise.all([
+      app.db.all<any>('SELECT a.*, u.name AS by_name FROM staff_assessments a LEFT JOIN users u ON u.id = a.user_id WHERE a.staff_member_id = ? ORDER BY a.assessed_on DESC LIMIT 6', r.id),
+      app.db.all<any>('SELECT * FROM incentives WHERE staff_member_id = ? ORDER BY id DESC LIMIT 6', r.id),
+      app.db.all<any>(`SELECT n.duty_code AS new_code, n.id AS new_id, n.start_date, o.duty_code AS old_code, c.name AS client_name, sn.name AS new_staff, so.name AS old_staff, n.staff_member_id = ? AS came_in
+        FROM assignments n JOIN assignments o ON o.id = n.replaces_id JOIN clients c ON c.id = n.client_id JOIN staff_members sn ON sn.id = n.staff_member_id JOIN staff_members so ON so.id = o.staff_member_id
+        WHERE n.staff_member_id = ? OR o.staff_member_id = ? ORDER BY n.start_date DESC LIMIT 10`, r.id, r.id, r.id),
+    ]);
+    const stars = reviews.filter((v) => v.client_score != null).slice(0, 3);
     return (
       <>
         <Completeness type="staff" row={r} />
@@ -283,6 +291,20 @@ export const staff = resource({
         </div>
         {photo ? <div class="card mt-4 inline-block p-2"><img src={photo} class="h-40 rounded-lg object-cover" alt="Photo" /></div> : null}
         <div class="mt-4 grid gap-4 xl:grid-cols-2">
+          <Card title="Last 3 client reviews" icon="star" right={<a class="text-teal-700" href={`/feedback?tab=staff`}>All ratings →</a>}>
+            <div class="space-y-2 p-4 text-sm">
+              {stars.length ? stars.map((v) => <div class="flex justify-between gap-2 border-b border-slate-100 pb-1 last:border-0"><span>{dmy(v.reviewed_on)} · {v.client_name}{v.suggestions ? <span class="block text-xs text-slate-500">“{v.suggestions}”</span> : null}{v.comments ? <span class="block text-xs text-rose-600">{v.comments}</span> : null}</span>
+                <span class="whitespace-nowrap text-amber-500">{'★'.repeat(Math.round(Number(v.client_score) / 16))}<span class="text-slate-300">{'★'.repeat(5 - Math.round(Number(v.client_score) / 16))}</span></span></div>) : <div class="text-slate-500">No client ratings yet.</div>}
+            </div>
+          </Card>
+          <Card title="Assessments, incentives & replacements" icon="clipboard-check" right={<span class="flex gap-3"><a class="text-teal-700" href={`/performance/assess/${r.id}`}>+ Assess</a>{r.recruit_stage || r.approval !== 'approved' ? <a class="text-teal-700" href={`/recruitment/${r.id}`}>Recruitment →</a> : null}</span>}>
+            <div class="space-y-3 p-4 text-sm">
+              <div>{asm.length ? asm.map((a) => <div class="flex justify-between"><span>{dmy(a.assessed_on)} · {label(a.kind)} · {a.by_name}</span><span class="text-amber-500">{'★'.repeat(a.overall ?? 0)}</span></div>) : <span class="text-slate-500">No skills / supervisor assessments yet.</span>}</div>
+              {inc.length ? <div class="border-t border-slate-100 pt-2">{inc.map((x) => <div class="flex justify-between"><span>{x.kind === 'referral' ? 'Referral incentive' : `Bonus ${x.period}`}</span><span>{inr(x.amount)} <Badge v={x.status} /></span></div>)}</div> : null}
+              {repl.length ? <div class="border-t border-slate-100 pt-2">{repl.map((x) => <div><a class="text-teal-700" href={`/m/duties/${x.new_id}`}>{x.new_code}</a> {dmy(x.start_date)} · {x.client_name}: {x.came_in ? `replaced ${x.old_staff}` : `replaced by ${x.new_staff}`}</div>)}</div> : null}
+              {r.agreement_accepted_at ? <div class="border-t border-slate-100 pt-2 text-emerald-700">✓ Staff agreement accepted {dmy(r.agreement_accepted_at)}</div> : null}
+            </div>
+          </Card>
           <Card title="Duty history" cls="overflow-x-auto">
             <table class="tbl w-full"><thead><tr><th>Duty</th><th>Client</th><th>Period</th><th>Pay/day</th><th>Status</th></tr></thead><tbody>
               {duties.length ? duties.map((d) => <tr><td><a class="text-teal-700" href={`/m/duties/${d.id}`}>{d.duty_code}</a></td><td>{d.client_name}</td><td>{dmy(d.start_date)} → {d.end_date ? dmy(d.end_date) : 'now'}</td><td>{inr(d.staff_rate)}</td><td><Badge v={d.status} /></td></tr>) : <Empty cols={5} text="No duties." />}
@@ -587,7 +609,7 @@ export const invoices = resource({
               <tr><td colspan={3} class="text-right font-semibold">Total</td><td class="text-right font-bold">{inr(r.amount)}</td></tr>
             </tbody></table>
           </Card>) : null}
-        {link ? <div id="share" class="lg:col-span-2"><ShareBox url={link} wa={waNumber(cl?.phone)} title={`Invoice ${r.invoice_no}`}
+        {link ? <div id="share" class="lg:col-span-2"><ShareBox url={link} wa={waNumber(cl?.phone)} email={cl?.email} title={`${ent.name} — Invoice ${r.invoice_no}`}
           text={`${ent.name} — Invoice ${r.invoice_no} for ${cl?.name ?? ''}${r.period_start ? ` (${dmy(r.period_start)} to ${dmy(r.period_end)})` : ''}: ${inr(r.amount)}${bal > 0 ? `, balance due ${inr(bal)}` : ' — paid'}. View / pay:`} /></div> : null}
         {bal > 0 && !['cancelled', 'draft'].includes(r.status) && app.can('finance') ? (
           <form method="post" action={`/invoices/${r.id}/receive`} class="card space-y-3 p-4">
@@ -623,7 +645,26 @@ export const reviews = resource({
     F.number('office_score', 'Office score (out of 20)', { integer: true, max: 20 }),
     F.select('status', 'Status', { closed: 'Closed', open: 'Open — action needed' }, { required: true, default: 'closed' }),
     F.textarea('comments', 'Comments / complaint details'),
+    F.number('care_score', 'Patient care (1–5 ★)', { integer: true, min: 1, max: 5 }),
+    F.number('punctuality_score', 'Punctuality (1–5 ★)', { integer: true, min: 1, max: 5 }),
+    F.number('behaviour_score', 'Behaviour (1–5 ★)', { integer: true, min: 1, max: 5 }),
+    F.number('hygiene_score', 'Hygiene (1–5 ★)', { integer: true, min: 1, max: 5 }),
+    F.number('communication_score', 'Communication (1–5 ★)', { integer: true, min: 1, max: 5 }),
+    F.textarea('suggestions', 'Suggestions'),
   ],
+  panels: async (app, r) => {
+    const by = r.resolved_by ? await app.db.value<string>('SELECT name FROM users WHERE id = ?', r.resolved_by) : null;
+    return (
+      <Card title="Follow-up / resolution" icon="check-check">
+        <div class="space-y-2 p-4 text-sm">
+          {r.source === 'feedback_link' ? <div class="text-slate-500">Given by the client through the monthly feedback link.</div> : null}
+          {r.resolution ? <div class="rounded-lg bg-emerald-50 p-3 text-emerald-800">✓ {r.resolution}<div class="text-xs">{by} · {dmy(r.resolved_at, true)}</div></div> : null}
+          {r.status === 'open' ? <form method="post" action={`/reviews/${r.id}/resolve`} class="space-y-2"><textarea name="resolution" rows={3} required maxlength={1000} class="inp" placeholder="What was done — talked to the nurse, supervisor visit, staff replaced…"></textarea><button class="btn btn-p">Mark resolved</button></form> : null}
+          {r.staff_member_id && r.status === 'open' && r.assignment_id ? <a class="text-teal-700" href={`/m/duties/${r.assignment_id}`}>Open the duty to replace the staff →</a> : null}
+        </div>
+      </Card>
+    );
+  },
   columns: [
     { key: 'reviewed_on', label: 'Date', render: (r) => dmy(r.reviewed_on) },
     { key: 'review_type', label: 'Type', render: (r) => label(r.review_type) },

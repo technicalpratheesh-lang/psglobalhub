@@ -46,6 +46,8 @@ r.get('/field', auth, async (c) => {
           <a href="/me" class="btn btn-p mt-3 w-full">{t('Check my details and documents')}</a>
         </div>
       ) : null}
+      {pending && st?.interview_at ? <div class="card border-teal-300 p-4 text-sm"><b>{t('Interview')}:</b> {dmy(String(st.interview_at).slice(0, 10))} {String(st.interview_at).slice(11, 16)} · {t(label(st.interview_mode ?? ''))}{st.interview_link ? <a class="btn btn-p mt-2 w-full" href={st.interview_link} target="_blank" rel="noopener">{t('Join video call')}</a> : null}</div> : null}
+      {st?.approval === 'approved' && st.staff_type === 'nurse' && !st.agreement_accepted_at ? <a href="/me/agreement" class="card block border-teal-400 bg-teal-50 p-4"><div class="font-semibold text-teal-900">{t('You are approved! Accept the staff agreement to confirm joining')}</div><div class="text-xs text-teal-800">ജോലി കരാർ അംഗീകരിക്കുക →</div></a> : null}
       {st?.approval === 'rejected' ? <div class="card p-4 text-sm text-rose-700">{t('Your registration was not accepted. Contact the office.')}</div> : null}
 
       {updates.length ? (
@@ -100,6 +102,9 @@ r.get('/field', auth, async (c) => {
           {internal ? <Tile href="/worklog" icon="clipboard-pen" text="Daily work" /> : null}
           <Tile href="/bills" icon="receipt" text="Bills" sub={t('Make & send on WhatsApp')} />
           <Tile href="/my-reports" icon="file-heart" text="My reports" />
+          {st ? <Tile href="/me/work" icon="calendar-days" text="My duties" sub={t('Attendance & leave')} /> : null}
+          {st ? <Tile href="/me/pay" icon="wallet" text="My pay" sub={t('Slips & payments')} /> : null}
+          {st ? <Tile href="/me/reviews" icon="star" text="My reviews" /> : null}
           <Tile href="/me" icon="user-round" text="My profile" />
         </div>
       ) : null}

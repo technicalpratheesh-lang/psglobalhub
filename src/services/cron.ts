@@ -6,6 +6,7 @@ import { addDays, diffDays, dmy, inr, nowUtc, today } from '../lib/util';
 import { cycleFor } from './payroll';
 import { runPlans } from './plans';
 import { documentAlerts } from './documents';
+import { peopleDaily } from './people';
 import { runBackup } from './backup';
 
 /** 07:30 IST — salary-cycle, review, follow-up and fee reminders */
@@ -110,7 +111,7 @@ export async function prune(app: App) {
 
 export async function runCron(app: App, cron: string) {
   switch (cron) {
-    case '0 2 * * *': return [`${await autoPresent(app, { force: true })} day(s) auto-marked present`, await runPlans(app), await reminders(app), await documentAlerts(app)].join(' · ');
+    case '0 2 * * *': return [`${await autoPresent(app, { force: true })} day(s) auto-marked present`, await runPlans(app), await reminders(app), await documentAlerts(app), await peopleDaily(app)].join(' · ');
     case '15 21 * * *': return runBackup(app, 'nightly');
     case '30 2 * * *': return dailySummary(app);
     case '0 5 * * *': return missedCheckins(app);

@@ -36,7 +36,7 @@ ROLEMODS = {
   "reception": {"dashboard","care","reception"},
 }
 NOCREATE = {"salaries", "site-subscribers"}
-PAGES = ["/", "/alerts", "/live", "/live/positions", "/attendance-board", "/finance/approvals", "/finance/transfer", "/payroll", "/reports/profit-loss", "/reports/branches", "/academy/documents", "/audit", "/import", "/password", "/website", "/website/settings", "/match", "/reports/profit", "/risk", "/staff-documents", "/staff-documents?tab=missing", "/backups", "/exports", "/academy/fees"]
+PAGES = ["/", "/alerts", "/live", "/live/positions", "/attendance-board", "/finance/approvals", "/finance/transfer", "/payroll", "/reports/profit-loss", "/reports/branches", "/academy/documents", "/audit", "/import", "/password", "/website", "/website/settings", "/match", "/reports/profit", "/risk", "/staff-documents", "/staff-documents?tab=missing", "/backups", "/exports", "/academy/fees", "/recruitment", "/recruitment?stage=approved", "/feedback", "/feedback?tab=low", "/feedback?tab=staff", "/feedback?tab=answered", "/performance", "/messages", "/messages?status=sent", "/clients/1/statement", "/performance/assess/1", "/recruitment/1"]
 
 def run(role, login, pw):
     s = session(login, pw)
@@ -65,6 +65,8 @@ if __name__ == "__main__":
     for login in ["field@demo.test", "9000000104"]:
         s = session(login, "Demo@1234")
         hit(s, "/field", (200,), login)
+        for p in ["/me/work", "/me/pay", "/me/reviews", "/me/agreement"]: hit(s, p, (200, 422), login)
+        hit(s, "/recruitment", (403,), login)
         hit(s, "/m/clients", (403,), login)
         hit(s, "/", (302,), login)
     print(f"\n{count} requests, {fails} failures")

@@ -33,9 +33,13 @@ export const MENU: MenuSection[] = [
     { key: 'attendance', href: '/attendance-board', icon: 'clipboard-check', label: 'Attendance board', can: (a) => a.can('care'), kinds: care },
     { key: 'care_reports', href: '/care-reports', icon: 'heart-pulse', label: 'Care reports', can: (a) => a.can('care'), kinds: care },
     { key: 'staff_approvals', href: '/staff-approvals', icon: 'user-round-check', label: 'Staff approvals', can: (a) => a.can('staff.approve'), kinds: care },
+    { key: 'recruitment', href: '/recruitment', icon: 'user-plus', label: 'Recruitment', can: (a) => a.can('staff.approve'), kinds: care },
+    { key: 'performance', href: '/performance', icon: 'trophy', label: 'Performance & incentives', can: (a) => a.can('staff.approve'), kinds: care },
     { key: 'complete', href: '/complete-details', icon: 'user-check', label: 'Complete details', can: (a) => a.can('care'), kinds: care },
     { key: 'staff_docs', href: '/staff-documents', icon: 'file-badge', label: 'Staff documents', can: (a) => a.can('care'), kinds: care },
+    { key: 'feedback', href: '/feedback', icon: 'message-square-heart', label: 'Client feedback', can: (a) => a.can('care'), kinds: care },
     { key: 'reviews', href: '/m/reviews', icon: 'star', label: 'Reviews & complaints', can: (a) => a.can('care'), kinds: care },
+    { key: 'messages', href: '/messages', icon: 'send', label: 'Messages to send', can: (a) => a.can('care') || a.can('finance') || a.can('staff.approve'), kinds: care },
   ] },
   { title: 'DearCare Academy', items: [
     { key: 'enquiries_acad', href: '/m/enquiries', icon: 'inbox', label: 'Enquiries', can: (a) => a.can('academy') || a.can('reception'), kinds: acad },

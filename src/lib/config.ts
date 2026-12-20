@@ -62,6 +62,7 @@ export const EXPENSE_CATEGORIES: Record<string, string> = {
   faculty_salary: 'Faculty salary',
   office_salary: 'Office salary',
   staff_advance: 'Staff advance / loan',
+  staff_incentive: 'Staff incentive / bonus',
   field_allowance: 'Field allowance',
   travel: 'Travel & transport',
   rent: 'Rent',
