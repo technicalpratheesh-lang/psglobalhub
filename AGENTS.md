@@ -202,3 +202,8 @@ Stay under the free plan's 5M rows/day. Use `cached()` from `src/lib/cache.ts` f
 - Daily job: `peopleDaily()` in the 02:00 UTC cron.
 - Testing environment: `wrangler.staging.toml` + `.github/workflows/staging.yml` (push to branch `staging`; separate D1 `carehub-staging`, bucket `carehub-files-staging`, no crons). Production deploy prints a D1 Time Travel restore point before new migrations.
 - Test: `tests/people_test.py` (65 checks).
+
+## Loader and error screens
+- `public/vendor/ux.js` (every layout): top progress bar + animated loader on navigation (after 450 ms; at once for a company/branch switch through `/scope` or `/workspace/:id`), "taking longer" after 12 s, gives up after 45 s; skips downloads/exports/prints/new tabs. The loader title is kept in `sessionStorage.psgLoad` so the next page shows the CSS-only boot overlay (`BOOT` in layout.tsx) until it is fully parsed — a company dashboard can take a few seconds to stream.
+- Offline: banner on `offline`, links/forms are stopped with a "No internet" screen; background `fetch` failures show a toast (busy for 429/503, error for 5xx, at most every 15 s). API: `PSG.ux.load/hide/error/toast`.
+- Server: `src/views/errorscreen.tsx` (`ErrorScreen`, `kindFor(status)`, `isBusy(err)`) used by `app.onError`/`notFound`; D1 limit / overload errors return 503 "Server is busy" with auto-retry after 20 s. `public/offline.html` reloads itself when the connection returns. Service worker cache `psg-v6`.

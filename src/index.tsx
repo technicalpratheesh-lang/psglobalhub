@@ -1,4 +1,5 @@
 // PSGlobalHub ERP dashboard — Cloudflare Worker entry point.
+import { ErrorScreen, isBusy, kindFor } from './views/errorscreen';
 import { Hono } from 'hono';
 import { csrf } from 'hono/csrf';
 import { contextStorage } from 'hono/context-storage';
@@ -159,9 +160,18 @@ app.onError(async (err, c) => {
   if (err instanceof HTTPException) {
     if (err.status === 401) return c.redirect('/login');
     if (err.status === 403 && c.req.path.startsWith('/m/') === false && c.req.header('accept')?.includes('application/json')) return c.json({ message: err.message }, 403);
-    const msg = err.message || (err.status === 404 ? 'Page not found.' : 'Not allowed.');
-    if (a?.user) return page(a, `Error ${err.status}`, <div class="card mx-auto mt-10 max-w-lg p-8 text-center"><div class="text-4xl font-bold text-slate-300">{err.status}</div><p class="mt-2 text-slate-600">{msg}</p><a href="/" class="btn btn-g mt-4">Back to dashboard</a></div>, { status: err.status });
-    return c.html(<BarePage title={`Error ${err.status}`} appName={c.env.APP_NAME}><div class="p-10 text-center"><h1 class="text-xl">{err.status}</h1><p>{msg}</p><a href="/login" class="underline">Sign in</a></div></BarePage>, err.status);
+    const msg = err.message && !/^(Not found\.?|Not allowed\.?)$/.test(err.message) ? err.message : null;
+    const scr = <ErrorScreen kind={kindFor(err.status)} code={err.status} message={msg} />;
+    if (a?.user) return page(a, `Error ${err.status}`, scr, { status: err.status });
+    return c.html(<BarePage title={`Error ${err.status}`} appName={c.env.APP_NAME}><ErrorScreen kind={kindFor(err.status)} code={err.status} message={msg} actions={<><a href="javascript:history.back()" class="btn btn-g">Back</a><a href="/login" class="btn btn-p">Sign in</a></>} /></BarePage>, err.status);
+  }
+  if (isBusy(err)) {
+    console.error('busy', err);
+    if (c.req.header('accept')?.includes('application/json') || c.req.method !== 'GET' && !a?.user) return c.json({ message: 'Server is busy. Please try again in a minute.' }, 503);
+    c.header('Retry-After', '20');
+    const scr = <ErrorScreen kind="busy" code={503} />;
+    try { if (a?.user && c.req.method === 'GET') return page(a, 'Server busy', scr, { status: 503 }); } catch { /* fall through */ }
+    return c.html(<BarePage title="Server busy" appName={c.env.APP_NAME}>{scr}</BarePage>, 503);
   }
   console.error(err);
   // keep a record (owner → Errors page) and show a reference number instead of a bare text page
@@ -173,19 +183,16 @@ app.onError(async (err, c) => {
     ref = Number(res.meta?.last_row_id ?? 0) || null;
   } catch { /* the log table may not exist yet */ }
   const body = (
-    <div class="card mx-auto mt-10 max-w-lg p-8 text-center">
-      <div class="text-4xl font-bold text-slate-300">500</div>
-      <p class="mt-2 text-slate-600">Something went wrong on this page.{ref ? <> Reference <b>#{ref}</b>.</> : null}</p>
-      {a?.access?.isOwner ? <p class="mt-2 break-words rounded-lg bg-rose-50 p-3 text-left font-mono text-xs text-rose-800">{String((err as any)?.message ?? err).slice(0, 400)}</p> : <p class="mt-1 text-sm text-slate-500">Please try again; if it continues, tell the administrator the reference number.</p>}
-      <div class="mt-4 flex justify-center gap-2"><a href="javascript:history.back()" class="btn btn-g">Back</a><a href="/app" class="btn btn-p">Home</a>{a?.access?.isOwner ? <a href="/errors" class="btn btn-g">All errors</a> : null}</div>
-    </div>);
+    <ErrorScreen kind="error" code={500} message="Something went wrong on this page." refNo={ref}
+      detail={a?.access?.isOwner ? <p class="mt-3 break-words rounded-lg bg-rose-50 p-3 text-left font-mono text-xs text-rose-800">{String((err as any)?.message ?? err).slice(0, 400)}</p> : <p class="mt-1 text-sm text-slate-500">If it continues, tell the administrator the reference number.</p>}
+      actions={<><a href="javascript:history.back()" class="btn btn-g">Back</a><a href="javascript:location.reload()" class="btn btn-p">Try again</a><a href="/app" class="btn btn-g">Home</a>{a?.access?.isOwner ? <a href="/errors" class="btn btn-g">All errors</a> : null}</>} />);
   try { if (a?.user && c.req.method === 'GET') return page(a, 'Error', body, { status: 500 }); } catch { /* fall through */ }
-  return c.text(`Something went wrong. Please try again; if it continues, contact the administrator.${ref ? ` (Reference #${ref})` : ''}`, 500);
+  return c.html(<BarePage title="Error" appName={c.env.APP_NAME}>{body}</BarePage>, 500);
 });
 
 app.notFound((c) => {
   const a = c.get('app');
-  if (a?.user) return page(a, 'Not found', <div class="card mx-auto mt-10 max-w-lg p-8 text-center"><div class="text-4xl font-bold text-slate-300">404</div><p class="mt-2 text-slate-600">Page not found.</p><a href="/" class="btn btn-g mt-4">Back to dashboard</a></div>, { status: 404 });
+  if (a?.user) return page(a, 'Not found', <ErrorScreen kind="notfound" code={404} />, { status: 404 });
   return c.redirect('/login');
 });
 

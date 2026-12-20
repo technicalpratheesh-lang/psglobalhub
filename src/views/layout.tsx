@@ -95,11 +95,14 @@ function chDoInstall(){if(chInstall){chInstall.prompt();chInstall=null;document.
 
 const THEME_JS = raw(`<script>function chTheme(){var d=document.documentElement.classList.toggle('dark');document.cookie='ch_theme='+(d?'dark':'light')+';path=/;max-age=31536000;samesite=lax';var m=document.querySelector('meta[name=theme-color]');if(m)m.content=d?'#0b1220':'#0b2a4a'}</script>`);
 
+const BOOT = raw(`<style>html.psg-boot body{overflow:hidden}html.psg-boot::before{content:attr(data-psg-t);position:fixed;inset:0;z-index:9998;display:grid;place-items:center;padding-top:150px;box-sizing:border-box;font:600 16px system-ui,-apple-system,Segoe UI,sans-serif;color:#0f172a;background:rgba(248,250,252,.86);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}html.dark.psg-boot::before{color:#e2e8f0;background:rgba(11,18,32,.86)}html.psg-boot::after{content:"";position:fixed;left:50%;top:50%;width:84px;height:84px;margin:-62px 0 0 -42px;z-index:9999;border-radius:50%;background:conic-gradient(from 0deg,transparent 0 25%,var(--psg-c,#14a38b) 75%,transparent);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 7px),#000 calc(100% - 6px));mask:radial-gradient(farthest-side,transparent calc(100% - 7px),#000 calc(100% - 6px));animation:psgSpin .9s linear infinite}@keyframes psgSpin{to{transform:rotate(360deg)}}</style><script>(function(){try{var j=JSON.parse(sessionStorage.getItem('psgLoad')||'null');if(j&&Date.now()-j.at<30000&&j.boot){var h=document.documentElement;h.classList.add('psg-boot');h.setAttribute('data-psg-t',j.t+' …');if(j.c)h.style.setProperty('--psg-c',j.c);setTimeout(function(){h.classList.remove('psg-boot')},20000)}}catch(e){}})()</script>`);
+
 function Head({ title, app, head }: { title: string; app: App; head?: Child }) {
   return (
     <head>
       <meta charset="utf-8" />
       <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+      {BOOT}
       <title>{title} · {app.env.APP_NAME}</title>
       <link rel="stylesheet" href="/vendor/app.css" />
       <link rel="manifest" href="/manifest.webmanifest" />
@@ -114,6 +117,7 @@ function Head({ title, app, head }: { title: string; app: App; head?: Child }) {
       {raw(`<script>window.CH_T=${JSON.stringify({ yes: t('Yes'), cancel: t('Cancel'), ok: t('OK'), sure: t('Are you sure?'), 'Filter this list — name, phone, code…': t('Filter this list — name, phone, code…') }).replace(/</g, '\\u003c')}</script>`)}
       <script defer src="/vendor/sweetalert2.min.js"></script>
       <script defer src="/vendor/dialogs.js"></script>
+      <script defer src="/vendor/ux.js"></script>
       {head}
     </head>
   );
@@ -410,6 +414,7 @@ export function BarePage({ title, children, appName, lang = 'en' }: { title: str
         <link rel="icon" type="image/png" href="/brand/favicon-32.png" />
         <script defer src="/vendor/alpine.min.js"></script>
         <script src="/vendor/lucide.min.js"></script>
+        <script defer src="/vendor/ux.js"></script>
         {STYLE}
       </head>
       <body class="h-full">{children}</body>
