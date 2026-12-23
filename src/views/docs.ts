@@ -142,24 +142,42 @@ export type VoucherData = {
   steps: { done: boolean; text: string; sub: string }[];
   sections: DocSection[];
 };
-/** Readable on a phone without zooming: purpose and amount first, then one box per fact */
+/** Screen: readable on a phone without zooming. Print: one A5 landscape page. */
 const VOUCHER_CSS = (b: Brand) => `<style>
-.vx{max-width:640px}.vx .top{padding:20px 22px 0}.vx .top h1{margin:0;font-size:21px;color:${b.navy}}.vx .top .t{font-size:13px;letter-spacing:.06em;color:#475569}.vx .top .no{font-family:ui-monospace,monospace;font-size:14px;margin-top:6px}.vx .top .ad{font-size:11px;color:#64748b;margin-top:4px}
-.vx .pur{margin:14px 22px;padding:14px 0;border-top:2px solid ${b.accent};border-bottom:1px solid #d5deea}.vx .pur small,.vx .grid small{display:block;font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.03em}
-.vx .pur .p{font-size:26px;font-weight:800;line-height:1.2;margin-top:6px}.vx .pur .ml{color:#475569;margin-top:2px}.vx .pur .a{font-size:34px;font-weight:800;color:${b.navy};margin-top:8px}.vx .pur .words{margin:0}
-.vx .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px 16px;margin:0 22px 18px}.vx .grid b{font-size:15px;overflow-wrap:anywhere}.vx .grid small span{display:block;text-transform:none;font-weight:400}
-.vx .sec{margin:0 22px 14px}.vx .sec b{overflow-wrap:anywhere}.vx .wf{margin:0 22px 14px;padding:0;list-style:none}.vx h4.h{margin:0 22px 8px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#24476b}
-.vx .wf li{display:flex;gap:10px;margin:8px 0}.vx .wf i{flex:none;width:18px;height:18px;margin-top:1px;border-radius:50%;background:#cbd5e1;font-style:normal;color:#fff;font-size:12px;text-align:center;line-height:18px}.vx .wf li.ok i{background:#16834f}.vx .wf small{display:block;color:#64748b}
-.vx .note{margin:0 22px 14px;font-size:12px;color:#475569;overflow-wrap:anywhere}.vx .sig{margin:26px 22px 16px}
-@media screen and (max-width:420px){.vx .pur .p{font-size:23px}.vx .sec .g{grid-template-columns:1fr 1fr}.vx .sec .c{padding:8px 10px}}
+.vx .pur{display:flex;justify-content:space-between;align-items:center;gap:16px;margin:16px 26px 14px;padding-bottom:12px;border-bottom:2px solid ${b.accent}}
+.vx .pur small,.vx .grid small{display:block;font-size:10.5px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.03em}
+.vx .pur .p{font-size:25px;font-weight:800;line-height:1.2;margin-top:4px}.vx .pur .ml{color:#475569}
+.vx .amtbox{flex:none;min-width:240px;text-align:right;background:#fff4c2;border:2.5px solid ${b.navy};border-radius:12px;padding:8px 16px}
+.vx .amtbox .a{font-size:36px;font-weight:800;color:${b.navy};line-height:1.15}.vx .amtbox .words{margin:0;color:#1f2d3d;font-weight:600}
+.vx .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px 14px;margin:0 26px 14px}.vx .grid b{font-size:14px;overflow-wrap:anywhere}.vx .grid small span{display:block;text-transform:none;font-weight:400}
+.vx .sec{margin:0 26px 10px}.vx .sec .g{grid-template-columns:repeat(4,1fr)}.vx .sec .c:nth-child(odd){border-right:0}.vx .sec .c{overflow-wrap:anywhere}
+.vx h4.h{margin:0 26px 4px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#24476b}
+.vx .wf{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:0 26px 10px;padding:0;list-style:none}
+.vx .wf li{display:flex;gap:8px}.vx .wf i{flex:none;width:17px;height:17px;border-radius:50%;background:#cbd5e1;font-style:normal;color:#fff;font-size:11px;text-align:center;line-height:17px}.vx .wf li.ok i{background:#16834f}.vx .wf small{display:block;color:#64748b}
+.vx .note{margin:0 26px 8px;font-size:12px;color:#475569;overflow-wrap:anywhere}.vx .sig{margin:14px 26px 10px}.vx .sig .n{margin-bottom:12px}.vx .foot{margin:0 26px 16px}
+@media screen and (max-width:640px){.vx .pur{flex-direction:column;align-items:stretch}.vx .amtbox{text-align:left}.vx .grid,.vx .sec .g{grid-template-columns:1fr 1fr}.vx .wf{grid-template-columns:1fr}}
+@media print{
+@page{size:A5 landscape;margin:5mm}
+body{font-size:10px;line-height:1.25}.sheet.vx{border-radius:0}
+.vx .hd{flex-direction:row;min-height:0;padding:7px 14px;gap:10px}.vx .hd .left{max-width:68%}.vx .hd img{height:30px}.vx .hd .addr{margin-top:3px;font-size:7.5px;line-height:1.3}
+.vx .hd .swoosh{width:230px;height:200px;top:-70px;right:-50px}.vx .hd .right{min-width:190px;align-items:flex-end;gap:3px}.vx .tab{font-size:12px}.vx .tab b{padding:2px 10px}.vx .nobox{min-width:170px;width:auto;padding:4px 10px;font-size:13px;text-align:right}
+.vx .pur{flex-direction:row;margin:6px 10px 6px;padding-bottom:5px}.vx .pur .p{font-size:17px;margin-top:1px}.vx .amtbox{min-width:200px;padding:3px 10px;text-align:right}.vx .amtbox .a{font-size:25px}.vx .words{font-size:9px}
+.vx .pur small,.vx .grid small,.vx .sec .c small{font-size:7.5px}
+.vx .grid{grid-template-columns:repeat(4,1fr);gap:4px 10px;margin:0 10px 6px}.vx .grid b{font-size:10.5px}.vx .grid small span{display:inline;margin-left:4px}
+.vx .sec{margin:0 10px 4px;border-radius:6px}.vx .sec h4{padding:2px 8px;font-size:8px}.vx .sec .g{grid-template-columns:repeat(6,1fr)}.vx .sec .c{padding:2px 6px;font-size:9.5px}
+.vx h4.h{display:none}.vx .wf{grid-template-columns:repeat(3,1fr);margin:0 10px 4px;gap:8px;font-size:9.5px}.vx .wf i{width:12px;height:12px;line-height:12px;font-size:8px}
+.vx .note{margin:0 10px 3px;font-size:9px;max-height:2.5em;overflow:hidden}.vx .sig{margin:22px 10px 4px;font-size:9px}.vx .sig .n{margin-bottom:1px}
+.vx .foot{margin:0 10px;padding:3px 8px;font-size:8.5px;border-radius:6px}.vx .stamp{font-size:8.5px;padding:1px 8px}
+}
 </style>`;
 export function voucherHtml(d: VoucherData, bar = '') {
   const b = brandOf(d.ent), t = d.tx, amount = Number(t.amount);
   const cancelled = ['rejected', 'void'].includes(d.status);
   const stamp = cancelled ? `<span class="stamp" style="background:#fde8e8;color:#8a1c1c">CANCELLED</span>`
     : d.status === 'approved' ? `<span class="stamp" style="background:#e4f4ec;color:#145c3c">PAID · FINAL</span>` : `<span class="stamp" style="background:#fff3d9;color:#795619">PENDING VERIFICATION</span>`;
-  const body = `<div class="top"><h1>${esc(d.ent.name)}</h1><div class="t">${esc(d.title)}</div><div class="no">${esc(t.voucher_no)}</div><div class="ad">${esc([d.ent.address, d.ent.phone].filter(Boolean).join(' · '))}</div></div>
-  <div class="pur"><small>Payment purpose / പണം നൽകിയതിന്റെ ഉദ്ദേശ്യം</small><div class="p">${esc(d.purpose)}</div>${d.purposeMl ? `<div class="ml">${esc(d.purposeMl)}</div>` : ''}<div class="a">₹${esc(inr(amount, false))}</div><div class="words">${esc(amountInWords(amount))}</div></div>
+  const body = `${header(d.ent, b, d.title, t.voucher_no)}
+  <div class="pur"><div><small>Payment purpose / പണം നൽകിയതിന്റെ ഉദ്ദേശ്യം</small><div class="p">${esc(d.purpose)}</div>${d.purposeMl ? `<div class="ml">${esc(d.purposeMl)}</div>` : ''}</div>
+  <div class="amtbox"><div class="a">₹ ${esc(inr(amount, false))}</div><div class="words">${esc(amountInWords(amount))}</div></div></div>
   <div class="grid">${d.fields.map(([k, ml, v]) => `<div><small>${esc(k)}${ml ? `<span>${esc(ml)}</span>` : ''}</small><b>${esc(v)}</b></div>`).join('')}</div>
   ${sectionsHtml(d.sections)}
   ${cancelled ? '' : `<h4 class="h">Approval workflow</h4><ul class="wf">${d.steps.map((x) => `<li class="${x.done ? 'ok' : ''}"><i>${x.done ? '✓' : ''}</i><span>${esc(x.text)}${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</span></li>`).join('')}</ul>`}
