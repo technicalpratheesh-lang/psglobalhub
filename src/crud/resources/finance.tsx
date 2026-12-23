@@ -1,3 +1,4 @@
+import { t as tr } from '../../i18n';
 // Finance: day book, cash & bank accounts, salary register, advances & loans.
 import { Ticks } from '../../views/ticks';
 import { bumpLedger } from '../../lib/cache';
@@ -10,7 +11,7 @@ import { ShareBox } from '../../views/sharebox';
 import { receiptLink } from '../../services/invoicing';
 import { waNumber } from '../../services/bills';
 import { UserError } from '../../lib/app';
-import { ALL_CATEGORIES, INCOME_CATEGORIES } from '../../lib/config';
+import { ALL_CATEGORIES, INCOME_CATEGORIES, PAY_GROUPS } from '../../lib/config';
 import { dmy, enumOptions, inr, label, round2, today } from '../../lib/util';
 import { Badge, Card, Empty } from '../../views/ui';
 import { EnteredBy, lastEdit } from '../../views/enteredby';
@@ -87,6 +88,9 @@ export const accounts = resource({
   },
 });
 
+const DEPARTMENTS = Object.fromEntries(['Nursing', 'Office staff', 'Accounts', 'Marketing', 'Academy', 'Management'].map((d) => [d, d]));
+
+
 export const transactions = resource({
   slug: 'transactions', table: 'transactions', title: 'Day book (receipts & payments)', singular: 'Entry', module: 'finance', alsoModules: ['finance.entry'], writeAlso: ['finance.entry'], headOffice: true,
   // people who only feed the day book see their own entries, never the books or totals
@@ -100,6 +104,7 @@ export const transactions = resource({
   joins: 'JOIN accounts a ON a.id = t.account_id LEFT JOIN users u ON u.id = t.created_by',
   fields: (_app, row) => [
     F.date('date', 'Date', { required: true, default: today() }),
+    F.time('paid_time', 'Actual payment time', { help: 'The time shown in the bank or UPI app.' }),
     F.select('direction', 'Type', { in: 'Receipt (money in)', out: 'Payment (money out)' }, { required: true }),
     F.select('category', 'Category', ALL_CATEGORIES, { required: true }),
     F.number('amount', 'Amount (₹)', { required: true, min: 1, max: 10000000 }),
@@ -110,6 +115,8 @@ export const transactions = resource({
     F.text('counterparty_name', 'Payment sent by / GPay name', { maxLength: 100, help: 'Name shown in the bank or UPI app: who sent the money (receipts) or whose account received it (payments).' }),
     F.text('paid_for', 'Paid for (other business / person)', { maxLength: 100, placeholder: 'e.g. DearCare Services, Owner — personal', help: 'Only for “Paid for another business / person”: who this money was spent for.' }),
     F.select('party_type', 'Party type', enumOptions(['client', 'staff', 'student', 'faculty', 'vendor', 'other'])),
+    F.select('staff_id', 'Staff member (links this payment to their profile)', Opt.staff, { virtual: true }),
+    F.select('department', 'Department', DEPARTMENTS),
     F.select('batch_id', 'Academy batch (for batch P&L)', Opt.batches),
     F.textarea('description', 'Narration'),
     F.file('attachment_key', 'Bill / proof'),
@@ -133,10 +140,24 @@ export const transactions = resource({
     { key: 'status', label: 'Status', render: (r) => r.status === 'approved' && r.office_checked_at ? <Ticks tx={r} full /> : <span class="inline-flex flex-col gap-1"><Badge v={r.status} />{['draft', 'approved'].includes(r.status) ? <Ticks tx={r} /> : null}</span> },
     { key: 'creator_name', label: 'Entered / edited', render: (r) => <EnteredBy r={r} /> },
   ],
-  customFilters: ['check'],
+  customFilters: ['check', 'group'],
+  chipRows: ['direction', 'group'],
+  dateRange: true,
+  summary: async (app, from, params) => {
+    if (!app.can('finance') && !app.can('finance.check')) return null; // totals are not for those who only enter
+    const x = await app.db.first<any>(`SELECT COALESCE(SUM(CASE WHEN t.direction = 'in' THEN t.amount END), 0) AS money_in, COALESCE(SUM(CASE WHEN t.direction = 'out' THEN t.amount END), 0) AS money_out ${from} AND t.status IN ('draft', 'approved')`, ...params);
+    return (
+      <div class="mb-3 grid grid-cols-3 gap-2 text-center">
+        {([['Payment in', x.money_in, 'text-emerald-700'], ['Payment out', x.money_out, 'text-rose-700'], ['Balance', x.money_in - x.money_out, 'text-slate-800']] as const).map(([l, v, cls]) => (
+          <div class="card p-2"><div class="text-xs text-slate-500">{tr(l)}</div><div class={`text-sm font-bold sm:text-lg ${cls}`}>{inr(v)}</div></div>
+        ))}
+      </div>
+    );
+  },
   filters: {
     check: ['Office check', { pending: 'Not checked yet', done: 'Checked' }],
-    direction: ['Type', { in: 'Receipts', out: 'Payments' }],
+    direction: ['Type', { in: 'Payment in', out: 'Payment out' }],
+    group: ['Kind of payment', Object.fromEntries(Object.entries(PAY_GROUPS).map(([k, v]) => [k, v[0]]))],
     status: ['Status', enumOptions(['draft', 'approved', 'rejected', 'void'])],
     category: ['Category', ALL_CATEGORIES],
     account_id: ['Account', Opt.accounts],
@@ -145,6 +166,8 @@ export const transactions = resource({
     const parts: string[] = []; const params: any[] = [];
     if (q.get('from')) { parts.push('t.date >= ?'); params.push(q.get('from')); }
     if (q.get('to')) { parts.push('t.date <= ?'); params.push(q.get('to')); }
+    const g = PAY_GROUPS[q.get('group') ?? ''];
+    if (g) { parts.push(`t.category IN (${g[1].map(() => '?').join(',')})`); params.push(...g[1]); }
     if (q.get('check') === 'pending') parts.push(`t.office_checked_at IS NULL AND t.status IN ('draft','approved')`);
     if (q.get('check') === 'done') parts.push('t.office_checked_at IS NOT NULL');
     return parts.length ? { sql: parts.join(' AND '), params } : null;
@@ -157,6 +180,13 @@ export const transactions = resource({
     if (d.category === 'external_payment' && !String(d.paid_for ?? '').trim()) throw new UserError('Say who this was paid for (another business or person) in “Paid for”.');
     if (d.category !== 'external_payment' && d.category !== 'inter_entity_out') d.paid_for = d.paid_for || null;
     d.amount = round2(d.amount);
+    const staffId = Number(form.get('staff_id') ?? 0);
+    if (staffId) {
+      if (!(String(staffId) in await Opt.staff(app)) && !(String(staffId) in await Opt.allStaff(app))) throw new UserError('Pick a staff member from the list.');
+      const st = await app.db.find('staff_members', staffId);
+      if (!st) throw new UserError('Pick a staff member from the list.');
+      Object.assign(d, { party_type: 'staff', party_id: st.id, party_name: String(d.party_name ?? '').trim() || st.name });
+    }
     const split = round2(Number(form.get('split_amount') ?? 0) || 0);
     if (!rec && split > 0) {
       const sacc = Number(form.get('split_account_id') ?? 0);
@@ -183,7 +213,7 @@ export const transactions = resource({
     const id2 = await record(app, {
       entity_id: first.entity_id, branch_id: first.branch_id, account_id: Number(form!.get('split_account_id')), date: first.date, direction: first.direction,
       category: first.category, amount: split, mode: mode2, reference: String(form!.get('split_reference') ?? '').trim() || null, party_name: first.party_name,
-      party_type: first.party_type, party_id: first.party_id, batch_id: first.batch_id, attachment_key: first.attachment_key, allow_duplicate: true,
+      party_type: first.party_type, party_id: first.party_id, paid_time: first.paid_time, department: first.department, batch_id: first.batch_id, attachment_key: first.attachment_key, allow_duplicate: true,
       description: `${first.description ? first.description + ' · ' : ''}Split 2/2: ${label}`,
     });
     await app.db.run(`UPDATE transactions SET split_group = ?, description = ? WHERE id = ?`, id, `${first.description ? first.description + ' · ' : ''}Split 1/2: ${label}`, id);

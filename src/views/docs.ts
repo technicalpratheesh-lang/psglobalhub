@@ -106,6 +106,7 @@ export function receiptHtml(d: ReceiptData, bar = '') {
     : d.status === 'approved' || d.customer ? `<span class="stamp" style="background:#e4f4ec;color:#145c3c">RECEIVED</span>${d.customer && modes.some((x) => ['cheque', 'upi', 'neft', 'card'].includes(x)) && d.status !== 'approved' ? ' <span style="font-size:11px">Subject to realisation.</span>' : ''}`
     : `<span class="stamp" style="background:#fff3d9;color:#795619">PENDING VERIFICATION — office copy</span>`;
   const body = `${header(d.ent, b, 'RECEIPT', t.voucher_no)}
+  <div style="margin:16px 26px 0;padding-bottom:10px;border-bottom:2px solid ${b.accent}"><small style="font-size:11px;font-weight:700;color:#64748b">PAYMENT PURPOSE / ഉദ്ദേശ്യം</small><div style="font-size:21px;font-weight:800">${esc(ALL_CATEGORIES[t.category] ?? label(t.category))}</div></div>
   <div class="bd"><div class="row">
     <div>
       <div class="f"><label>Date</label><div class="v">${esc(dmy(t.date))}</div></div>
@@ -135,30 +136,37 @@ export function receiptHtml(d: ReceiptData, bar = '') {
 }
 
 /* ---------------- payment voucher (salary and other money paid out) ---------------- */
-export type VoucherData = { ent: any; tx: any; payee: string; payeeId?: string | null; title: string; paymentFor: string; sections: DocSection[]; status: string };
+export type VoucherData = {
+  ent: any; tx: any; title: string; status: string; payee: string; purpose: string; purposeMl: string; notes: string | null;
+  fields: [string, string, string][];                 // [label, Malayalam label, value]
+  steps: { done: boolean; text: string; sub: string }[];
+  sections: DocSection[];
+};
+/** Readable on a phone without zooming: purpose and amount first, then one box per fact */
+const VOUCHER_CSS = (b: Brand) => `<style>
+.vx{max-width:640px}.vx .top{padding:20px 22px 0}.vx .top h1{margin:0;font-size:21px;color:${b.navy}}.vx .top .t{font-size:13px;letter-spacing:.06em;color:#475569}.vx .top .no{font-family:ui-monospace,monospace;font-size:14px;margin-top:6px}.vx .top .ad{font-size:11px;color:#64748b;margin-top:4px}
+.vx .pur{margin:14px 22px;padding:14px 0;border-top:2px solid ${b.accent};border-bottom:1px solid #d5deea}.vx .pur small,.vx .grid small{display:block;font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.03em}
+.vx .pur .p{font-size:26px;font-weight:800;line-height:1.2;margin-top:6px}.vx .pur .ml{color:#475569;margin-top:2px}.vx .pur .a{font-size:34px;font-weight:800;color:${b.navy};margin-top:8px}.vx .pur .words{margin:0}
+.vx .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px 16px;margin:0 22px 18px}.vx .grid b{font-size:15px;overflow-wrap:anywhere}.vx .grid small span{display:block;text-transform:none;font-weight:400}
+.vx .sec{margin:0 22px 14px}.vx .sec b{overflow-wrap:anywhere}.vx .wf{margin:0 22px 14px;padding:0;list-style:none}.vx h4.h{margin:0 22px 8px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#24476b}
+.vx .wf li{display:flex;gap:10px;margin:8px 0}.vx .wf i{flex:none;width:18px;height:18px;margin-top:1px;border-radius:50%;background:#cbd5e1;font-style:normal;color:#fff;font-size:12px;text-align:center;line-height:18px}.vx .wf li.ok i{background:#16834f}.vx .wf small{display:block;color:#64748b}
+.vx .note{margin:0 22px 14px;font-size:12px;color:#475569;overflow-wrap:anywhere}.vx .sig{margin:26px 22px 16px}
+@media screen and (max-width:420px){.vx .pur .p{font-size:23px}.vx .sec .g{grid-template-columns:1fr 1fr}.vx .sec .c{padding:8px 10px}}
+</style>`;
 export function voucherHtml(d: VoucherData, bar = '') {
   const b = brandOf(d.ent), t = d.tx, amount = Number(t.amount);
   const cancelled = ['rejected', 'void'].includes(d.status);
   const stamp = cancelled ? `<span class="stamp" style="background:#fde8e8;color:#8a1c1c">CANCELLED</span>`
     : d.status === 'approved' ? `<span class="stamp" style="background:#e4f4ec;color:#145c3c">PAID · FINAL</span>` : `<span class="stamp" style="background:#fff3d9;color:#795619">PENDING VERIFICATION</span>`;
-  const body = `${header(d.ent, b, d.title, t.voucher_no)}
-  <div class="bd"><div class="row">
-    <div>
-      <div class="f"><label>Date</label><div class="v">${esc(dmy(t.date))}</div></div>
-      <div class="f"><label>Paid to</label><div class="v">${esc(d.payee)}</div></div>
-      ${d.payeeId ? `<div class="f"><label>ID</label><div class="v">${esc(d.payeeId)}</div></div>` : ''}
-      <div class="f"><label>For</label><div class="v">${esc(d.paymentFor)}</div></div>
-    </div>
-    <div>
-      <div class="f" style="margin-top:0"><label>Amount</label><div class="v"></div></div>
-      <div class="amt"><i>₹</i>${esc(inr(amount, false))}</div>
-      <div class="words">${esc(amountInWords(amount))}</div>
-      <div class="sig" style="grid-template-columns:1fr 1fr;gap:14px;margin-top:26px"><div><span class="n">&nbsp;</span>Paid by</div><div><span class="n">&nbsp;</span>Received by</div></div>
-    </div>
-  </div></div>
+  const body = `<div class="top"><h1>${esc(d.ent.name)}</h1><div class="t">${esc(d.title)}</div><div class="no">${esc(t.voucher_no)}</div><div class="ad">${esc([d.ent.address, d.ent.phone].filter(Boolean).join(' · '))}</div></div>
+  <div class="pur"><small>Payment purpose / പണം നൽകിയതിന്റെ ഉദ്ദേശ്യം</small><div class="p">${esc(d.purpose)}</div>${d.purposeMl ? `<div class="ml">${esc(d.purposeMl)}</div>` : ''}<div class="a">₹${esc(inr(amount, false))}</div><div class="words">${esc(amountInWords(amount))}</div></div>
+  <div class="grid">${d.fields.map(([k, ml, v]) => `<div><small>${esc(k)}${ml ? `<span>${esc(ml)}</span>` : ''}</small><b>${esc(v)}</b></div>`).join('')}</div>
   ${sectionsHtml(d.sections)}
+  ${cancelled ? '' : `<h4 class="h">Approval workflow</h4><ul class="wf">${d.steps.map((x) => `<li class="${x.done ? 'ok' : ''}"><i>${x.done ? '✓' : ''}</i><span>${esc(x.text)}${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</span></li>`).join('')}</ul>`}
+  ${d.notes ? `<div class="note"><b>Notes:</b> ${esc(d.notes)}</div>` : ''}
+  <div class="sig"><div><span class="n">${esc(d.ent.name)}</span>Paid by</div><div><span class="n">${esc(d.payee)}</span>Received by</div></div>
   <div class="foot">${stamp} &nbsp; Computer-generated voucher · ${esc(d.ent.name)}</div>`;
-  return page(`${d.title} ${t.voucher_no}`, b, body, bar);
+  return page(`${d.title} ${t.voucher_no}`, b, body, bar).replace('</head>', `${VOUCHER_CSS(b)}</head>`).replace('<div class="sheet">', '<div class="sheet vx">');
 }
 
 export const paymentForText = (t: any, extra: string | null) => [ALL_CATEGORIES[t.category] ?? label(t.category), extra].filter(Boolean).join(' — ');

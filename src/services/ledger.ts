@@ -12,6 +12,7 @@ export type TxInput = {
   category: string; amount: number; mode?: string | null; reference?: string | null; party_name?: string | null;
   party_type?: string | null; party_id?: number | null; batch_id?: number | null; link_type?: string | null;
   link_id?: number | null; transfer_group?: string | null; description?: string | null; attachment_key?: string | null;
+  paid_time?: string | null; department?: string | null;
   allow_duplicate?: boolean; counterparty_name?: string | null; // who sent / received it (payer name, GPay / account holder name)
 };
 

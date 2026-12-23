@@ -88,6 +88,18 @@ export const EXPENSE_CATEGORIES: Record<string, string> = {
 
 export const ALL_CATEGORIES = { ...INCOME_CATEGORIES, ...EXPENSE_CATEGORIES };
 
+/** One-tap groups of day book categories */
+export const PAY_GROUPS: Record<string, [string, string[]]> = {
+  salary: ['Salary', ['staff_salary', 'faculty_salary', 'office_salary']],
+  advance: ['Advances & incentives', ['staff_advance', 'staff_incentive', 'advance_recovery']],
+  office: ['Office payments', ['office_expense', 'rent', 'utilities', 'stationery', 'marketing', 'bank_charges', 'tax', 'training_material']],
+  travel: ['Travel & food', ['travel', 'field_allowance', 'staff_food']],
+  client: ['Client receipts', ['client_receipt', 'institution_billing']],
+  fees: ['Course fees', ['course_fee']],
+  transfer: ['Transfers & loans', ['contra_in', 'contra_out', 'inter_entity_in', 'inter_entity_out', 'loan_received', 'loan_repayment']],
+  other: ['Other', ['other_income', 'other_expense', 'donation', 'refund', 'external_payment']],
+};
+
 /** Balance movements only — excluded from profit & loss */
 export const NON_PL_CATEGORIES = ['inter_entity_in', 'inter_entity_out', 'contra_in', 'contra_out', 'loan_received', 'loan_repayment', 'staff_advance', 'advance_recovery', 'external_payment'];
 

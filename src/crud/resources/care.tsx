@@ -12,7 +12,7 @@ import { F } from '../fields';
 import { Opt } from '../options';
 import { resource } from '../types';
 import { UserError } from '../../lib/app';
-import { ENQUIRY_SOURCES, SERVICE_TYPES } from '../../lib/config';
+import { ALL_CATEGORIES, ENQUIRY_SOURCES, SERVICE_TYPES } from '../../lib/config';
 import { NeedsForm, NeedsSummary } from '../../views/careneeds';
 import { parseNeeds, readNeeds } from '../../lib/careneeds';
 import { addDays, diffDays, dmy, enumOptions, inr, label, minDate, maxDate, monthsDays, timeIst, today, truncate } from '../../lib/util';
@@ -290,6 +290,9 @@ export const staff = resource({
     const scored = reviews.filter((v) => v.client_score != null);
     const avg = scored.length ? Math.round(scored.reduce((s, v) => s + Number(v.client_score) + Number(v.office_score ?? 0), 0) / scored.length * 10) / 10 : null;
     const adv = await advanceBalance(app, 'staff', r.id);
+    const paid = app.can('finance') || app.can('payroll') ? await app.db.all<any>(`SELECT t.id, t.voucher_no, t.date, t.category, t.amount, t.status FROM transactions t WHERE t.direction = 'out' AND t.status IN ('draft','approved')
+      AND ((t.party_type = 'staff' AND t.party_id = ?) OR (t.link_type = 'salary' AND t.link_id IN (SELECT id FROM salaries WHERE payee_type = 'staff' AND payee_id = ?))) ORDER BY t.date DESC, t.id DESC LIMIT 100`, r.id, r.id) : null;
+    const advTotal = (paid ?? []).filter((x) => x.category === 'staff_advance').reduce((a, x) => a + Number(x.amount), 0);
     const photo = await app.fileUrl(r.photo_key);
     const tone: Record<string, string> = { present: 'bg-emerald-100 text-emerald-800', half_day: 'bg-amber-100 text-amber-800', absent: 'bg-rose-100 text-rose-800', leave: 'bg-slate-200', replacement: 'bg-sky-100' };
     const docsCard = await StaffDocs({ app, staff: r });
@@ -334,6 +337,11 @@ export const staff = resource({
               {duties.length ? duties.map((d) => <tr><td><a class="text-teal-700" href={`/m/duties/${d.id}`}>{d.duty_code}</a></td><td>{d.client_name}</td><td>{dmy(d.start_date)} → {d.end_date ? dmy(d.end_date) : 'now'}</td>{app.access.sees('money_rates') ? <td>{inr(d.staff_rate)}</td> : null}<td><Badge v={d.status} /></td></tr>) : <Empty cols={5} text="No duties." />}
             </tbody></table>
           </Card>
+          {paid && app.access.sees('advances') ? <Card title="Payments to this staff member" cls="overflow-x-auto" right={<span class="text-sm">Total advances <b>{inr(advTotal)}</b></span>}>
+            <table class="tbl w-full"><thead><tr><th>Date</th><th>For</th><th>Amount</th><th>Voucher</th></tr></thead><tbody>
+              {paid.length ? paid.map((x) => <tr><td>{dmy(x.date)}</td><td>{ALL_CATEGORIES[x.category] ?? label(x.category)}{x.status === 'draft' ? <> <Badge v="pending" tone="amber" /></> : null}</td><td>{inr(x.amount)}</td><td><a class="text-teal-700" href={`/transactions/${x.id}/print`}>{x.voucher_no}</a></td></tr>) : <Empty cols={4} text="No payments recorded." />}
+            </tbody></table>
+          </Card> : null}
           {app.access.sees('salaries') ? <Card title="Salaries" cls="overflow-x-auto">
             <table class="tbl w-full"><thead><tr><th>Period</th><th>Days</th><th>Net</th><th>Status</th></tr></thead><tbody>
               {salaries.length ? salaries.map((s) => <tr><td><a class="text-teal-700" href={`/m/salaries/${s.id}`}>{dmy(s.period_start)} – {dmy(s.period_end)}</a></td><td>{s.units}</td><td>{inr(s.net)}</td><td><Badge v={s.status} /></td></tr>) : <Empty cols={4} text="No salaries yet." />}

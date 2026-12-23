@@ -114,6 +114,8 @@ export const MENU: MenuSection[] = [
     { key: 'import', href: '/import', icon: 'upload', label: 'Data import', can: owner },
     { key: 'backups', href: '/backups', icon: 'database-backup', label: 'Backups', can: owner, fixed: true },
     { key: 'android', href: '/android-app', icon: 'smartphone', label: 'Android app', can: owner, fixed: true },
+    { key: 'issues', href: '/issues', icon: 'triangle-alert', label: 'Errors & warnings', can: owner, fixed: true },
+    { key: 'test_users', href: '/settings/test-users', icon: 'user-x', label: 'Remove test users', can: owner, fixed: true },
     { key: 'errors', href: '/errors', icon: 'bug', label: 'Errors', can: owner, fixed: true },
     { key: 'test_users', href: '/test-users', icon: 'flask-conical', label: 'Test users', can: owner, fixed: true },
   ] },

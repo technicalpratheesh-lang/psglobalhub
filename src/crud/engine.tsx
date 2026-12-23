@@ -107,6 +107,7 @@ export async function listPage(app: App, r: Resource) {
 
   if (csv) return csvResponse(app, r, rows);
 
+  const summary = r.summary ? await r.summary(app, base, params) : null;
   const filters: [string, string, Options][] = [];
   for (const [name, [lbl, src]] of Object.entries(r.filters ?? {})) filters.push([name, lbl, await opts(app, src)]);
   const cells: Child[][] = [];
@@ -139,15 +140,25 @@ export async function listPage(app: App, r: Resource) {
           {r.canCreate && writable(app, r) ? <a href={`/m/${r.slug}/new`} class="btn btn-p"><i data-lucide="plus"></i>{t('New')} <span class="hidden sm:inline">{t(r.singular).toLowerCase()}</span></a> : null}
         </div>
       </div>
-      {firstFilter && Object.keys(firstFilter[2]).length <= 8 ? (
+      {(r.chipRows ?? []).map((name) => { const f = filters.find((x) => x[0] === name)!; const to = (v: string) => { const n = new URLSearchParams(q); if (v) n.set(name, v); else n.delete(name); n.delete('page'); return `?${n}`; }; return (
+        <div class="mb-2 flex gap-2 overflow-x-auto pb-1">
+          <a href={to('')} class={`chip whitespace-nowrap ${!q.get(name) ? 'on' : ''}`}>{t('All')}</a>
+          {Object.entries(f[2]).map(([k, v]) => <a href={to(k)} class={`chip whitespace-nowrap ${q.get(name) === k ? 'on' : ''}`}>{t(String(v))}</a>)}
+        </div>
+      ); })}
+      {!r.chipRows && firstFilter && Object.keys(firstFilter[2]).length <= 8 ? (
         <div class="mb-3 flex gap-2 overflow-x-auto pb-1">
           <a href={`/m/${r.slug}`} class={`chip ${!q.get(firstFilter[0]) ? 'on' : ''}`}>{t('All')}</a>
           {Object.entries(firstFilter[2]).map(([k, v]) => { const n = new URLSearchParams(q); n.set(firstFilter[0], k); n.delete('page'); return <a href={`?${n}`} class={`chip whitespace-nowrap ${q.get(firstFilter[0]) === k ? 'on' : ''}`}>{t(String(v))}</a>; })}
         </div>
       ) : null}
-      <form class="card mb-4 p-3" x-data={`{more:${active > (term ? 1 : 0) ? 'true' : 'false'}}`}>
+      <form class="card mb-4 p-3" x-data={`{more:${Object.keys(r.filters ?? {}).some((n) => q.get(n) && !r.chipRows?.includes(n)) || q.get('branch') ? 'true' : 'false'}}`}>
         <div class="flex flex-wrap items-center gap-2">
           {r.search?.length ? <div class="relative min-w-[140px] flex-1"><i data-lucide="search" class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"></i><input name="q" value={term} class="inp !pl-9" placeholder={t('Search name, phone, code…')} /></div> : <div class="flex-1"></div>}
+          {r.dateRange ? <div class="order-first grid w-full grid-cols-2 gap-2 sm:order-none sm:w-auto">
+            <label class="min-w-0 text-xs text-slate-500">{t('From')}<input type="date" name="from" value={q.get('from') ?? ''} class="inp" /></label>
+            <label class="min-w-0 text-xs text-slate-500">{t('To')}<input type="date" name="to" value={q.get('to') ?? ''} class="inp" /></label>
+          </div> : null}
           {filters.length || (r.hasBranch && r.hasEntity && app.access.branches.length > 1) ? <button type="button" class="btn btn-g" {...{ '@click': 'more=!more' }}><i data-lucide="sliders-horizontal"></i>{t('Filters')}{active ? <span class="rounded-full bg-teal-600 px-1.5 text-[10px] text-white">{active}</span> : null}</button> : null}
           <button class="btn btn-p"><i data-lucide="search"></i><span class="hidden sm:inline">{t('Apply')}</span></button>
           {[...q.keys()].filter((k) => k !== 'page').length ? <a href={`/m/${r.slug}`} class="btn btn-g" title={t('Reset')}><i data-lucide="x"></i></a> : null}
@@ -163,6 +174,7 @@ export async function listPage(app: App, r: Resource) {
           ) : null}
         </div>
       </form>
+      {summary}
       <div class="card overflow-hidden">
         <div class="overflow-auto md:max-h-[72vh]">
           <table class="tbl tbl-cards w-full">
