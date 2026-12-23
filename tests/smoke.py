@@ -33,7 +33,7 @@ ROLEMODS = {
   "owner": None,
   "branch_manager": {"dashboard","live","care","reception","field","finance","finance.approve","payroll","reports","academy","users"},
   "finance": {"dashboard","finance","finance.approve","payroll","reports"},
-  "reception": {"dashboard","care","reception"},
+  "reception": {"dashboard","care","reception","finance.entry"},
 }
 NOCREATE = {"salaries", "site-subscribers"}
 PAGES = ["/", "/alerts", "/live", "/live/positions", "/attendance-board", "/finance/approvals", "/finance/transfer", "/payroll", "/reports/profit-loss", "/reports/branches", "/academy/documents", "/audit", "/import", "/password", "/website", "/website/settings", "/match", "/reports/profit", "/risk", "/staff-documents", "/staff-documents?tab=missing", "/backups", "/exports", "/academy/fees", "/recruitment", "/recruitment?stage=approved", "/feedback", "/feedback?tab=low", "/feedback?tab=staff", "/feedback?tab=answered", "/performance", "/messages", "/messages?status=sent", "/clients/1/statement", "/performance/assess/1", "/recruitment/1", "/reconcile", "/finance/controls", "/reports/commission", "/management", "/agreements", "/m/duties?view=hold", "/m/duties?view=history", "/staff/1/biodata", "/expenses", "/expenses?p=month&staff=1", "/expenses/reclassify", "/details-sent", "/details-sent?tab=all", "/details-link/clients/1", "/details-link/staff/1", "/get-app", "/settings/commission", "/home-checks", "/home-checks?tab=open", "/home-checks?tab=new", "/home-checks?tab=done", "/home-checks?tab=staff", "/m/duties/new", "/settings/roles", "/settings/roles?role=finance"]
@@ -44,7 +44,7 @@ def run(role, login, pw):
     for p in PAGES:
         hit(s, p, (200,) if role == "owner" else (200, 302, 403), role)
     for slug in SLUGS:
-        allowed = mods is None or MODULE[slug] in mods or (slug == 'invoices' and 'care' in mods)  # care staff view/share invoices
+        allowed = mods is None or MODULE[slug] in mods or (slug == 'transactions' and 'finance.entry' in mods) or (slug == 'invoices' and 'care' in mods)  # care staff view/share invoices
         if not allowed:
             hit(s, f"/m/{slug}", (403,), role)
             continue

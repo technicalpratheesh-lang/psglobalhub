@@ -33,7 +33,7 @@ ok(val("SELECT amount FROM invoices WHERE id=?", inv["id"]) == 1500, "rates edit
 post(mgr, "/invoices/service", {**rows, "item_name": ["Custom bandage kit"], "item_qty": ["1"], "item_rate": ["120"], "client_id": cl})
 ok(val("SELECT COUNT(*) FROM invoices WHERE client_id=?", cl) == 2, "a service typed by hand works too")
 page = rec.get(BASE + f"/m/invoices/{inv['id']}").text
-ok("IV drip / infusion" in page and "Record payment received" not in page and "WhatsApp" in page, "reception sees and shares the invoice, cannot record payments")
+ok("IV drip / infusion" in page and "Record payment received" in page and "WhatsApp" in page, "reception sees and shares the invoice, and can enter a receipt for it")
 doc = mgr.get(BASE + f"/invoices/{inv['id']}/print").text
 ok("logo-tata-white.webp" in doc and "INVOICE" in doc and "Spencer Plaza" in doc and "One Thousand Five Hundred Rupees Only" in doc, "branded invoice: Tata logo, address, amount in words")
 

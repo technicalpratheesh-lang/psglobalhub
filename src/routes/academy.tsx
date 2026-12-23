@@ -1,6 +1,6 @@
 // Academy actions: class attendance, teaching log, assessments, fee receipts, certificates, documents, faculty portal.
 import { raw } from 'hono/html';
-import { router, need, role, auth, form, num, str, forbid, notFound } from './_shared';
+import { router, need, role, auth, form, num, str, forbid, notFound, approver } from './_shared';
 import { page, mobile } from '../lib/render';
 import { UserError, type App } from '../lib/app';
 import { REGISTRY } from '../crud/registry';
@@ -95,7 +95,7 @@ r.post('/fees/:id/pay', need('finance', 'academy'), async (c) => {
 });
 
 /* ---------- Certificates ---------- */
-r.post('/certificates/:id/issue', need('academy'), async (c) => {
+r.post('/certificates/:id/issue', approver('staff', 'academy'), async (c) => {
   const app = c.get('app');
   const cert = await findScoped(app, REGISTRY.certificates, c.req.param('id'));
   if (!cert) throw notFound();
@@ -115,7 +115,7 @@ r.post('/certificates/:id/issue', need('academy'), async (c) => {
   return app.back(problems.length ? { warn: `Certificate issued with owner override: ${problems.join('; ')}.` } : { ok: 'Certificate issued.' });
 });
 
-r.post('/certificates/:id/revoke', need('academy'), async (c) => {
+r.post('/certificates/:id/revoke', approver('staff', 'academy'), async (c) => {
   const app = c.get('app');
   const cert = await findScoped(app, REGISTRY.certificates, c.req.param('id'));
   if (!cert) throw notFound();

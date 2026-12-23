@@ -140,6 +140,7 @@ export async function approve(app: App, txId: number) {
   const t = await app.db.find('transactions', txId);
   if (!t) throw new UserError('Entry not found.');
   if (t.status !== 'draft') throw new UserError('Only draft entries can be approved.');
+  if (!app.access.mayApprove('money')) throw new UserError('Only staff assigned for approval can approve entries.');
   if (t.created_by === app.user!.id && !app.access.isOwner) throw new UserError('Maker-checker: another authorised person must approve an entry you created.');
   // Two-step control (Organisation setting per business): entry → office cross-check by another person → MD / owner approval
   if (await twoStep(app, t.entity_id)) {

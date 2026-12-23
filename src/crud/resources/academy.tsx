@@ -454,6 +454,7 @@ export const certificates = resource({
   display: (r) => r.certificate_no,
   actions: (app, r) => {
     const a: any[] = [{ label: 'Verify on website', href: app.verifyUrl(r.verify_code), blank: true }, { label: 'Print', href: `/certificates/${r.id}/print`, blank: true }];
+    if (!app.access.mayApprove('staff', 'academy')) return a;
     if (r.status === 'draft') a.push({ label: 'Issue certificate', href: `/certificates/${r.id}/issue`, post: true, style: 'p', confirm: 'Issue now? The student will see it in their portal and it becomes publicly verifiable.' });
     if (r.status === 'issued') a.push({ label: 'Revoke', href: `/certificates/${r.id}/revoke`, post: true, style: 'd', confirm: 'Revoke this certificate? Verification will show it as revoked.' });
     return a;

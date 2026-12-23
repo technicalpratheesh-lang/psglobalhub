@@ -94,7 +94,7 @@ const res = (slug: string) => {
   return r;
 };
 const canWrite = (c: any, r: any) => {
-  if (!c.get('app').can(r.writeModule ?? r.module)) throw new HTTPException(403, { message: 'You can view but not change this.' });
+  if (![r.writeModule ?? r.module, ...(r.writeAlso ?? [])].some((m: string) => c.get('app').can(m))) throw new HTTPException(403, { message: 'You can view but not change this.' });
 };
 const mustOpen = (c: any, slug: string) => {
   const r = res(slug);

@@ -64,7 +64,7 @@ export const MENU: MenuSection[] = [
     { key: 'field_visits', href: '/m/field-visits', icon: 'route', label: 'Field visits', can: (a) => a.can('field'), kinds: care },
   ] },
   { title: 'Finance', items: [
-    { key: 'daybook', href: '/m/transactions', icon: 'receipt-indian-rupee', label: 'Day book', can: (a) => a.can('finance') },
+    { key: 'daybook', href: '/m/transactions', icon: 'receipt-indian-rupee', label: 'Day book', can: (a) => a.can('finance') || a.can('finance.entry') },
     { key: 'approvals', href: '/finance/approvals', icon: 'badge-check', label: 'Approvals', can: (a) => a.can('finance'), fixed: true },
     { key: 'office_check', href: '/daybook-check', icon: 'check-check', label: 'Office check', can: (a) => a.can('finance.check') },
     { key: 'transfer', href: '/finance/transfer', icon: 'arrow-left-right', label: 'Contra / inter-entity', can: (a) => a.can('finance') },

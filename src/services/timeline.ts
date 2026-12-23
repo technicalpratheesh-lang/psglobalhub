@@ -99,11 +99,12 @@ export async function timeline(app: App, subjects: Subject[]): Promise<Event[]> 
 /** Everything that belongs to a duty: the duty, its attendance, invoices, the money received and the salaries */
 export async function dutySubjects(app: App, dutyId: number): Promise<Subject[]> {
   const fin = app.can('finance') || app.can('care') || app.can('finance.check');
+  const books = app.can('finance') || app.can('finance.check'); // receipt history carries amounts
   const pay = app.can('payroll') || app.can('finance');
   const [att, inv, tx, sal] = await Promise.all([
     app.db.all<any>('SELECT id FROM attendances WHERE assignment_id = ? ORDER BY id DESC LIMIT 120', dutyId),
     fin && app.access.sees('invoices') ? app.db.all<any>('SELECT id FROM invoices WHERE assignment_id = ?', dutyId) : [],
-    fin && app.access.sees('daybook') ? app.db.all<any>(`SELECT t.id FROM transactions t JOIN invoices i ON i.id = t.link_id WHERE t.link_type = 'invoice' AND i.assignment_id = ?`, dutyId) : [],
+    books && app.access.sees('daybook') ? app.db.all<any>(`SELECT t.id FROM transactions t JOIN invoices i ON i.id = t.link_id WHERE t.link_type = 'invoice' AND i.assignment_id = ?`, dutyId) : [],
     pay && app.access.sees('salaries') ? app.db.all<any>('SELECT id FROM salaries WHERE assignment_id = ?', dutyId) : [],
   ]);
   const of = (t: string, rows: any[]): Subject[] => rows.map((r) => [t, r.id]);

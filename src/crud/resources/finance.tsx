@@ -88,7 +88,12 @@ export const accounts = resource({
 });
 
 export const transactions = resource({
-  slug: 'transactions', table: 'transactions', title: 'Day book (receipts & payments)', singular: 'Entry', module: 'finance', headOffice: true,
+  slug: 'transactions', table: 'transactions', title: 'Day book (receipts & payments)', singular: 'Entry', module: 'finance', alsoModules: ['finance.entry'], writeAlso: ['finance.entry'], headOffice: true,
+  // people who only feed the day book see their own entries, never the books or totals
+  scopeSql: (app) => {
+    const s = app.access.scope('t', { headOffice: true });
+    return app.access.ownEntriesOnly() ? { sql: `(${s.sql}) AND t.created_by = ?`, params: [...s.params, app.user!.id] } : s;
+  },
   search: ['t.voucher_no', 't.reference', 't.party_name', 't.description'], orderBy: 't.date DESC, t.id DESC',
   select: `, a.name AS account_name, u.name AS creator_name, ${STAFF_NAME} AS allocated_staff,
     (SELECT c.name FROM clients c WHERE c.id = ${CUSTOMER_ID}) AS customer_name, (SELECT c.client_code FROM clients c WHERE c.id = ${CUSTOMER_ID}) AS customer_code, ${lastEdit('transactions')}`,
@@ -190,8 +195,8 @@ export const transactions = resource({
       : [{ label: 'Voucher (print / PDF)', href: `/transactions/${r.id}/print`, blank: true }];
     if (['draft', 'approved'].includes(r.status) && !r.office_checked_at && app.can('finance.check') && (r.created_by !== app.user?.id || app.access.isOwner))
       a.push({ label: 'Mark office-checked', href: `/transactions/${r.id}/check`, post: true, style: 'p' });
-    if (r.office_checked_at && app.can('finance.approve')) a.push({ label: 'Remove office check', href: `/transactions/${r.id}/uncheck`, post: true, confirm: 'Remove the office check from this entry?' });
-    if (app.can('finance.approve')) {
+    if (r.office_checked_at && app.access.mayApprove('money')) a.push({ label: 'Remove office check', href: `/transactions/${r.id}/uncheck`, post: true, confirm: 'Remove the office check from this entry?' });
+    if (app.access.mayApprove('money')) {
       if (r.status === 'draft') a.push({ label: 'Approve', href: `/transactions/${r.id}/approve`, post: true, style: 'p' });
       if (['draft', 'approved'].includes(r.status)) a.push({ label: r.status === 'draft' ? 'Reject' : 'Void', href: `/transactions/${r.id}/reject`, post: true, style: 'd', confirm: 'This reverses any linked invoice/fee/salary update. Continue?' });
     }
@@ -241,7 +246,7 @@ export const salaries = resource({
   actions: (app, r) => {
     const a: any[] = [{ label: 'Payslip', href: `/salaries/${r.id}/slip`, blank: true }];
     if (r.transaction_id) a.push({ label: 'Salary voucher', href: `/transactions/${r.transaction_id}/print`, blank: true });
-    if (r.status === 'draft' && app.can('finance.approve')) {
+    if (r.status === 'draft' && app.access.mayApprove('money')) {
       a.push({ label: 'Approve', href: `/salaries/${r.id}/approve`, post: true, style: 'p' });
       a.push({ label: 'Cancel', href: `/salaries/${r.id}/cancel`, post: true, style: 'd', confirm: 'Cancel this salary?' });
     }

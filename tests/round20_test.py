@@ -79,7 +79,7 @@ ok("company" in mgr.get(BASE + f"/m/duties/{du4['id']}").text, "duty page shows 
 
 print("5. Invoice / receipt: duty period, no zero lines")
 doc = fin.get(BASE + f"/invoices/{inv['id']}/print", headers=H).text
-ok("Duty period" in doc and "1 month" in doc, "invoice shows the duty period (28 days = 1 month)")
+ok("Period of work" in doc and "1 month" in doc, "invoice shows the duty period (28 days = 1 month)")
 ok("Already paid" not in doc and "Balance due" not in doc and "Received</td>" not in doc, "no ₹0 paid / balance lines")
 
 print("6. Feedback link")

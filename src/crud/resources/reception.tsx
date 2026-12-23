@@ -109,7 +109,7 @@ export const fieldVisits = resource({
   ],
   filters: { status: ['Status', enumOptions(['open', 'submitted', 'approved', 'rejected'])], work_type: ['Work type', VISIT_TYPES] },
   beforeSave: async (_app, d, rec) => { if (!rec) d.status = 'submitted'; },
-  actions: (app, r) => (r.status === 'submitted' && app.can('finance.approve') ? [
+  actions: (app, r) => (r.status === 'submitted' && app.access.mayApprove('money') ? [
     { label: 'Approve claim', href: `/field-visits/${r.id}/approved`, post: true, style: 'p' },
     { label: 'Reject', href: `/field-visits/${r.id}/rejected`, post: true, style: 'd', confirm: 'Reject this claim?' },
   ] : []),

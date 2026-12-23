@@ -4,7 +4,7 @@ import { voucherHtml, actionBar } from '../views/docs';
 import * as Svc from '../services/svccycle';
 import { AUTO_NOTE, autoPresent, clearAutoAfter } from '../services/autopresent';
 import { t } from '../i18n';
-import { router, need, auth, form, num, str, forbid, notFound } from './_shared';
+import { router, need, auth, form, num, str, forbid, notFound, approver } from './_shared';
 import { page } from '../lib/render';
 import { UserError } from '../lib/app';
 import { REGISTRY } from '../crud/registry';
@@ -278,7 +278,7 @@ r.get('/attendance-board', need('care'), async (c) => {
 });
 
 /* ---------- Money in against an invoice ---------- */
-r.post('/invoices/:id/receive', need('finance'), async (c) => {
+r.post('/invoices/:id/receive', need('finance', 'finance.entry'), async (c) => {
   const app = c.get('app');
   const inv = await get(c, 'invoices', c.req.param('id'));
   const f = await form(c);
@@ -314,7 +314,7 @@ r.post('/handovers/:id/ack', need('reception'), async (c) => {
 });
 
 /* ---------- Field claims ---------- */
-r.post('/field-visits/:id/:decision', need('finance.approve'), async (c) => {
+r.post('/field-visits/:id/:decision', approver('money'), async (c) => {
   const app = c.get('app');
   const v = await get(c, 'field-visits', c.req.param('id'));
   const decision = c.req.param('decision');
@@ -363,7 +363,7 @@ function Head({ e, doc, no, date }: { e: any; doc: string; no: string; date: str
 // invoice print: routes/invoicing.tsx (branded invoice with logo)
 
 // receipts (money in) open the branded receipt; payments out open the salary / payment voucher (layout agreed Dec 2026)
-r.get('/transactions/:id/print', need('finance'), async (c) => {
+r.get('/transactions/:id/print', need('finance', 'finance.entry'), async (c) => {
   const app = c.get('app');
   const t = await get(c, 'transactions', c.req.param('id'));
   if (t.direction === 'in') return c.redirect(`/transactions/${t.id}/receipt`);

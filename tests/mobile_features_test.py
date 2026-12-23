@@ -79,6 +79,9 @@ ok("ID proof scan" in pg and "upload on the full form" in pg, "only the scan is 
 ok(rec.get(BASE + "/complete-details?type=staff", headers=H).status_code == 200, "reception (office staff) can complete details")
 
 print("4. Office check + approval ticks")
+# reception no longer has Office check by default (it shows the whole day book): the owner can give it
+import sqlite3, flows_lib
+_c = sqlite3.connect(flows_lib.DBF); _c.execute("INSERT INTO app_settings (key, value, updated_at) VALUES ('role_access', '{\"reception\":{\"m:finance.check\":true}}', datetime('now'))"); _c.commit(); _c.close()
 acc = val("SELECT id FROM accounts WHERE entity_id=1 AND type='cash' LIMIT 1")
 t1 = loc_id(post(fin, "/m/transactions", {"branch_id": KKD, "date": T, "direction": "in", "category": "client_receipt", "amount": "12345", "account_id": acc, "mode": "cash", "party_name": "Tick Test Payer", "allow_duplicate": "1"}))
 ok(t1 > 0, "finance user makes an entry (draft)")
@@ -104,7 +107,7 @@ print("5. Phone home and app")
 for who, s in [("owner", owner), ("reception", rec), ("finance", fin)]:
     r = s.get(BASE + "/app", headers=H)
     ok(r.status_code == 200 and 'action="/search"' in r.text, f"/app opens for {who}")
-ok("Office check" in rec.get(BASE + "/app", headers=H).text and "New receipt" not in rec.get(BASE + "/app", headers=H).text, "tiles follow permissions (reception: office check, no receipts)")
+ok("Office check" in rec.get(BASE + "/app", headers=H).text and "/finance/approvals" not in rec.get(BASE + "/app", headers=H).text, "tiles follow permissions (reception: office check, no approvals)")
 r = field.get(BASE + "/app", headers=H, allow_redirects=False)
 ok(r.status_code == 302 and "/app" not in r.headers.get("location", ""), "field staff go to their own home")
 man = owner.get(BASE + "/manifest.webmanifest").json()
