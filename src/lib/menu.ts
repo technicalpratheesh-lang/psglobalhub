@@ -1,6 +1,7 @@
 // The sidebar menu, defined once. Each business (workspace) shows only its own tabs:
 // defaults by kind below, and the owner can tick tabs on or off per business (Organisation → Entities → Menu tabs).
 import type { Access } from './access';
+import { featureKey } from './permissions';
 
 export type Kind = 'care' | 'academy';
 export type MenuItem = {
@@ -107,6 +108,7 @@ export const MENU: MenuSection[] = [
     { key: 'entities', href: '/m/entities', icon: 'building-2', label: 'Entities', can: owner, fixed: true },
     { key: 'org_branches', href: '/m/branches', icon: 'network', label: 'Branches & zones', can: owner, fixed: true },
     { key: 'users', href: '/m/users', icon: 'user-cog', label: 'Users & roles', can: (a) => a.isOwner || a.can('users'), fixed: true },
+    { key: 'role_access', href: '/settings/roles', icon: 'key-round', label: 'Roles & access', can: owner, fixed: true },
     { key: 'shifts', href: '/m/shifts', icon: 'clock', label: 'Shifts', can: owner },
     { key: 'audit', href: '/audit', icon: 'scroll-text', label: 'Audit log', can: owner, fixed: true },
     { key: 'import', href: '/import', icon: 'upload', label: 'Data import', can: owner },
@@ -134,11 +136,11 @@ export function tabOn(item: MenuItem, entity: { kind?: string; menu?: string | n
 
 /** Tabs this person sees in the open workspace */
 export function visibleMenu(a: Access): MenuSection[] {
-  return MENU.map((s) => ({ title: s.title, items: s.items.filter((i) => (!i.can || i.can(a)) && tabOn(i, a.workspace)) })).filter((s) => s.items.length);
+  return MENU.map((s) => ({ title: s.title, items: s.items.filter((i) => (!i.can || i.can(a)) && a.sees(featureKey(i.key)) && tabOn(i, a.workspace)) })).filter((s) => s.items.length);
 }
 
 /** Quick check used for bottom bar, dashboard shortcuts, etc. */
 export function shows(a: Access, key: string): boolean {
   const item = MENU.flatMap((s) => s.items).find((i) => i.key === key);
-  return !!item && (!item.can || item.can(a)) && tabOn(item, a.workspace);
+  return !!item && (!item.can || item.can(a)) && a.sees(featureKey(item.key)) && tabOn(item, a.workspace);
 }

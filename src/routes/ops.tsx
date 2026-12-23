@@ -173,6 +173,7 @@ r.post('/staff/:id/leave-range', need('care'), async (c) => {
   const duties = await app.db.all(`SELECT * FROM assignments WHERE staff_member_id = ? AND status = 'active' AND start_date <= ? AND (end_date IS NULL OR end_date >= ?)`, st.id, to, from);
   if (!duties.length) throw new UserError('This staff member has no running duty in those dates.');
   const n = await markRange(app, duties, from, to, status, reason);
+  for (const d of duties) await app.audit('range_mark', 'assignments', d.id, null, { from, to, status, reason }, d.entity_id); // shows on each duty's timeline
   await app.audit('range_mark', 'staff_members', st.id, null, { from, to, status, reason, days: n }, st.entity_id);
   return app.back({ ok: `${st.name}: ${n} day(s) marked ${label(status).toLowerCase()} across ${duties.length} duty(ies).` });
 });

@@ -8,6 +8,8 @@ import { HTTPException } from 'hono/http-exception';
 import { App, UserError, type Env } from './lib/app';
 import { Db } from './lib/db';
 import { Access } from './lib/access';
+import { featureForPath } from './lib/permissions';
+import roles from './routes/roles';
 import { loadSession } from './lib/auth';
 import { page } from './lib/render';
 import { BarePage } from './views/layout';
@@ -71,6 +73,9 @@ app.use('*', async (c, next) => {
   c.set('app', ctx);
   // a login made from a share link must set its own password before anything else
   if ((s?.user as any)?.must_change_pw && c.req.method === 'GET' && !/^\/(password|logout|lang|get-app|vendor|brand|files|manifest|sw\.js|favicon|icons|offline)/.test(c.req.path)) return c.redirect('/password?first=1');
+  // screens the owner switched off for this role are closed, not just hidden from the menu
+  const feature = access.user && !isApi ? featureForPath(c.req.path) : null;
+  if (feature && !access.sees(feature)) throw new HTTPException(403, { message: 'You do not have access to this section.' });
   const t0 = Date.now();
   await next();
   c.res.headers.set('Server-Timing', `db;desc="queries";dur=${db.count}, rows;desc="rows read";dur=${db.reads}, app;dur=${Date.now() - t0}`);
@@ -80,7 +85,7 @@ app.use('*', async (c, next) => {
 app.use('*', async (c, next) => (c.req.path.startsWith('/api/') ? next() : csrf()(c, next)));
 
 app.route('/api/v1', api);
-for (const r of [invoicing, authRoutes, dashboard, live, field, ops, finance, reports, academy, portal, system, website, insights, search, complete, quick, android, errors, join, staffapp, staffadmin, carereports, bills, dutyreview, people, staffself, priority, customer, expenses, selffill, welcome, commission, multibiz, homecheck]) app.route('/', r);
+for (const r of [invoicing, authRoutes, dashboard, live, field, ops, finance, reports, academy, portal, system, website, insights, search, complete, quick, android, errors, join, staffapp, staffadmin, carereports, bills, dutyreview, people, staffself, priority, customer, expenses, selffill, welcome, commission, multibiz, homecheck, roles]) app.route('/', r);
 
 /* ---------- Generic module screens: /m/<slug> ---------- */
 const res = (slug: string) => {

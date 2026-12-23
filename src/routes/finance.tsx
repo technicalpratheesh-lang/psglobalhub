@@ -140,7 +140,7 @@ async function officeCheck(app: any, ids: number[]) {
   const ok = rows.filter((x: any) => !mine.includes(x));
   const now = app.now();
   if (ok.length) await app.db.batch(ok.map((x: any) => app.db.d1.prepare(`UPDATE transactions SET office_checked_by = ?, office_checked_at = ?, office_checked_name = ?, updated_at = ? WHERE id = ?`).bind(app.user!.id, now, app.user!.name, now, x.id)));
-  if (ok.length) await app.audit('office_check', 'transactions', ok[0].id, null, { ids: ok.map((x: any) => x.id) }, ok[0].entity_id);
+  for (const x of ok) await app.audit('office_check', 'transactions', x.id, null, { office_checked_name: app.user!.name }, x.entity_id);
   return { done: ok.length, mine: mine.length };
 }
 

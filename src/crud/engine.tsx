@@ -9,12 +9,16 @@ import { dmy, istLocalToUtc, utcToIstLocal, today } from '../lib/util';
 import type { Field, Options, OptionSource, Resource } from './types';
 import { t } from '../i18n';
 import { Badge } from '../views/ui';
+import { timeline } from '../services/timeline';
+import { Timeline } from '../views/timeline';
 
 export async function opts(app: App, src: OptionSource | undefined): Promise<Options> {
   if (!src) return {};
   return typeof src === 'function' ? src(app) : src;
 }
 
+/** Columns this person may see */
+const columnsFor = (app: App, r: Resource) => r.columns.filter((c) => !c.feature || app.access.sees(c.feature));
 const writable = (app: App, r: Resource) => app.can(r.writeModule ?? r.module);
 
 export function scopeOf(app: App, r: Resource) {
@@ -108,7 +112,7 @@ export async function listPage(app: App, r: Resource) {
   const cells: Child[][] = [];
   for (const row of rows) {
     const line: Child[] = [];
-    for (const col of r.columns) line.push(col.render ? await col.render(row, app) : cellText(row[col.key]));
+    for (const col of columnsFor(app, r)) line.push(col.render ? await col.render(row, app) : cellText(row[col.key]));
     cells.push(line);
   }
   const pages = capped ? Math.max(Math.ceil(CAP / per), pageNo + (rows.length === per ? 1 : 0)) : Math.ceil(total / per);
@@ -160,13 +164,13 @@ export async function listPage(app: App, r: Resource) {
         </div>
       </form>
       <div class="card overflow-hidden">
-        <div class="max-h-[70vh] overflow-auto md:max-h-[72vh]">
+        <div class="overflow-auto md:max-h-[72vh]">
           <table class="tbl tbl-cards w-full">
-            <thead><tr>{r.columns.map((c) => <th>{t(c.label)}</th>)}<th></th></tr></thead>
+            <thead><tr>{columnsFor(app, r).map((c) => <th>{t(c.label)}</th>)}<th></th></tr></thead>
             <tbody>
               {rows.length ? rows.map((row, i) => (
                 <tr class="cursor-pointer" onclick={`if(!event.target.closest('a,button,form'))location.href='/m/${r.slug}/${row.id}'`}>
-                  {cells[i].map((c, j) => <td data-label={t(r.columns[j].label)}>{c}</td>)}
+                  {cells[i].map((c, j) => <td data-label={t(columnsFor(app, r)[j].label)}>{c}</td>)}
                   <td class="whitespace-nowrap text-right"><a href={`/m/${r.slug}/${row.id}`} class="inline-flex items-center gap-1 text-sm font-medium text-teal-700 hover:underline">{t('Open')}<i data-lucide="chevron-right" class="h-4 w-4"></i></a></td>
                 </tr>
               )) : <tr><td colspan={99} class="py-14 text-center text-slate-500"><i data-lucide="inbox" class="mx-auto mb-2 block h-8 w-8 opacity-40"></i>{active ? t('Nothing matches these filters.') : t('No records yet.')}{!active && r.canCreate && writable(app, r) ? <div class="mt-3"><a href={`/m/${r.slug}/new`} class="btn btn-p"><i data-lucide="plus"></i>{t('New')} {t(r.singular).toLowerCase()}</a></div> : null}</td></tr>}
@@ -196,10 +200,10 @@ function cellText(v: any): Child {
 async function csvResponse(app: App, r: Resource, rows: any[]) {
   const esc = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
   const strip = (h: string) => h.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, ' ').trim();
-  const lines = [r.columns.map((c) => esc(t(c.label))).join(',')];
+  const lines = [columnsFor(app, r).map((c) => esc(t(c.label))).join(',')];
   for (const row of rows) {
     const vals: string[] = [];
-    for (const c of r.columns) {
+    for (const c of columnsFor(app, r)) {
       const v = c.render ? await c.render(row, app) : cellText(row[c.key]);
       vals.push(esc(strip(String(await Promise.resolve(v ?? '')))));
     }
@@ -282,7 +286,7 @@ async function FieldInput({ app, f, record, values, errors }: { app: App; f: Fie
 export async function formPage(app: App, r: Resource, record: any | null, values: Record<string, any> | null = null, errors: Record<string, string> = {}, status = 200) {
   const editing = !!record?.id;
   const prefill = editing ? record : Object.fromEntries(new URL(app.c!.req.url).searchParams);
-  const fields = r.fields(app, editing ? record : null).filter((f) => !(editing && f.createOnly));
+  const fields = r.fields(app, editing ? record : null).filter((f) => !(editing && f.createOnly) && !(editing && f.feature && !app.access.sees(f.feature)));
   const kind = r.entityKind;
   const branches = app.access.branches.filter((b) => (!kind || b.entity_kind === kind) && (b.active !== 0 || b.id === record?.branch_id));
   const entities = app.access.entities.filter((e) => !kind || e.kind === kind);
@@ -329,7 +333,7 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export async function save(app: App, r: Resource, record: any | null, form: FormData) {
   const creating = !record;
-  const fields = r.fields(app, record).filter((f) => f.type !== 'section' && f.type !== 'custom' && !(record && f.createOnly) && !f.readonly);
+  const fields = r.fields(app, record).filter((f) => f.type !== 'section' && f.type !== 'custom' && !(record && f.createOnly) && !f.readonly && !(record && f.feature && !app.access.sees(f.feature)));
   const errors: Record<string, string> = {};
   const values: Record<string, any> = {};
   const data: Record<string, any> = {};
@@ -446,7 +450,7 @@ export async function save(app: App, r: Resource, record: any | null, form: Form
 /* ======================= SHOW ======================= */
 
 export async function showPage(app: App, r: Resource, row: any) {
-  const fields = r.fields(app, row).filter((f) => f.type !== 'section' && f.type !== 'custom' && !f.virtual && f.type !== 'multiselect');
+  const fields = r.fields(app, row).filter((f) => f.type !== 'section' && f.type !== 'custom' && !f.virtual && f.type !== 'multiselect' && !(f.feature && !app.access.sees(f.feature)));
   const items: Child[] = [];
   for (const f of fields) {
     const v = row[f.name];
@@ -478,6 +482,8 @@ export async function showPage(app: App, r: Resource, row: any) {
       panels = <div class="card border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">Part of this page (duties, attendance, documents…) could not be shown{ref ? ` — error #${ref}` : ''}. The details above are complete; the owner can see the error under Organisation → Errors.</div>;
     }
   }
+  // who entered and edited: this record, plus whatever the resource links to it
+  const history = await timeline(app, r.timeline ? await r.timeline(app, row) : [[r.table, row.id]]).catch((err) => { console.error(err); return []; });
   const btn = (s?: string) => ({ p: 'btn-p', d: 'btn-d' } as Record<string, string>)[s ?? ''] ?? 'btn-g';
 
   const single = t(r.singular);
@@ -503,6 +509,7 @@ export async function showPage(app: App, r: Resource, row: any) {
         </dl>
       </div>
       {panels ? <div class="mt-5">{panels}</div> : null}
+      <Timeline events={history} />
     </>
   ));
 }

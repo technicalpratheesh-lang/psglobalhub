@@ -1,6 +1,7 @@
 // Who can see what. Every scoped query goes through Access.scope(), so isolation is enforced server-side.
 import { MODULES, OWNER_ONLY } from './config';
 import type { Db } from './db';
+import { parseOverrides, SETTING_KEY, type Overrides } from './permissions';
 
 export type User = {
   id: number; name: string; email: string | null; phone: string | null; role: string;
@@ -35,6 +36,8 @@ export class Access {
   /** The person's role in each business they work for (main role + user_roles); the open business decides the role */
   roles: { entity_id: number; role: string; branch_id: number | null; main: boolean }[] = [];
   baseRole: string | null = null;
+  /** The owner's changes to what each role may do and see */
+  overrides: Overrides = {};
 
   constructor(public db: Db, public user: User | null) {}
 
@@ -42,6 +45,7 @@ export class Access {
   static async load(db: Db, user: User | null, scopeEntityId: number | null = null, scopeBranchId: number | null = null, preferredEntityId: number | null = null): Promise<Access> {
     const a = new Access(db, user);
     if (!user) return a;
+    a.overrides = parseOverrides(await db.value<string>('SELECT value FROM app_settings WHERE key = ?', SETTING_KEY).catch(() => null));
     const base = `SELECT b.id, b.entity_id, b.code, b.name, b.zone, b.active, e.code AS entity_code, e.name AS entity_name, e.kind AS entity_kind
                   FROM branches b JOIN entities e ON e.id = b.entity_id`;
     if (user.role === 'owner') {
@@ -115,10 +119,17 @@ export class Access {
     if (u.role === 'owner') return true;
     if (OWNER_ONLY.includes(module)) return false;
     const mods = MODULES[u.role] ?? [];
-    const ok = mods.includes('*') || mods.includes(module);
+    const ok = this.overrides[u.role]?.[`m:${module}`] ?? (mods.includes('*') || mods.includes(module));
     // the academy website is managed only by people who work with the academy
     if (ok && module === 'website') return this.entities.some((e) => e.kind === 'academy');
     return ok;
+  }
+
+  /** False when the owner has switched this screen or money detail off for the person's role */
+  sees(feature: string): boolean {
+    const u = this.user;
+    if (!u || u.role === 'owner') return true;
+    return this.overrides[u.role]?.[`f:${feature}`] !== false;
   }
 
   /** Entity IDs visible right now (respecting the switcher) */

@@ -1,5 +1,6 @@
 // Phone-first home for office staff and admins ("app" home): big tiles for the daily jobs, today's exceptions, and
 // what needs a decision. Installed app (PWA / Android) opens here. Field staff, faculty and students go to their own homes.
+import { featureForPath } from '../lib/permissions';
 import { t } from '../i18n';
 import { router, auth } from './_shared';
 import { page } from '../lib/render';
@@ -70,6 +71,7 @@ r.get('/app', auth, async (c) => {
   if (chk) tiles.push(['/daybook-check', 'check-check', 'Office check', toCheck || null, 'amber']);
   if (acad && a.can('academy')) tiles.push(['/m/students', 'graduation-cap', 'Students', null, 'slate'], ['/m/admissions', 'clipboard-list', 'Admissions', null, 'slate']);
   tiles.push(['/search', 'search', 'Search', null, 'slate'], ['/alerts', 'bell', 'Alerts', null, 'slate']);
+  const open = tiles.filter(([href]) => a.sees(featureForPath(href.split('?')[0]) ?? ''));
   const tone: Record<string, string> = { teal: 'bg-teal-50 text-teal-700', amber: 'bg-amber-50 text-amber-700', emerald: 'bg-emerald-50 text-emerald-700', rose: 'bg-rose-50 text-rose-700', slate: 'bg-slate-100 text-slate-600' };
   const hour = Number(new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(11, 13));
   const hello = hour < 12 ? t('Good morning') : hour < 17 ? t('Good afternoon') : t('Good evening');
@@ -84,7 +86,7 @@ r.get('/app', auth, async (c) => {
         <input name="q" class="inp !rounded-2xl !py-3 !pl-11 text-base" placeholder={t('Search name, phone, code…')} autocomplete="off" />
       </form>
       <div class="mb-5 grid grid-cols-3 gap-2 sm:grid-cols-4" data-no-qf>
-        {tiles.map(([href, icon, lbl, badge, tn]) => (
+        {open.map(([href, icon, lbl, badge, tn]) => (
           <a href={href} class="card relative flex flex-col items-center justify-center gap-2 px-2 py-4 text-center active:scale-[.98] hover:border-teal-300">
             <span class={`grid h-11 w-11 place-items-center rounded-2xl ${tone[tn]}`}><i data-lucide={icon} class="h-5 w-5"></i></span>
             <span class="text-[13px] font-medium leading-tight">{t(lbl)}</span>

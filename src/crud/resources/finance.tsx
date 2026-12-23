@@ -13,7 +13,21 @@ import { UserError } from '../../lib/app';
 import { ALL_CATEGORIES, INCOME_CATEGORIES } from '../../lib/config';
 import { dmy, enumOptions, inr, label, round2, today } from '../../lib/util';
 import { Badge, Card, Empty } from '../../views/ui';
+import { EnteredBy, lastEdit } from '../../views/enteredby';
 import { accountBalance, dupMessage, findDuplicate, record, voucherNo } from '../../services/ledger';
+
+// Who the entry is about: the customer behind the invoice / bill / salary, and the staff allocated to them
+const CUSTOMER_ID = `COALESCE(CASE t.link_type
+  WHEN 'invoice' THEN (SELECT i.client_id FROM invoices i WHERE i.id = t.link_id)
+  WHEN 'staff_bill' THEN (SELECT sb.client_id FROM staff_bills sb WHERE sb.id = t.link_id)
+  WHEN 'salary' THEN (SELECT a.client_id FROM salaries sl JOIN assignments a ON a.id = sl.assignment_id WHERE sl.id = t.link_id)
+  END, CASE WHEN t.party_type = 'client' THEN t.party_id END)`;
+const STAFF_NAME = `COALESCE(
+  (SELECT s.name FROM invoices i JOIN assignments a ON a.id = i.assignment_id JOIN staff_members s ON s.id = a.staff_member_id WHERE t.link_type = 'invoice' AND i.id = t.link_id),
+  (SELECT s.name FROM staff_bills sb JOIN staff_members s ON s.id = sb.staff_member_id WHERE t.link_type = 'staff_bill' AND sb.id = t.link_id),
+  (SELECT s.name FROM staff_members s WHERE t.party_type = 'staff' AND s.id = t.party_id),
+  (SELECT GROUP_CONCAT(DISTINCT s.name) FROM assignments a JOIN staff_members s ON s.id = a.staff_member_id
+     WHERE a.client_id = ${CUSTOMER_ID} AND a.status NOT IN ('cancelled','hold') AND a.start_date <= t.date AND COALESCE(a.end_date, '9999') >= t.date))`;
 
 const two = (a: any, b: any) => <>{a ?? '—'}<div class="text-xs text-slate-500">{b ?? ''}</div></>;
 
@@ -76,7 +90,9 @@ export const accounts = resource({
 export const transactions = resource({
   slug: 'transactions', table: 'transactions', title: 'Day book (receipts & payments)', singular: 'Entry', module: 'finance', headOffice: true,
   search: ['t.voucher_no', 't.reference', 't.party_name', 't.description'], orderBy: 't.date DESC, t.id DESC',
-  select: ', a.name AS account_name, u.name AS creator_name', joins: 'JOIN accounts a ON a.id = t.account_id LEFT JOIN users u ON u.id = t.created_by',
+  select: `, a.name AS account_name, u.name AS creator_name, ${STAFF_NAME} AS allocated_staff,
+    (SELECT c.name FROM clients c WHERE c.id = ${CUSTOMER_ID}) AS customer_name, (SELECT c.client_code FROM clients c WHERE c.id = ${CUSTOMER_ID}) AS customer_code, ${lastEdit('transactions')}`,
+  joins: 'JOIN accounts a ON a.id = t.account_id LEFT JOIN users u ON u.id = t.created_by',
   fields: (_app, row) => [
     F.date('date', 'Date', { required: true, default: today() }),
     F.select('direction', 'Type', { in: 'Receipt (money in)', out: 'Payment (money out)' }, { required: true }),
@@ -101,13 +117,16 @@ export const transactions = resource({
     F.text('split_reference', 'Split: reference / UTR', { virtual: true })]),
   ],
   columns: [
-    { key: 'date', label: 'Date', render: (r) => two(dmy(r.date), <span class="font-mono">{r.voucher_no}</span>) },
-    { key: 'category', label: 'Category', render: (r) => two(ALL_CATEGORIES[r.category] ?? label(r.category), r.party_name) },
+    { key: 'voucher_no', label: 'Receipt / voucher no.', render: (r) => two(<span class="whitespace-nowrap font-mono">{r.voucher_no}</span>, dmy(r.date)) },
+    { key: 'party_name', label: 'Paid by / paid to', render: (r) => two(r.party_name, r.counterparty_name && r.counterparty_name !== r.party_name ? r.counterparty_name : '') },
+    { key: 'customer_name', label: 'Customer', render: (r) => (r.customer_name ? two(r.customer_name, r.customer_code) : '—') },
+    { key: 'allocated_staff', label: 'Staff allocated', render: (r) => r.allocated_staff ?? '—' },
+    { key: 'category', label: 'Category', render: (r) => ALL_CATEGORIES[r.category] ?? label(r.category) },
     { key: 'account_name', label: 'Account' },
     { key: 'in', label: 'Receipt', render: (r) => (r.direction === 'in' ? <span class="font-medium text-emerald-700">{inr(r.amount)}</span> : '') },
     { key: 'out', label: 'Payment', render: (r) => (r.direction === 'out' ? <span class="font-medium text-rose-700">{inr(r.amount)}</span> : '') },
     { key: 'status', label: 'Status', render: (r) => r.status === 'approved' && r.office_checked_at ? <Ticks tx={r} full /> : <span class="inline-flex flex-col gap-1"><Badge v={r.status} />{['draft', 'approved'].includes(r.status) ? <Ticks tx={r} /> : null}</span> },
-    { key: 'creator_name', label: 'By' },
+    { key: 'creator_name', label: 'Entered / edited', render: (r) => <EnteredBy r={r} /> },
   ],
   customFilters: ['check'],
   filters: {

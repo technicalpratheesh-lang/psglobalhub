@@ -62,6 +62,9 @@ html.dark .side-ws{background:color-mix(in srgb,var(--ws) 16%,#0d1626);border-co
   .tbl-cards td::before{content:attr(data-label);font-size:.72rem;color:#64748b;text-align:left;flex-shrink:0;max-width:45%}
   .tbl-cards td:first-child{font-weight:600;font-size:.95rem;text-align:left}.tbl-cards td:first-child::before{display:none}
   .tbl-cards td:empty{display:none}
+  main .grid>*{min-width:0}main .btn{white-space:normal}
+  .tbl-cards td{min-width:0;overflow-wrap:anywhere}.tbl-cards .td-v{min-width:0;flex:1}.tbl-cards td:not([data-label]){justify-content:flex-start;text-align:left}.tbl-cards td:not([data-label])::before{display:none}
+  .tbl-cards .whitespace-nowrap{white-space:normal}.tbl-cards .font-mono{white-space:nowrap}.tbl-cards td input:not([type=checkbox]):not([type=radio]),.tbl-cards td select{max-width:60vw}
   main{padding-bottom:5.5rem!important}
 }
 /* ---------- dark mode ---------- */
