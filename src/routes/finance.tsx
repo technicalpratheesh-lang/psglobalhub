@@ -3,7 +3,7 @@ import * as Svc from '../services/svccycle';
 import { Ticks } from '../views/ticks';
 import { t } from '../i18n';
 import { raw } from 'hono/html';
-import { router, need, form, num, str, notFound } from './_shared';
+import { router, need, form, num, str, notFound, approver } from './_shared';
 import { page } from '../lib/render';
 import { UserError } from '../lib/app';
 import { REGISTRY } from '../crud/registry';
@@ -26,7 +26,7 @@ const get = async (c: any, slug: string, id: string) => {
 /** Everything waiting for a decision, as cards that work on a phone: one tap to approve, reject with a reason */
 r.get('/finance/approvals', need('finance', 'academy'), async (c) => {
   const app = c.get('app');
-  const canApprove = app.can('finance.approve');
+  const canApprove = app.access.mayApprove('money');
   const s = app.access.scope('t', { headOffice: true });
   const fs = app.access.scope('t');
   const fin = app.can('finance');
@@ -109,7 +109,7 @@ r.get('/finance/approvals', need('finance', 'academy'), async (c) => {
           approve={canApprove ? `/field-visits/${x.id}/approved` : undefined} reject={canApprove ? `/field-visits/${x.id}/rejected` : undefined}
           blocked={!canApprove ? 'Waiting for an approver.' : x.user_id === me && !app.access.isOwner ? 'Your own claim — someone else must approve it.' : undefined} />)}
         {certs.map((x) => <Card kind="cert" color={x.color} icon="award" open={`/m/certificates/${x.id}`} title={x.student_name}
-          lines={[x.title, `${x.certificate_no} · ${x.entity_code}`]} approve={`/certificates/${x.id}/issue`} approveText="Issue" />)}
+          lines={[x.title, `${x.certificate_no} · ${x.entity_code}`]} approve={app.access.mayApprove('staff', 'academy') ? `/certificates/${x.id}/issue` : undefined} approveText="Issue" blocked={app.access.mayApprove('staff', 'academy') ? undefined : 'Waiting for an approver.'} />)}
       </div>
       {total ? null : <div class="card p-10 text-center text-slate-500"><i data-lucide="party-popper" class="mx-auto mb-2 h-8 w-8 text-teal-600"></i>Nothing waiting for approval.</div>}
     </>
@@ -211,7 +211,7 @@ r.post('/daybook-check/all', need('finance.check'), async (c) => {
   return app.back({ ok: `${res.done} entr${res.done === 1 ? 'y' : 'ies'} office-checked.${res.mine ? ` ${res.mine} of your own skipped.` : ''}` });
 });
 
-r.post('/transactions/:id/uncheck', need('finance.approve'), async (c) => {
+r.post('/transactions/:id/uncheck', approver('money'), async (c) => {
   const app = c.get('app');
   const x = await app.db.find('transactions', Number(c.req.param('id')));
   if (!x || !app.access.entities.some((e: any) => e.id === x.entity_id) && !app.access.allEntities.some((e: any) => e.id === x.entity_id)) throw notFound();
@@ -219,14 +219,14 @@ r.post('/transactions/:id/uncheck', need('finance.approve'), async (c) => {
   return app.back({ ok: 'Office check removed.' });
 });
 
-r.post('/transactions/:id/approve', need('finance.approve'), async (c) => {
+r.post('/transactions/:id/approve', approver('money'), async (c) => {
   const app = c.get('app');
   const t = await get(c, 'transactions', c.req.param('id'));
   await Ledger.approve(app, t.id);
   return app.back({ ok: `${t.voucher_no} approved.` });
 });
 
-r.post('/transactions/approve-many', need('finance.approve'), async (c) => {
+r.post('/transactions/approve-many', approver('money'), async (c) => {
   const app = c.get('app');
   const ids = (await form(c)).getAll('ids').map(Number);
   let done = 0;
@@ -244,7 +244,7 @@ r.post('/transactions/approve-many', need('finance.approve'), async (c) => {
   return app.back({ ok: `${done} entr${done === 1 ? 'y' : 'ies'} approved.${skipped.length ? ' Skipped: ' + skipped.join(', ') : ''}` });
 });
 
-r.post('/transactions/:id/reject', need('finance.approve'), async (c) => {
+r.post('/transactions/:id/reject', approver('money'), async (c) => {
   const app = c.get('app');
   const t = await get(c, 'transactions', c.req.param('id'));
   const reason = str((await form(c)).get('reason')) ?? `Rejected by ${app.user!.name}`;
@@ -438,7 +438,7 @@ r.post('/payroll/claims', need('payroll'), async (c) => {
   return app.back({ ok: 'Field allowance entries created as drafts for approval.' });
 });
 
-r.post('/salaries/:id/approve', need('finance.approve'), async (c) => {
+r.post('/salaries/:id/approve', approver('money'), async (c) => {
   const app = c.get('app');
   const s = await get(c, 'salaries', c.req.param('id'));
   if (s.status !== 'draft') throw new UserError('Only draft salaries can be approved.');
@@ -446,7 +446,7 @@ r.post('/salaries/:id/approve', need('finance.approve'), async (c) => {
   return app.back({ ok: 'Salary approved. Record the payment below.' });
 });
 
-r.post('/salaries/:id/cancel', need('finance.approve'), async (c) => {
+r.post('/salaries/:id/cancel', approver('money'), async (c) => {
   const app = c.get('app');
   const s = await get(c, 'salaries', c.req.param('id'));
   if (s.status !== 'draft') throw new UserError('Only draft salaries can be cancelled.');

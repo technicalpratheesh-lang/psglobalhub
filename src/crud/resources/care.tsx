@@ -786,10 +786,13 @@ async function PlanCard({ app, r }: { app: any; r: any }) {
 }
 
 /* ============================ INVOICES ============================ */
+const serviceNames = (json: string | null) => { try { return (JSON.parse(json ?? '[]') as any[]).map((x) => `${x.name}${Number(x.qty) !== 1 ? ` × ${x.qty}` : ''}`).join(', ') || '—'; } catch { return '—'; } };
 export const invoices = resource({
   slug: 'invoices', table: 'invoices', title: 'Client invoices', singular: 'Invoice', module: 'finance', alsoModules: ['care'], writeModule: 'finance',
-  search: ['t.invoice_no', 'c.name', 'c.phone', 'c.client_code', 'c.patient_name'], codeField: 'invoice_no', codeType: 'INV',
-  select: ', c.name AS client_name, c.kind AS client_kind', joins: 'JOIN clients c ON c.id = t.client_id',
+  search: ['t.invoice_no', 'c.name', 'c.phone', 'c.client_code', 'c.patient_name', 's.name', 's.staff_code'], codeField: 'invoice_no', codeType: 'INV',
+  select: `, c.name AS client_name, c.kind AS client_kind, c.client_code, c.phone AS client_phone, c.patient_name, c.location AS client_location,
+    s.name AS staff_name, s.staff_code, s.phone AS staff_phone, d.duty_code, d.service_type AS duty_service`,
+  joins: 'JOIN clients c ON c.id = t.client_id LEFT JOIN assignments d ON d.id = t.assignment_id LEFT JOIN staff_members s ON s.id = COALESCE(t.staff_member_id, d.staff_member_id)',
   fields: () => [
     F.select('client_id', 'Client', Opt.clients, { required: true }),
     F.date('period_start', 'Period from'),
@@ -802,10 +805,14 @@ export const invoices = resource({
     F.textarea('notes', 'Notes'),
   ],
   columns: [
-    { key: 'invoice_no', label: 'Invoice' },
-    { key: 'client_name', label: 'Client' },
-    { key: 'period', label: 'Period', render: (r) => r.period_start ? <>{dmy(r.period_start)} – {dmy(r.period_end)}<div class="text-[11px] text-slate-500">{monthsDays(diffDays(r.period_start, r.period_end) + 1, tt)}</div></> : '—' },
+    { key: 'invoice_no', label: 'Invoice', render: (r) => <><span class="whitespace-nowrap font-mono">{r.invoice_no}</span><div class="text-xs text-slate-500">{dmy(r.invoice_date ?? String(r.created_at).slice(0, 10))}</div></> },
+    { key: 'client_name', label: 'Client details', render: (r) => <>{r.client_name}<div class="text-xs text-slate-500">{[r.client_code, r.client_phone].filter(Boolean).join(' · ')}</div>
+      <div class="text-xs text-slate-500">{[r.patient_name ? `${tt('Patient')}: ${r.patient_name}` : null, r.client_location].filter(Boolean).join(' · ')}</div></> },
+    { key: 'staff_name', label: 'Staff details', render: (r) => (r.staff_name ? <>{r.staff_name}<div class="text-xs text-slate-500">{[r.staff_code, r.staff_phone].filter(Boolean).join(' · ')}</div></> : '—') },
+    { key: 'work', label: 'Work', render: (r) => (r.kind === 'service' ? <>{serviceNames(r.items_json)}</> : <>{tt(SERVICE_TYPES[r.duty_service] ?? 'Care service')}<div class="text-xs text-slate-500">{r.duty_code ?? ''}</div></>) },
+    { key: 'period', label: 'Period of work', render: (r) => r.period_start ? <>{dmy(r.period_start)} – {dmy(r.period_end)}<div class="text-[11px] text-slate-500">{monthsDays(diffDays(r.period_start, r.period_end) + 1, tt)}</div></> : '—' },
     { key: 'amount', label: 'Amount', render: (r) => inr(r.amount) },
+    { key: 'paid_amount', label: 'Paid', render: (r) => inr(r.paid_amount) },
     { key: 'balance', label: 'Balance', render: (r) => <span class={r.amount - r.paid_amount > 0 ? 'font-medium text-rose-600' : ''}>{inr(r.amount - r.paid_amount)}</span> },
     { key: 'due_on', label: 'Due', render: (r) => dmy(r.due_on) },
     { key: 'status', label: 'Status', render: (r) => <Badge v={r.status} /> },
@@ -834,7 +841,7 @@ export const invoices = resource({
           </Card>) : null}
         {link ? <div id="share" class="lg:col-span-2"><ShareBox url={link} wa={waNumber(cl?.phone)} email={cl?.email} title={`${ent.name} — Invoice ${r.invoice_no}`}
           text={`${ent.name} — Invoice ${r.invoice_no} for ${cl?.name ?? ''}${r.period_start ? ` (${dmy(r.period_start)} to ${dmy(r.period_end)})` : ''}: ${inr(r.amount)}${bal > 0 ? `, balance due ${inr(bal)}` : ' — paid'}. View / pay:`} /></div> : null}
-        {bal > 0 && !['cancelled', 'draft'].includes(r.status) && app.can('finance') ? (
+        {bal > 0 && !['cancelled', 'draft'].includes(r.status) && (app.can('finance') || app.can('finance.entry')) ? (
           <form method="post" action={`/invoices/${r.id}/receive`} class="card space-y-3 p-4">
             <h2 class="font-semibold">Record payment received</h2>
             <div><label class="text-xs text-slate-500">Date</label><input type="date" name="date" value={today()} class="inp !w-auto" required /></div>

@@ -1,3 +1,5 @@
+import { ROLES } from '../lib/config';
+import { APPROVERS_KEY, EDITABLE_ROLES, roleHasByDefault } from '../lib/permissions';
 // Engineer priority checklist (20/12/2026): approval controls, bank reconciliation, commission & GST, duty hold →
 // activate, client & staff agreements (sent online, accepted, signed copy kept), shareable staff biodata, management
 // dashboard. Public pages (/a/, /bio/) use unguessable links, no-store and noindex.
@@ -33,10 +35,32 @@ const age = (dob: string | null) => { if (!dob) return null; const d = new Date(
 /* ============================ 5. approval controls ============================ */
 r.get('/finance/controls', role('owner'), async (c) => {
   const app = c.get('app');
+  const people = await app.db.all<any>(`SELECT id, name, role FROM users WHERE is_active = 1 AND role IN (${EDITABLE_ROLES.map(() => '?').join(',')}) ORDER BY name`, ...EDITABLE_ROLES);
+  const may = (role: string, module: string) => app.access.overrides[role]?.[`m:${module}`] ?? roleHasByDefault(role, module);
+  const Pick = ({ kind, title, help, module }: { kind: 'money' | 'staff'; title: string; help: string; module: string }) => {
+    const chosen = app.access.approvers[kind];
+    const list = people.filter((u) => may(u.role, module));
+    return (
+      <fieldset class="rounded-xl border border-slate-200 p-3">
+        <legend class="px-1 font-medium">{t(title)}</legend>
+        <p class="mb-2 text-xs text-slate-500">{t(help)}</p>
+        {chosen ? null : <p class="mb-2 rounded-lg bg-amber-50 px-2 py-1 text-xs text-amber-800">{t('Not assigned yet: everyone listed here can approve. Untick and save to limit it.')}</p>}
+        <div class="grid gap-2 sm:grid-cols-2">{list.map((u) => <label class="flex items-center gap-2"><input type="checkbox" name={kind} value={String(u.id)} class="h-4 w-4" checked={chosen ? chosen.includes(u.id) : true} /><span>{u.name} <span class="text-xs text-slate-500">({t(ROLES[u.role])})</span></span></label>)}</div>
+      </fieldset>
+    );
+  };
   const ents = await app.db.all<any>(`SELECT * FROM entities WHERE active = 1 ORDER BY id`);
   const on = await Promise.all(ents.map((e) => Ledger.twoStep(app, e.id)));
   return page(app, 'Approval controls', (
     <div class="mx-auto max-w-3xl space-y-4">
+      <Card title="Staff assigned for approval" icon="user-round-check">
+        <form method="post" action="/finance/approvers" class="space-y-3 p-4 text-sm">
+          <p class="text-slate-600">{t('Only the people ticked here can approve. The owner can always approve.')}</p>
+          <Pick kind="money" module="finance.approve" title="Money approvals" help="Receipts, payments, salaries and field claims." />
+          <Pick kind="staff" module="staff.approve" title="Staff and certificate approvals" help="Sign-ups, duty applications, work entries, incentives and certificates." />
+          <button class="btn btn-p">{t('Save approvers')}</button>
+        </form>
+      </Card>
       <Card title="Who must approve a money entry" icon="shield-check">
         <div class="space-y-3 p-4 text-sm">
           <p class="text-slate-600">{t('Every entry starts as a draft and counts in balances only after approval. With two-step approval a second person in the office must first cross-check the entry (Office check), then the MD / owner gives the final approval. The same person can never do both.')}</p>
@@ -53,6 +77,14 @@ r.get('/finance/controls', role('owner'), async (c) => {
       </Card>
     </div>
   ));
+});
+r.post('/finance/approvers', role('owner'), async (c) => {
+  const app = c.get('app');
+  const f = await form(c);
+  const data = { money: f.getAll('money').map(Number), staff: f.getAll('staff').map(Number) };
+  await app.db.run(`INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, APPROVERS_KEY, JSON.stringify(data), app.now());
+  await app.audit('approvers', 'users', app.user!.id, app.access.approvers, data);
+  return app.back({ ok: 'Approvers saved.' }, '/finance/controls');
 });
 r.post('/finance/controls', role('owner'), async (c) => {
   const app = c.get('app');

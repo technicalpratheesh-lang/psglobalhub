@@ -112,7 +112,7 @@ export function receiptHtml(d: ReceiptData, bar = '') {
       <div class="f"><label>From</label><div class="v">${esc(t.party_name ?? '')}</div></div>
       ${d.location ? `<div class="f"><label>Location</label><div class="v">${esc(d.location)}</div></div>` : ''}
       ${t.reference ? `<div class="f"><label>Ref.</label><div class="v">${esc(t.reference)}</div></div>` : ''}
-      ${d.period && !d.sections?.length ? `<div class="f"><label>Duty period</label><div class="v">${esc(d.period)}</div></div>` : ''}
+      ${d.period && !d.sections?.length ? `<div class="f"><label>Period of work</label><div class="v">${esc(d.period)}</div></div>` : ''}
       ${(() => { // only the figures that mean something: no ₹0 "paid" or "due" boxes
         const cells = ([['Acct.', d.acct], ['Paid', d.paid], ['Due', d.due]] as [string, number | null | undefined][]).filter(([, v]) => v != null && Number(v) > 0);
         return cells.length ? `<div class="apd">${cells.map(([k, v]) => `<span class="k">${k}</span><span class="x">${esc(inr(Number(v)))}</span>`).join('')}</div>` : '';
@@ -164,7 +164,7 @@ export function voucherHtml(d: VoucherData, bar = '') {
 export const paymentForText = (t: any, extra: string | null) => [ALL_CATEGORIES[t.category] ?? label(t.category), extra].filter(Boolean).join(' — ');
 
 /* ---------------- invoice ---------------- */
-export type InvoiceData = { ent: any; inv: any; client: any; items: { name: string; qty: number; rate: number; amount: number }[]; upi?: string | null; upiId?: string | null; staffName?: string | null };
+export type InvoiceData = { ent: any; inv: any; client: any; items: { name: string; qty: number; rate: number; amount: number }[]; upi?: string | null; upiId?: string | null; staff?: any; dutyCode?: string | null };
 
 export function invoiceHtml(d: InvoiceData, bar = '') {
   const b = brandOf(d.ent), inv = d.inv;
@@ -175,13 +175,16 @@ export function invoiceHtml(d: InvoiceData, bar = '') {
   <div class="bd"><div class="row">
     <div>
       <div class="f"><label>Bill to</label><div class="v"><b>${esc(d.client.name)}</b></div></div>
+      ${d.client.client_code ? `<div class="f"><label>Client ID</label><div class="v">${esc(d.client.client_code)}</div></div>` : ''}
       ${d.client.patient_name ? `<div class="f"><label>Patient</label><div class="v">${esc(d.client.patient_name)}</div></div>` : ''}
       <div class="f"><label>Address</label><div class="v">${esc(d.client.address ?? d.client.location ?? '')}</div></div>
       <div class="f"><label>Phone</label><div class="v">${esc(d.client.phone ?? '')}</div></div>
     </div>
     <div>
       <div class="f"><label>Date</label><div class="v">${esc(dmy(inv.invoice_date ?? inv.created_at))}</div></div>
-      ${inv.period_start ? `<div class="f"><label>Duty period</label><div class="v">${esc(dmy(inv.period_start))} to ${esc(dmy(inv.period_end))}${Number(inv.days) > 0 ? ` · ${esc(monthsDays(Number(inv.days)))}` : ''}</div></div>` : ''}
+      ${inv.period_start ? `<div class="f"><label>Period of work</label><div class="v">${esc(dmy(inv.period_start))} to ${esc(dmy(inv.period_end))}${Number(inv.days) > 0 ? ` · ${esc(monthsDays(Number(inv.days)))}` : ''}</div></div>` : ''}
+      ${d.staff ? `<div class="f"><label>Care staff</label><div class="v">${esc(d.staff.name)}<br><small>${esc([d.staff.designation, d.staff.staff_code].filter(Boolean).join(' · '))}</small></div></div>` : ''}
+      ${d.dutyCode ? `<div class="f"><label>Duty no.</label><div class="v">${esc(d.dutyCode)}</div></div>` : ''}
       <div class="f"><label>Due on</label><div class="v">${esc(dmy(inv.due_on))}</div></div>
       <div style="margin-top:10px"><span class="stamp" style="background:${status[1]};color:${status[2]}">${status[0]}</span></div>
     </div>
@@ -197,7 +200,7 @@ export function invoiceHtml(d: InvoiceData, bar = '') {
   <div class="words" style="margin-top:8px">${esc(amountInWords(Number(inv.amount)))}</div>
   ${d.upi && bal > 0 && inv.status !== 'cancelled' ? `<p style="margin-top:14px"><a href="${esc(d.upi)}" style="display:inline-block;background:${b.accent};color:#fff;text-decoration:none;padding:10px 16px;border-radius:10px;font-weight:600">Pay ${esc(inr(bal))} by UPI</a> <span style="font-size:12px;color:#475569">UPI ID: ${esc(d.upiId ?? '')} · quote ${esc(inv.invoice_no)}</span></p>` : ''}
   ${inv.notes ? `<p style="font-size:12px;color:#475569;white-space:pre-line">${esc(inv.notes)}</p>` : ''}
-  <div class="sig"><div><span class="n">${esc(d.staffName ?? '')}</span>For ${esc(d.ent.name)}</div><div><span class="n">&nbsp;</span>Client</div></div></div>
+  <div class="sig"><div><span class="n">&nbsp;</span>For ${esc(d.ent.name)}</div><div><span class="n">&nbsp;</span>Client</div></div></div>
   <div class="foot">Computer-generated invoice · Please quote <b>${esc(inv.invoice_no)}</b> with your payment.</div>`;
   return page(`Invoice ${inv.invoice_no}`, b, body, bar);
 }

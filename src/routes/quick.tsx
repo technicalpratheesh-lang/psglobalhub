@@ -68,6 +68,8 @@ r.get('/app', auth, async (c) => {
   if (mine) tiles.push(['/worklog', 'clipboard-pen', 'My daily work', null, 'teal']);
   if (fin) tiles.push(['/m/transactions/new?direction=in', 'arrow-down-left', 'New receipt', null, 'emerald'], ['/m/transactions/new?direction=out', 'arrow-up-right', 'New payment', null, 'rose'],
     ['/m/transactions', 'receipt-indian-rupee', 'Day book', null, 'slate'], ['/finance/approvals', 'badge-check', 'Approvals', drafts || null, 'amber']);
+  else if (a.can('finance.entry')) tiles.push(['/m/transactions/new?direction=in', 'arrow-down-left', 'New receipt', null, 'emerald'], ['/m/transactions/new?direction=out', 'arrow-up-right', 'New payment', null, 'rose'],
+    ['/m/transactions', 'receipt-indian-rupee', 'Day book', null, 'slate']);
   if (chk) tiles.push(['/daybook-check', 'check-check', 'Office check', toCheck || null, 'amber']);
   if (acad && a.can('academy')) tiles.push(['/m/students', 'graduation-cap', 'Students', null, 'slate'], ['/m/admissions', 'clipboard-list', 'Admissions', null, 'slate']);
   tiles.push(['/search', 'search', 'Search', null, 'slate'], ['/alerts', 'bell', 'Alerts', null, 'slate']);

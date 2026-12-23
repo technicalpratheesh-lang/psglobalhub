@@ -1,6 +1,6 @@
 // Checklist part 2 pages: client account statement (+ public /s/), monthly feedback (+ public /f/), recruitment
 // pipeline, performance & retention, message outbox. Staff self-service pages live in staffself.tsx.
-import { router, auth, need, form, notFound, forbid } from './_shared';
+import { router, auth, need, form, notFound, forbid, approver } from './_shared';
 import { page } from '../lib/render';
 import { UserError } from '../lib/app';
 import { STAFF_DOC_TYPES } from '../lib/config';
@@ -408,7 +408,7 @@ r.get('/performance', need('staff.approve'), async (c) => {
             <td class="text-sm">{x.kind === 'referral' ? <>{t('Referred')} {x.referred_name}</> : <>{t('3-month performance bonus')} {x.period}</>}<div class="text-xs text-slate-500">{x.notes}</div></td>
             <td>{inr(x.amount)}</td><td><Badge v={x.status} /></td>
             <td class="whitespace-nowrap">
-              {['eligible', 'tracking'].includes(x.status) ? <><PostButton action={`/performance/incentive/${x.id}/approve`} text={t('Approve')} style="p" confirm={x.status === 'tracking' ? 'Not eligible yet — approve anyway?' : undefined} /> <PostButton action={`/performance/incentive/${x.id}/reject`} text={t('Reject')} style="d" confirm="Reject this incentive?" /></> : null}
+              {['eligible', 'tracking'].includes(x.status) && app.access.mayApprove('staff') ? <><PostButton action={`/performance/incentive/${x.id}/approve`} text={t('Approve')} style="p" confirm={x.status === 'tracking' ? 'Not eligible yet — approve anyway?' : undefined} /> <PostButton action={`/performance/incentive/${x.id}/reject`} text={t('Reject')} style="d" confirm="Reject this incentive?" /></> : null}
               {x.status === 'approved' && app.can('finance') ? <details><summary class="cursor-pointer text-sm text-teal-700">{t('Pay')}</summary>
                 <form method="post" action={`/performance/incentive/${x.id}/paid`} class="mt-1 flex gap-1"><select name="account_id" class="inp !py-1 text-sm">{accounts.filter((a) => a.entity_id === x.entity_id).map((a) => <option value={a.id}>{a.name}</option>)}</select><button class="btn btn-p !py-1 text-sm">{t('Record payment')}</button></form></details> : null}
             </td></tr>) : <Empty cols={5} text="No incentives yet. Referrals are tracked automatically when a new nurse gives a staff member's mobile at sign-up." />}
@@ -435,7 +435,7 @@ r.post('/performance/incentive/:id{[0-9]+}/:act{approve|reject|paid}', need('sta
   const x = await scoped(app, 'incentives', c.req.param('id'));
   const act = c.req.param('act');
   if (act !== 'paid') {
-    if (!app.can('staff.approve')) throw forbid();
+    if (!app.access.mayApprove('staff')) throw forbid('Only staff assigned for approval can do this.');
     if (!['tracking', 'eligible'].includes(x.status)) throw new UserError('Already decided.');
     await app.patch('incentives', x.id, { status: act === 'approve' ? 'approved' : 'rejected', decided_by: app.user!.id, decided_at: app.now() }, x);
     return app.back({ ok: act === 'approve' ? 'Approved — finance can now pay it.' : 'Rejected.' });
@@ -450,7 +450,7 @@ r.post('/performance/incentive/:id{[0-9]+}/:act{approve|reject|paid}', need('sta
   return app.back({ ok: 'Payment recorded in the day book (needs approval like any entry).' });
 });
 
-r.post('/performance/bonus', need('staff.approve'), async (c) => {
+r.post('/performance/bonus', approver('staff'), async (c) => {
   const app = c.get('app');
   const f = await form(c);
   const st = await scoped(app, 'staff_members', f.get('staff_member_id'));

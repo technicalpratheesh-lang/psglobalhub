@@ -9,6 +9,14 @@ import { MODULES } from './config';
 export type Overrides = Record<string, Record<string, boolean>>;
 export const SETTING_KEY = 'role_access';
 
+/** Who may approve, chosen by the owner (Approval controls). JSON {"money":[userId],"staff":[userId]} in app_settings.
+ *  A list that was never saved means "anyone whose role allows it"; a saved list, even empty, is strict. */
+export const APPROVERS_KEY = 'approvers';
+export type Approvers = { money?: number[]; staff?: number[] };
+export function parseApprovers(raw: string | null | undefined): Approvers {
+  try { return raw ? JSON.parse(raw) : {}; } catch { return {}; }
+}
+
 /** Office roles the owner can edit. Field staff, faculty, students and customers have their own apps. */
 export const EDITABLE_ROLES = ['entity_admin', 'branch_manager', 'finance', 'reception', 'care_coordinator'];
 
@@ -20,6 +28,7 @@ export const MODULE_PERMS: [key: string, label: string, help: string][] = [
   ['academy', 'Academy', 'Courses, students, admissions, certificates'],
   ['website', 'Academy website', 'Website pages, news and gallery'],
   ['finance', 'Money: day book and accounts', 'Receipts, payments, invoices, cash and bank'],
+  ['finance.entry', 'Money: enter receipts and payments', 'Feed the day book; sees only their own entries, no totals'],
   ['finance.approve', 'Money: approve entries', 'Approve, reject or void receipts, payments and salaries'],
   ['finance.check', 'Money: office check', 'Tick entries against the cash or bank proof'],
   ['payroll', 'Payroll', 'Salaries, advances and loans'],

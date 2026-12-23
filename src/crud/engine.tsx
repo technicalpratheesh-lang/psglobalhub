@@ -19,7 +19,7 @@ export async function opts(app: App, src: OptionSource | undefined): Promise<Opt
 
 /** Columns this person may see */
 const columnsFor = (app: App, r: Resource) => r.columns.filter((c) => !c.feature || app.access.sees(c.feature));
-const writable = (app: App, r: Resource) => app.can(r.writeModule ?? r.module);
+const writable = (app: App, r: Resource) => app.can(r.writeModule ?? r.module) || (r.writeAlso ?? []).some((m) => app.can(m));
 
 export function scopeOf(app: App, r: Resource) {
   if (r.scopeSql) return r.scopeSql(app);

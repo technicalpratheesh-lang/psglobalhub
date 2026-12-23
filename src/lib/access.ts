@@ -1,7 +1,7 @@
 // Who can see what. Every scoped query goes through Access.scope(), so isolation is enforced server-side.
 import { MODULES, OWNER_ONLY } from './config';
 import type { Db } from './db';
-import { parseOverrides, SETTING_KEY, type Overrides } from './permissions';
+import { APPROVERS_KEY, parseApprovers, parseOverrides, SETTING_KEY, type Approvers, type Overrides } from './permissions';
 
 export type User = {
   id: number; name: string; email: string | null; phone: string | null; role: string;
@@ -38,6 +38,7 @@ export class Access {
   baseRole: string | null = null;
   /** The owner's changes to what each role may do and see */
   overrides: Overrides = {};
+  approvers: Approvers = {};
 
   constructor(public db: Db, public user: User | null) {}
 
@@ -45,7 +46,9 @@ export class Access {
   static async load(db: Db, user: User | null, scopeEntityId: number | null = null, scopeBranchId: number | null = null, preferredEntityId: number | null = null): Promise<Access> {
     const a = new Access(db, user);
     if (!user) return a;
-    a.overrides = parseOverrides(await db.value<string>('SELECT value FROM app_settings WHERE key = ?', SETTING_KEY).catch(() => null));
+    const settings = await db.all<{ key: string; value: string }>('SELECT key, value FROM app_settings WHERE key IN (?, ?)', SETTING_KEY, APPROVERS_KEY).catch(() => []);
+    a.overrides = parseOverrides(settings.find((x) => x.key === SETTING_KEY)?.value);
+    a.approvers = parseApprovers(settings.find((x) => x.key === APPROVERS_KEY)?.value);
     const base = `SELECT b.id, b.entity_id, b.code, b.name, b.zone, b.active, e.code AS entity_code, e.name AS entity_name, e.kind AS entity_kind
                   FROM branches b JOIN entities e ON e.id = b.entity_id`;
     if (user.role === 'owner') {
@@ -123,6 +126,19 @@ export class Access {
     // the academy website is managed only by people who work with the academy
     if (ok && module === 'website') return this.entities.some((e) => e.kind === 'academy');
     return ok;
+  }
+
+  /** May this person approve money entries / staff requests? The role must allow it AND, once the owner has
+   *  assigned approvers, the person must be one of them. The owner always may. */
+  mayApprove(kind: 'money' | 'staff', module = kind === 'money' ? 'finance.approve' : 'staff.approve'): boolean {
+    if (this.user?.role === 'owner') return true;
+    const list = this.approvers[kind];
+    return this.can(module) && (!list || list.includes(this.user!.id));
+  }
+
+  /** May enter receipts and payments but not see the books (only their own entries, no totals) */
+  ownEntriesOnly(): boolean {
+    return !this.can('finance') && !this.can('finance.check') && this.can('finance.entry');
   }
 
   /** False when the owner has switched this screen or money detail off for the person's role */

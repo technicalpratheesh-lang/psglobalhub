@@ -30,6 +30,14 @@ export const role = (...roles: string[]): MiddlewareHandler<HonoEnv> => async (c
   await next();
 };
 
+/** Approval actions: the role must allow it and the person must be an assigned approver (Approval controls) */
+export const approver = (kind: 'money' | 'staff', module?: string): MiddlewareHandler<HonoEnv> => async (c, next) => {
+  const app = c.get('app');
+  if (!app.user) return c.redirect('/login');
+  if (!app.access.mayApprove(kind, module)) throw new HTTPException(403, { message: 'Only staff assigned for approval can do this.' });
+  await next();
+};
+
 export const forbid = (msg = 'Not allowed.') => new HTTPException(403, { message: msg });
 export const notFound = () => new HTTPException(404, { message: 'Not found.' });
 

@@ -1,5 +1,5 @@
 // Office side of the staff app: approvals (sign-ups, duty applications, daily work), open duties, work-entry register.
-import { router, need, form, notFound } from './_shared';
+import { router, need, form, notFound, approver } from './_shared';
 import { page } from '../lib/render';
 import { UserError } from '../lib/app';
 import { SERVICE_TYPES } from '../lib/config';
@@ -42,9 +42,9 @@ r.get('/staff-approvals', need('staff.approve'), async (c) => {
               <td>{dmy(x.signup_at ?? x.created_at, true)}<div class="text-xs text-slate-500">{x.branch_name}</div></td>
               <td class="text-sm">{x.designation}{x.experience_years != null ? ` · ${x.experience_years} ${t('yrs')}` : ''}<div class="text-xs text-slate-500">{[x.home_area, x.district, x.languages].filter(Boolean).join(' · ')}</div></td>
               <td class="text-sm">{label(x.id_proof_type)} ••••{x.id_proof_last4}<div class="text-xs text-slate-500">{x.docs} {t('document(s)')}</div></td>
-              <td class="whitespace-nowrap text-right">
+              <td class="whitespace-nowrap text-right">{!app.access.mayApprove('staff') ? <span class="text-xs text-slate-400">{t('Waiting for an approver.')}</span> : <>
                 <PostButton action={`/staff-approvals/signup/${x.id}/approve`} text="Approve" style="p" confirm="Approve this nurse? They can then apply for open duties." cls="!py-1.5 text-sm" />{' '}
-                <form method="post" action={`/staff-approvals/signup/${x.id}/reject`} class="mt-1 inline-flex gap-1" data-confirm={t('Reject this sign-up? Their login is switched off.')}><input name="note" class="inp !w-32 !py-1 text-xs" placeholder={t('Reason')} /><button class="btn btn-d !py-1.5 text-sm">{t('Reject')}</button></form>
+                <form method="post" action={`/staff-approvals/signup/${x.id}/reject`} class="mt-1 inline-flex gap-1" data-confirm={t('Reject this sign-up? Their login is switched off.')}><input name="note" class="inp !w-32 !py-1 text-xs" placeholder={t('Reason')} /><button class="btn btn-d !py-1.5 text-sm">{t('Reject')}</button></form></>}
               </td>
             </tr>)) : <Empty cols={5} text="No sign-ups waiting." />}
         </tbody></table>
@@ -59,7 +59,7 @@ r.get('/staff-approvals', need('staff.approve'), async (c) => {
               <td><a class="text-teal-700" href={`/m/staff/${x.staff_member_id}`}>{x.staff_name}</a><div class="text-xs text-slate-500">{x.designation}{x.experience_years != null ? ` · ${x.experience_years} ${t('yrs')}` : ''} · <Badge v={x.verification} /></div></td>
               <td>{d === null ? '—' : `${Math.round(d / 100) / 10} km`}</td>
               <td class="text-sm">{x.note ?? ''}</td>
-              <td class="whitespace-nowrap text-right"><PostButton action={`/staff-approvals/application/${x.id}/approve`} text="Give duty" style="p" confirm="Give this duty to this nurse? The duty is created and other applicants are told." cls="!py-1.5 text-sm" /> <PostButton action={`/staff-approvals/application/${x.id}/reject`} text="Reject" style="g" cls="!py-1.5 text-sm" /></td>
+              <td class="whitespace-nowrap text-right">{app.access.mayApprove('staff') ? <><PostButton action={`/staff-approvals/application/${x.id}/approve`} text="Give duty" style="p" confirm="Give this duty to this nurse? The duty is created and other applicants are told." cls="!py-1.5 text-sm" /> <PostButton action={`/staff-approvals/application/${x.id}/reject`} text="Reject" style="g" cls="!py-1.5 text-sm" /></> : <span class="text-xs text-slate-400">{t('Waiting for an approver.')}</span>}</td>
             </tr>); }) : <Empty cols={5} text="No applications waiting." />}
         </tbody></table>
       </Card>
@@ -75,18 +75,18 @@ r.get('/staff-approvals', need('staff.approve'), async (c) => {
               <td class="whitespace-nowrap">{x.in_time}–{x.out_time}<div class="text-xs text-slate-500">{Math.floor(x.minutes / 60)}h {x.minutes % 60}m</div></td>
               <td class="text-sm">{(JSON.parse(x.duty_types || '[]') as string[]).join(', ')}{x.client_name ? <div class="text-xs text-slate-500">{x.client_name}</div> : null}{x.details ? <div class="text-xs text-slate-600">{x.details}</div> : null}{docUrls.get(x.id) ? <a href={docUrls.get(x.id)!} target="_blank" class="text-xs text-teal-700 underline">{t('document')}</a> : null}</td>
               <td>{x.lat != null ? <a class="text-xs text-teal-700 underline" target="_blank" href={`https://www.google.com/maps?q=${x.lat},${x.lng}`}>{t('map')}{x.accuracy ? ` ±${x.accuracy}m` : ''}</a> : <span class="text-xs text-slate-400">{t('none')}</span>}</td>
-              <td class="whitespace-nowrap text-right">{x.staff_user === app.user!.id && !app.access.isOwner ? <span class="text-xs text-slate-400">{t('your own')}</span> : <>
+              <td class="whitespace-nowrap text-right">{!app.access.mayApprove('staff') ? <span class="text-xs text-slate-400">{t('Waiting for an approver.')}</span> : x.staff_user === app.user!.id && !app.access.isOwner ? <span class="text-xs text-slate-400">{t('your own')}</span> : <>
                 <PostButton action={`/staff-approvals/worklog/${x.id}/approve`} text="Approve" style="p" cls="!py-1.5 text-sm" />{' '}
                 <form method="post" action={`/staff-approvals/worklog/${x.id}/reject`} class="mt-1 inline-flex gap-1"><input name="note" required class="inp !w-28 !py-1 text-xs" placeholder={t('Reason')} /><button class="btn btn-d !py-1.5 text-sm">{t('Reject')}</button></form></>}</td>
             </tr>)) : <Empty cols={7} text="No work entries waiting." />}
         </tbody></table>
-        {logs.length ? <div class="border-t border-slate-100 px-4 py-3"><button form="bulk" class="btn btn-p text-sm">{t('Approve ticked entries')}</button></div> : null}
+        {logs.length && app.access.mayApprove('staff') ? <div class="border-t border-slate-100 px-4 py-3"><button form="bulk" class="btn btn-p text-sm">{t('Approve ticked entries')}</button></div> : null}
       </Card>
     </div>
   ));
 });
 
-r.post('/staff-approvals/signup/:id/:d{approve|reject}', need('staff.approve'), async (c) => {
+r.post('/staff-approvals/signup/:id/:d{approve|reject}', approver('staff'), async (c) => {
   const app = c.get('app');
   const st = await scoped(app, 'staff_members', c.req.param('id'));
   const approve = c.req.param('d') === 'approve';
@@ -94,7 +94,7 @@ r.post('/staff-approvals/signup/:id/:d{approve|reject}', need('staff.approve'), 
   return app.back({ ok: approve ? `${st.name} is approved and active.` : `${st.name}'s sign-up was rejected.` });
 });
 
-r.post('/staff-approvals/application/:id/:d{approve|reject}', need('staff.approve'), async (c) => {
+r.post('/staff-approvals/application/:id/:d{approve|reject}', approver('staff'), async (c) => {
   const app = c.get('app');
   const a = await app.db.find('duty_applications', Number(c.req.param('id')));
   if (!a) throw notFound();
@@ -104,7 +104,7 @@ r.post('/staff-approvals/application/:id/:d{approve|reject}', need('staff.approv
   return app.back({ ok: `Duty created from ${o.ref_no}.` }, `/m/duties/${id}`);
 });
 
-r.post('/staff-approvals/worklog/bulk', need('staff.approve'), async (c) => {
+r.post('/staff-approvals/worklog/bulk', approver('staff'), async (c) => {
   const app = c.get('app');
   const ids = (await form(c)).getAll('ids').map(Number).filter(Boolean);
   if (!ids.length) throw new UserError('Tick the entries to approve.');
@@ -113,7 +113,7 @@ r.post('/staff-approvals/worklog/bulk', need('staff.approve'), async (c) => {
   return app.back({ ok: `${n} entr${n === 1 ? 'y' : 'ies'} approved.` });
 });
 
-r.post('/staff-approvals/worklog/:id/:d{approve|reject}', need('staff.approve'), async (c) => {
+r.post('/staff-approvals/worklog/:id/:d{approve|reject}', approver('staff'), async (c) => {
   const app = c.get('app');
   const w = await scoped(app, 'work_logs', c.req.param('id'));
   const approve = c.req.param('d') === 'approve';
@@ -201,7 +201,7 @@ r.get('/open-duties/:id{[0-9]+}', need('care'), async (c) => {
   const apps = await app.db.all(`SELECT x.*, s.name, s.phone, s.staff_code, s.designation, s.experience_years, s.gender, s.languages, s.verification, s.home_lat, s.home_lng,
       (SELECT COUNT(*) FROM staff_documents d WHERE d.staff_member_id = s.id AND d.status = 'valid') AS docs
     FROM duty_applications x JOIN staff_members s ON s.id = x.staff_member_id WHERE x.open_duty_id = ? ORDER BY x.status = 'applied' DESC, x.id`, o.id);
-  const approver = app.can('staff.approve');
+  const mayDecide = app.access.mayApprove('staff');
   const pool = o.status === 'open' ? await app.db.all<any>(`SELECT s.id, s.name, s.staff_code, s.home_area FROM staff_members s WHERE s.entity_id = ? AND s.approval = 'approved' AND s.status = 'available' AND s.staff_type = 'nurse'
     AND s.id NOT IN (SELECT staff_member_id FROM duty_applications WHERE open_duty_id = ?) ORDER BY s.name LIMIT 300`, o.entity_id, o.id) : [];
   return page(app, o.ref_no, (
@@ -222,7 +222,7 @@ r.get('/open-duties/:id{[0-9]+}', need('care'), async (c) => {
           {apps.length ? apps.map((x) => { const d = distanceM(x.home_lat, x.home_lng, cl.lat, cl.lng); return (
             <tr><td><a class="text-teal-700" href={`/m/staff/${x.staff_member_id}`}>{x.name}</a><div class="text-xs text-slate-500">{x.phone} · {x.designation} · {t(label(x.gender))}{x.languages ? ` · ${x.languages}` : ''}</div>{x.note ? <div class="text-xs text-slate-600">“{x.note}”</div> : null}</td>
               <td>{x.experience_years ?? '—'}</td><td>{x.docs} · <Badge v={x.verification} /></td><td>{d === null ? '—' : `${Math.round(d / 100) / 10} km`}</td><td><Badge v={x.status} /></td>
-              <td class="whitespace-nowrap text-right">{approver && x.status === 'applied' && o.status === 'open' ? <><PostButton action={`/staff-approvals/application/${x.id}/approve`} text="Give duty" style="p" confirm="Give this duty to this nurse?" cls="!py-1.5 text-sm" /> <PostButton action={`/staff-approvals/application/${x.id}/reject`} text="Reject" style="g" cls="!py-1.5 text-sm" /></> : null}</td></tr>); })
+              <td class="whitespace-nowrap text-right">{mayDecide && x.status === 'applied' && o.status === 'open' ? <><PostButton action={`/staff-approvals/application/${x.id}/approve`} text="Give duty" style="p" confirm="Give this duty to this nurse?" cls="!py-1.5 text-sm" /> <PostButton action={`/staff-approvals/application/${x.id}/reject`} text="Reject" style="g" cls="!py-1.5 text-sm" /></> : null}</td></tr>); })
             : <Empty cols={6} text="No one has applied yet." />}
         </tbody></table>
         {pool.length ? <form method="post" action={`/open-duties/${o.id}/offer`} class="flex flex-wrap items-center gap-2 border-t border-slate-100 p-4">
@@ -307,7 +307,7 @@ r.get('/work-logs/staff/:id', need('staff.approve', 'payroll'), async (c) => {
         {days.filter((d) => d.state !== 'before_start').map((d) => (
           <tr><td class="whitespace-nowrap">{dmy(d.date)}</td><td><Badge v={label(d.state)} tone={tone[d.state]} /></td><td>{d.log ? `${d.log.in_time}–${d.log.out_time}` : '—'}</td>
             <td class="text-sm">{d.log ? (JSON.parse(d.log.duty_types || '[]') as string[]).join(', ') : ''}{d.log?.details ? <div class="text-xs text-slate-500">{d.log.details}</div> : null}</td>
-            <td class="text-xs">{d.log?.decision_note ?? ''}{d.log?.status === 'pending' && app.can('staff.approve') && st.user_id !== app.user!.id ? <PostButton action={`/staff-approvals/worklog/${d.log.id}/approve`} text="Approve" style="p" cls="!py-1 text-xs" /> : null}</td></tr>
+            <td class="text-xs">{d.log?.decision_note ?? ''}{d.log?.status === 'pending' && app.access.mayApprove('staff') && st.user_id !== app.user!.id ? <PostButton action={`/staff-approvals/worklog/${d.log.id}/approve`} text="Approve" style="p" cls="!py-1 text-xs" /> : null}</td></tr>
         ))}
       </tbody></table>
     </Card>
