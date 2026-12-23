@@ -27,7 +27,8 @@ r.get('/', auth, async (c) => {
   const ms = monthStart();
   const sc = (alias: string, opts: any = {}) => app.access.scope(alias, opts);
   const fromSql = (from: string) => (from.includes(' ') ? from : `${from} t`);
-  const fin = app.can('finance');
+  const fin = app.can('finance') && app.access.sees('money_dashboard');
+  const reports = app.can('reports') && app.access.sees('money_dashboard');
   const ws = app.access.workspace;
   const care = !ws || ws.kind !== 'academy';   // Tata Home Nursing / DearCare Services
   const acad = !ws || ws.kind === 'academy';   // DearCare Academy
@@ -74,7 +75,7 @@ r.get('/', auth, async (c) => {
   if (acad) {
     cnt('students', 'admissions', `t.status = 'active'`);
     cnt('admMonth', 'admissions', `t.created_at >= ?`, {}, ms);
-    tot('feesOverdue', 'fee_installments i JOIN admissions t ON t.id = i.admission_id', 'i.amount - i.paid', `i.status IN ('due','partly_paid') AND i.due_on < ?`, {}, td);
+    if (app.access.sees('money_dashboard')) tot('feesOverdue', 'fee_installments i JOIN admissions t ON t.id = i.admission_id', 'i.amount - i.paid', `i.status IN ('due','partly_paid') AND i.due_on < ?`, {}, td);
     cnt('certs', 'certificates', `t.status = 'draft'`, { hasBranch: false });
   }
   const kpiQ = app.db.first<Record<string, number>>(`SELECT ${parts.map(([key, sql]) => `${sql} AS ${key}`).join(', ')}`, ...parts.flatMap(([, , p]) => p));
@@ -89,9 +90,9 @@ r.get('/', auth, async (c) => {
   const academyLists = acad && app.can('academy');
   const [kRow, pl, monthly, branchRows, accounts, alerts, lastBackup, noAtt, fups, field, batches, feesSoon] = await Promise.all([
     kpiQ,
-    app.can('reports') ? Reports.pl(app, ms, td) : null,
-    app.can('reports') ? Reports.monthly(app, 6) : null,
-    app.can('reports') ? Reports.branches(app, ms, td) : [],
+    reports && app.access.sees('pl') ? Reports.pl(app, ms, td) : null,
+    reports && app.access.sees('pl') ? Reports.monthly(app, 6) : null,
+    reports && app.access.sees('branches_report') ? Reports.branches(app, ms, td) : [],
     fin ? app.db.all(`SELECT t.*, e.code AS entity_code FROM accounts t JOIN entities e ON e.id = t.entity_id WHERE t.active = 1 AND ${acS.sql} ORDER BY t.entity_id, t.name`, ...acS.params) : [],
     app.db.all(`SELECT * FROM alerts a WHERE a.read_at IS NULL AND a.created_at >= datetime('now', '-60 days') AND ${as.sql} ORDER BY a.created_at DESC LIMIT 7`, ...as.params),
     app.access.isOwner ? app.env.FILES.list({ prefix: 'backups/', limit: 1000 }).then((l) => l.objects.map((o) => o.uploaded.getTime()).sort((x, y) => y - x)[0]).catch(() => Date.now()) : Promise.resolve(Date.now()),
@@ -186,7 +187,7 @@ r.get('/', auth, async (c) => {
         </> : null}
         {acad && a.can('academy') ? <>
           <Stat icon="graduation-cap" label="Students in training" value={k.students} sub={t('{n} admissions this month', { n: admMonth })} href="/m/admissions?status=active" tone="blue" />
-          <Stat icon="hourglass" label="Fees overdue" value={inr(k.feesOverdue)} href="/academy/fees" tone={k.feesOverdue ? 'red' : 'slate'} />
+          {a.sees('money_dashboard') ? <Stat icon="hourglass" label="Fees overdue" value={inr(k.feesOverdue)} href="/academy/fees" tone={k.feesOverdue ? 'red' : 'slate'} /> : null}
           <Stat icon="award" label="Certificates to issue" value={k.certs} href="/finance/approvals" tone={k.certs ? 'amber' : 'slate'} />
         </> : null}
         <Stat icon="inbox" label="Enquiries today" value={k.enqToday} sub={t('{m} this month · {w} converted', { m: k.enqMonth, w: k.won })} href="/m/enquiries" />

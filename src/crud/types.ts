@@ -27,10 +27,11 @@ export type Field = {
   unique?: boolean;       // value must be unique in the table
   pair?: string;          // coords: the longitude column (name = latitude column)
   selected?: (app: App, record: any) => Promise<string[]>; // multiselect current values
+  feature?: string;       // hidden when editing if the role may not see this (lib/permissions.ts)
   render?: (app: App, record: any) => Child | Promise<Child>; // custom: a form block of its own (read in the resource's beforeSave)
 };
 
-export type Column = { key: string; label: string; render?: (row: any, app: App) => Child | Promise<Child> };
+export type Column = { key: string; label: string; feature?: string; render?: (row: any, app: App) => Child | Promise<Child> };
 
 export type Action = { label: string; href: string; post?: boolean; style?: 'p' | 'g' | 'd'; confirm?: string; blank?: boolean };
 
@@ -72,6 +73,8 @@ export type Resource = {
   afterSave?: (app: App, id: number, data: Record<string, any>, creating: boolean, form: FormData) => Promise<void>;
   actions?: (app: App, row: any) => Promise<Action[]> | Action[];
   panels?: (app: App, row: any) => Promise<Child>;
+  /** records whose history the detail page shows (default: the record itself) */
+  timeline?: (app: App, row: any) => Promise<[table: string, id: number][]>;
 };
 
 export function resource(r: Resource): Resource {

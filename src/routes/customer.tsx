@@ -27,7 +27,7 @@ r.get('/family', auth, async (c) => {
   const app = c.get('app');
   const cl = await me(app);
   const t0 = today();
-  const [ent, duties, todayAtt, st, agrs, fb, lastVisit] = await Promise.all([
+  const [ent, duties, todayAtt, st, agrs, fb, lastVisit, lastAssess] = await Promise.all([
     app.db.find('entities', cl.entity_id),
     app.db.all<any>(`SELECT a.*, s.name AS staff_name, s.designation, s.staff_code, s.photo_key, s.bio_token FROM assignments a JOIN staff_members s ON s.id = a.staff_member_id WHERE a.client_id = ? AND a.status = 'active' ORDER BY a.start_date DESC`, cl.id),
     app.db.all<any>(`SELECT t.* FROM attendances t JOIN assignments a ON a.id = t.assignment_id WHERE a.client_id = ? AND t.date = ?`, cl.id, t0),
@@ -35,6 +35,7 @@ r.get('/family', auth, async (c) => {
     app.db.all<any>(`SELECT token, title, status FROM agreements WHERE client_id = ? AND kind = 'client' AND status != 'cancelled' ORDER BY id DESC LIMIT 3`, cl.id),
     app.db.first<any>(`SELECT token FROM feedback_requests WHERE client_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1`, cl.id),
     app.db.first<any>(`SELECT v.visit_type, v.visit_at, v.created_at, v.bp, v.next_visit FROM patient_visits v WHERE v.client_id = ? ORDER BY COALESCE(v.visit_at, v.created_at) DESC LIMIT 1`, cl.id),
+    app.db.first<any>(`SELECT id, ref_no, visit_date, created_at, status FROM care_assessments WHERE client_id = ? ORDER BY id DESC LIMIT 1`, cl.id),
   ]);
   const B = brandOf(ent);
   const branch = cl.branch_id ? await app.db.find('branches', cl.branch_id) : null;
@@ -71,6 +72,10 @@ r.get('/family', auth, async (c) => {
         <Tile href="/family/activity" icon="calendar-check" text="Activity" />
         <Tile href="/family/payments" icon="wallet" text="Payments" sub={st.outstanding > 0 ? `${inr(st.outstanding)} ${t('due')}` : t('nothing due')} />
       </div>
+      {lastAssess ? <a href={`/family/reports/assessment/${lastAssess.id}`} class="card flex items-center gap-3 p-4">
+        <i data-lucide="clipboard-check" class="h-6 w-6 shrink-0 text-teal-700"></i>
+        <div class="min-w-0 flex-1"><div class="font-semibold">{t('Latest care assessment')}</div><div class="text-xs text-slate-500">{dmy(lastAssess.visit_date || lastAssess.created_at.slice(0, 10))} · {lastAssess.ref_no}{lastAssess.status === 'reviewed' ? ` · ✓ ${t('checked by office')}` : ''}</div></div>
+        <span class="text-sm text-teal-700">{t('View')} →</span></a> : null}
       {st.outstanding > 0 ? <a href="/family/payments" class="card block border-rose-200 bg-rose-50 p-4"><div class="text-xs text-rose-700">{t('Amount due')}</div><div class="text-2xl font-bold text-rose-700">{inr(st.outstanding)}</div><div class="text-xs text-rose-700">{t('Tap to see the bills and pay')}</div></a> : null}
       {fb ? <a href={`/f/${fb.token}`} class="card block bg-amber-50 p-4 font-medium text-amber-900">★ {t("Rate this month's care — 1 minute")} →</a> : null}
       {agrs.map((g) => <a href={`/a/${g.token}`} class="card flex justify-between p-4 text-sm"><span>{g.title}</span><b class={g.status === 'accepted' ? 'text-emerald-700' : 'text-amber-700'}>{g.status === 'accepted' ? '✓' : t('Read & accept →')}</b></a>)}

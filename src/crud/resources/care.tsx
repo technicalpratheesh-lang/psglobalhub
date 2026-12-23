@@ -1,4 +1,6 @@
 // Care operations: enquiries, clients, staff, duties, invoices, reviews.
+import { EnteredBy, lastEdit, DutyReceipts } from '../../views/enteredby';
+import { dutySubjects } from '../../services/timeline';
 import { StaffBusinessesCard } from '../../routes/multibiz';
 import * as Commission from '../../services/commission';
 import * as Svc from '../../services/svccycle';
@@ -170,15 +172,15 @@ export const clients = resource({
       <Completeness type="clients" row={r} />
       <div class="grid gap-4 xl:grid-cols-2">
         <Card title="Duties" right={<a href={`/m/duties/new?client_id=${r.id}`} class="text-sm text-teal-700">+ New duty</a>} cls="overflow-x-auto">
-          <table class="tbl w-full"><thead><tr><th>Duty</th><th>Staff</th><th>Period</th><th>Rate/day</th><th>Status</th></tr></thead><tbody>
-            {duties.length ? duties.map((d) => <tr><td><a class="text-teal-700" href={`/m/duties/${d.id}`}>{d.duty_code}</a></td><td>{d.staff_name}</td><td>{dmy(d.start_date)} → {d.end_date ? dmy(d.end_date) : 'now'}</td><td>{inr(d.client_rate)}</td><td><Badge v={d.status} /></td></tr>) : <Empty cols={5} text="No duties yet." />}
+          <table class="tbl w-full"><thead><tr><th>Duty</th><th>Staff</th><th>Period</th>{app.access.sees('money_rates') ? <th>Rate/day</th> : null}<th>Status</th></tr></thead><tbody>
+            {duties.length ? duties.map((d) => <tr><td><a class="text-teal-700" href={`/m/duties/${d.id}`}>{d.duty_code}</a></td><td>{d.staff_name}</td><td>{dmy(d.start_date)} → {d.end_date ? dmy(d.end_date) : 'now'}</td>{app.access.sees('money_rates') ? <td>{inr(d.client_rate)}</td> : null}<td><Badge v={d.status} /></td></tr>) : <Empty cols={5} text="No duties yet." />}
           </tbody></table>
         </Card>
-        <Card title="Invoices" right={<span class="text-sm">Outstanding <b class="text-rose-600">{inr(outstanding)}</b> · <a class="text-teal-700" href={`/clients/${r.id}/statement`}>Account statement →</a></span>} cls="overflow-x-auto">
+        {app.access.sees('invoices') ? <Card title="Invoices" right={<span class="text-sm">Outstanding <b class="text-rose-600">{inr(outstanding)}</b> · <a class="text-teal-700" href={`/clients/${r.id}/statement`}>Account statement →</a></span>} cls="overflow-x-auto">
           <table class="tbl w-full"><thead><tr><th>Invoice</th><th>Period</th><th>Amount</th><th>Balance</th><th>Status</th></tr></thead><tbody>
             {invoices.length ? invoices.map((i) => <tr><td><a class="text-teal-700" href={`/m/invoices/${i.id}`}>{i.invoice_no}</a></td><td>{i.period_start ? `${dmy(i.period_start)} – ${dmy(i.period_end)}` : '—'}</td><td>{inr(i.amount)}</td><td>{inr(i.amount - i.paid_amount)}</td><td><Badge v={i.status} /></td></tr>) : <Empty cols={5} text="No invoices." />}
           </tbody></table>
-        </Card>
+        </Card> : null}
         <Card title="Care requirements" icon="clipboard-list" cls="xl:col-span-2" right={<span class="text-xs text-slate-500">{tt('Families can also answer on their self-fill link')}</span>}>
           <div class="p-4"><NeedsSummary service={r.service_type} answers={parseNeeds(r.care_json)} />
             <details class="mt-3"><summary class="cursor-pointer text-sm text-teal-700">{tt('Ask / edit the questions')}</summary>
@@ -224,8 +226,8 @@ export const staff = resource({
     F.select('employment', 'Employment', enumOptions(['permanent', 'temporary', 'trainee', 'part_time']), { required: true, default: 'temporary' }),
     F.select('status', 'Status', enumOptions(['available', 'on_duty', 'leave', 'inactive']), { required: true, default: 'available' }),
     F.select('staff_type', 'Staff type', { nurse: 'Nurse / caregiver (duties at client homes)', internal: 'Internal staff (logs a daily work entry)' }, { default: 'nurse', help: 'Internal staff mark their day in the staff app; a manager approves it before it counts as present.' }),
-    F.number('daily_rate', 'Default pay per day (₹)'),
-    F.number('monthly_salary', 'Monthly salary (₹) — internal staff', { help: 'Paid for approved days: monthly salary ÷ days in the month × approved days.' }),
+    { ...F.number('daily_rate', 'Default pay per day (₹)'), feature: 'money_rates' },
+    { ...F.number('monthly_salary', 'Monthly salary (₹) — internal staff', { help: 'Paid for approved days: monthly salary ÷ days in the month × approved days.' }), feature: 'money_rates' },
     F.text('qualification', 'Qualification', { maxLength: 120, placeholder: 'e.g. GNM, ANM, GDA, BSc Nursing' }),
     F.number('experience_years', 'Experience (years)', { integer: true, max: 60 }),
     F.text('languages', 'Languages'),
@@ -308,7 +310,7 @@ export const staff = resource({
         <div class="grid gap-3 sm:grid-cols-4">
           <div class="card p-4"><div class="text-xs text-slate-500">Days worked (45 days)</div><div class="text-2xl font-semibold">{worked}</div></div>
           <div class="card p-4"><div class="text-xs text-slate-500">Average review</div><div class={`text-2xl font-semibold ${avg !== null && avg < 60 ? 'text-rose-600' : 'text-emerald-700'}`}>{avg ?? '—'}<span class="text-sm text-slate-400">/100</span></div></div>
-          <div class="card p-4"><div class="text-xs text-slate-500">Advance balance</div><div class={`text-2xl font-semibold ${adv > 0 ? 'text-rose-600' : ''}`}>{inr(adv)}</div></div>
+          {app.access.sees('advances') ? <div class="card p-4"><div class="text-xs text-slate-500">Advance balance</div><div class={`text-2xl font-semibold ${adv > 0 ? 'text-rose-600' : ''}`}>{inr(adv)}</div></div> : null}
           <div class="card p-4"><div class="text-xs text-slate-500">Field-app login</div><div class="mt-1 text-sm">{login ? <>{login.phone} · <Badge v={liveStatus(login.last_seen_at)} /><div class="text-xs text-slate-500">seen {ago(login.last_seen_at)}</div></> : <span class="text-slate-500">Not created</span>}</div></div>
         </div>
         {photo ? <div class="card mt-4 inline-block p-2"><img src={photo} class="h-40 rounded-lg object-cover" alt="Photo" /></div> : null}
@@ -322,21 +324,21 @@ export const staff = resource({
           <Card title="Assessments, incentives & replacements" icon="clipboard-check" right={<span class="flex gap-3"><a class="text-teal-700" href={`/performance/assess/${r.id}`}>+ Assess</a>{r.recruit_stage || r.approval !== 'approved' ? <a class="text-teal-700" href={`/recruitment/${r.id}`}>Recruitment →</a> : null}</span>}>
             <div class="space-y-3 p-4 text-sm">
               <div>{asm.length ? asm.map((a) => <div class="flex justify-between"><span>{dmy(a.assessed_on)} · {label(a.kind)} · {a.by_name}</span><span class="text-amber-500">{'★'.repeat(a.overall ?? 0)}</span></div>) : <span class="text-slate-500">No skills / supervisor assessments yet.</span>}</div>
-              {inc.length ? <div class="border-t border-slate-100 pt-2">{inc.map((x) => <div class="flex justify-between"><span>{x.kind === 'referral' ? 'Referral incentive' : `Bonus ${x.period}`}</span><span>{inr(x.amount)} <Badge v={x.status} /></span></div>)}</div> : null}
+              {inc.length ? <div class="border-t border-slate-100 pt-2">{inc.map((x) => <div class="flex justify-between"><span>{x.kind === 'referral' ? 'Referral incentive' : `Bonus ${x.period}`}</span><span>{app.access.sees('money_rates') ? inr(x.amount) : null} <Badge v={x.status} /></span></div>)}</div> : null}
               {repl.length ? <div class="border-t border-slate-100 pt-2">{repl.map((x) => <div><a class="text-teal-700" href={`/m/duties/${x.new_id}`}>{x.new_code}</a> {dmy(x.start_date)} · {x.client_name}: {x.came_in ? `replaced ${x.old_staff}` : `replaced by ${x.new_staff}`}</div>)}</div> : null}
               {r.agreement_accepted_at ? <div class="border-t border-slate-100 pt-2 text-emerald-700">✓ Staff agreement accepted {dmy(r.agreement_accepted_at)}</div> : null}
             </div>
           </Card>
           <Card title="Duty history" cls="overflow-x-auto">
-            <table class="tbl w-full"><thead><tr><th>Duty</th><th>Client</th><th>Period</th><th>Pay/day</th><th>Status</th></tr></thead><tbody>
-              {duties.length ? duties.map((d) => <tr><td><a class="text-teal-700" href={`/m/duties/${d.id}`}>{d.duty_code}</a></td><td>{d.client_name}</td><td>{dmy(d.start_date)} → {d.end_date ? dmy(d.end_date) : 'now'}</td><td>{inr(d.staff_rate)}</td><td><Badge v={d.status} /></td></tr>) : <Empty cols={5} text="No duties." />}
+            <table class="tbl w-full"><thead><tr><th>Duty</th><th>Client</th><th>Period</th>{app.access.sees('money_rates') ? <th>Pay/day</th> : null}<th>Status</th></tr></thead><tbody>
+              {duties.length ? duties.map((d) => <tr><td><a class="text-teal-700" href={`/m/duties/${d.id}`}>{d.duty_code}</a></td><td>{d.client_name}</td><td>{dmy(d.start_date)} → {d.end_date ? dmy(d.end_date) : 'now'}</td>{app.access.sees('money_rates') ? <td>{inr(d.staff_rate)}</td> : null}<td><Badge v={d.status} /></td></tr>) : <Empty cols={5} text="No duties." />}
             </tbody></table>
           </Card>
-          <Card title="Salaries" cls="overflow-x-auto">
+          {app.access.sees('salaries') ? <Card title="Salaries" cls="overflow-x-auto">
             <table class="tbl w-full"><thead><tr><th>Period</th><th>Days</th><th>Net</th><th>Status</th></tr></thead><tbody>
               {salaries.length ? salaries.map((s) => <tr><td><a class="text-teal-700" href={`/m/salaries/${s.id}`}>{dmy(s.period_start)} – {dmy(s.period_end)}</a></td><td>{s.units}</td><td>{inr(s.net)}</td><td><Badge v={s.status} /></td></tr>) : <Empty cols={4} text="No salaries yet." />}
             </tbody></table>
-          </Card>
+          </Card> : null}
           <Card title="Attendance — last 45 days">
             <div class="flex flex-wrap gap-1 p-4 pt-0">
               {att.length ? att.map((a) => <span title={`${dmy(a.date)} · ${label(a.status)}${a.geo_flag ? ' · outside geofence' : ''}`} class={`grid h-8 w-8 place-items-center rounded text-[10px] ${tone[a.status] ?? ''} ${a.geo_flag ? 'ring-2 ring-rose-400' : ''}`}>{a.date.slice(8)}</span>) : <span class="text-sm text-slate-500">No attendance recorded.</span>}
@@ -357,7 +359,10 @@ export const staff = resource({
 export const duties = resource({
   slug: 'duties', table: 'assignments', title: 'Duties', singular: 'Duty', module: 'care',
   search: ['t.duty_code', 't.plan_name', 't.legacy_ref', 'c.name', 'c.phone', 'c.client_code', 'c.patient_name', 'c.location', 's.name', 's.phone', 's.staff_code'], codeField: 'duty_code', codeType: 'DT', orderBy: 't.start_date DESC', hasCreatedBy: true,
-  select: `, c.name AS client_name, c.location AS client_location, s.name AS staff_name, s.phone AS staff_phone, b.name AS branch_name,
+  select: `, c.name AS client_name, c.client_code, c.location AS client_location, s.name AS staff_name,
+    (SELECT u.name FROM users u WHERE u.id = t.created_by) AS creator_name, ${lastEdit('assignments')},
+    (SELECT GROUP_CONCAT(x.voucher_no || char(31) || COALESCE(x.counterparty_name, x.party_name, '') || char(31) || x.amount || char(31) || x.status || char(31) || x.id, char(30))
+       FROM transactions x JOIN invoices i ON i.id = x.link_id WHERE x.link_type = 'invoice' AND i.assignment_id = t.id AND x.status IN ('draft','approved')) AS receipts, s.phone AS staff_phone, b.name AS branch_name,
     ${CYC_START} AS cyc_start,
     (SELECT COALESCE(SUM(CASE a2.status WHEN 'present' THEN 1 WHEN 'half_day' THEN 0.5 ELSE 0 END), 0) FROM attendances a2
       WHERE a2.assignment_id = t.id AND a2.date >= ${CYC_START} AND a2.date <= ${UPTO}) AS cyc_days,
@@ -386,9 +391,9 @@ export const duties = resource({
     F.date('start_date', 'Start date', { required: true, default: today() }),
     F.date('end_date', 'End date'),
     F.number('cycle_days', 'Billing / salary cycle (days)', { required: true, integer: true, min: 1, max: 31, default: 28 }),
-    F.number('client_rate', 'Client charge per day (₹)', { help: 'Leave empty for a fixed plan: it is worked out from the plan amount.' }),
-    F.number('staff_rate', 'Staff pay per day (₹)', { help: 'Leave empty to use the commission set for this service (Finance → Commission per service): client charge − company %.' }),
-    F.number('incentive_pct', 'Staff incentive (% of client charge)', { min: 0, max: 50, help: 'Added to each salary as an incentive. Filled from the commission settings for this service when left empty on a new duty.' }),
+    { ...F.number('client_rate', 'Client charge per day (₹)', { help: 'Leave empty for a fixed plan: it is worked out from the plan amount.' }), feature: 'money_rates' },
+    { ...F.number('staff_rate', 'Staff pay per day (₹)', { help: 'Leave empty to use the commission set for this service (Finance → Commission per service): client charge − company %.' }), feature: 'money_rates' },
+    { ...F.number('incentive_pct', 'Staff incentive (% of client charge)', { min: 0, max: 50, help: 'Added to each salary as an incentive. Filled from the commission settings for this service when left empty on a new duty.' }), feature: 'money_rates' },
     F.select('client_cycle_basis', 'Client billing cycle counts', { service: 'Days of service — leave days extend the cycle (bill after 28 service days)', calendar: 'Calendar days — bill every 28 days' }, { default: 'service', help: 'Service days: if the staff is on leave and the family looks after the patient, those days are added at the end, so the client always gets the full 28 days before the invoice.' }),
     F.date('bill_start_date', 'Client billing cycle starts', { help: 'Only when the client is billed on a different date from the staff salary cycle (e.g. the client started with an earlier nurse). Leave empty to use the start date for both.' }),
     F.select('status', 'Status', { active: 'Active', hold: 'On hold — waiting for office verification', completed: 'Completed', cancelled: 'Cancelled', replaced: 'Replaced' }, { required: true, default: 'active' }),
@@ -399,17 +404,18 @@ export const duties = resource({
     F.text('plan_name', 'Plan name', { placeholder: 'e.g. Monthly 24-hour care', maxLength: 120 }),
     F.bool('auto_renew', 'Repeat every cycle automatically until stopped', { default: 1, help: 'The plan continues into the next month by itself. Each finished cycle gets its invoice and a draft salary automatically. Stop it any time from the duty page.' }),
     F.select('billing_mode', 'Client billing', { per_day: 'Per day worked (attendance × rate)', fixed: 'Fixed amount per cycle' }, { default: 'per_day' }),
-    F.number('plan_amount', 'Fixed plan amount per cycle (₹)', { help: 'Only for fixed billing.' }),
+    { ...F.number('plan_amount', 'Fixed plan amount per cycle (₹)', { help: 'Only for fixed billing.' }), feature: 'money_rates' },
     F.textarea('scope', 'Duty scope agreed with family'),
     F.textarea('notes', 'Office notes'),
   ],
   columns: [
     { key: 'duty_code', label: 'Duty' },
-    { key: 'client_name', label: 'Client', render: (r) => two(r.client_name, r.client_location) },
-    { key: 'staff_name', label: 'Staff', render: (r) => two(r.staff_name, r.staff_phone) },
+    { key: 'client_name', label: 'Customer', render: (r) => two(r.client_name, [r.client_code, r.client_location].filter(Boolean).join(' · ')) },
+    { key: 'staff_name', label: 'Staff allocated', render: (r) => two(r.staff_name, r.staff_phone) },
+    { key: 'receipts', label: 'Receipts · paid by', feature: 'daybook', render: (r, app) => <DutyReceipts r={r} amounts={app.can('finance') || app.can('finance.check')} link={app.can('finance')} /> },
     { key: 'start_date', label: 'Period', render: (r) => <>{dmy(r.start_date)} → {r.end_date ? dmy(r.end_date) : 'ongoing'}{r.start_date <= today() && r.status !== 'hold' ? <div class="text-[11px] text-slate-500">{monthsDays(diffDays(r.start_date, r.end_date && r.end_date < today() ? r.end_date : today()) + 1, tt)}</div> : null}{r.bill_start_date && r.bill_start_date !== r.start_date ? <div class="text-[11px] text-sky-700">client billing from {dmy(r.bill_start_date)}</div> : null}{r.status === 'hold' && r.hold_reason ? <div class="text-[11px] text-amber-700">{r.hold_reason}</div> : null}</> },
-    { key: 'rates', label: 'Rates / day', render: (r) => `${inr(r.client_rate)} / ${inr(r.staff_rate)}` },
-    { key: 'cyc_days', label: 'This cycle (so far)', render: (r) => r.cyc_start ? (
+    { key: 'rates', label: 'Rates / day', feature: 'money_rates', render: (r) => `${inr(r.client_rate)} / ${inr(r.staff_rate)}` },
+    { key: 'cyc_days', label: 'This cycle (so far)', render: (r, app) => r.cyc_start ? (
       <div class="whitespace-nowrap text-xs leading-5" title={`Cycle from ${dmy(r.cyc_start)}. Tentative: present days × rate; nothing is billed until the invoice and salary are made.`}>
         {r.client_cycle_basis !== 'calendar' && r.status === 'active' ? (() => {
           const left = Math.max(0, Number(r.cycle_days) - Number(r.svc_days));
@@ -418,11 +424,12 @@ export const duties = resource({
             <div class="text-[11px] text-slate-600">bill ≈ {dmy(addDays(today(), left + 1))}{r.end_date && !r.auto_renew ? ` · duty ends ${dmy(r.end_date)}` : ''}</div></div>;
         })() : null}
         <div><b class="text-sm">{Number(r.cyc_days)}</b> / {r.cycle_days} days{Number(r.cyc_off) ? <span class="text-rose-600"> · {r.cyc_off} off</span> : null}</div>
-        <div class="text-emerald-700">Client {inr(r.billing_mode === 'fixed' && Number(r.plan_amount) > 0 ? Number(r.plan_amount) : Number(r.cyc_days) * Number(r.client_rate))}</div>
-        <div class="text-slate-600">Staff {inr(Number(r.cyc_days) * Number(r.staff_rate))}</div>
+        {app.access.sees('money_rates') ? <><div class="text-emerald-700">Client {inr(r.billing_mode === 'fixed' && Number(r.plan_amount) > 0 ? Number(r.plan_amount) : Number(r.cyc_days) * Number(r.client_rate))}</div>
+        <div class="text-slate-600">Staff {inr(Number(r.cyc_days) * Number(r.staff_rate))}</div></> : null}
       </div>) : '—' },
     { key: 'status', label: 'Status', render: (r) => <><Badge v={r.status} />{r.status === 'active' ? <div class="mt-0.5 text-[11px] text-slate-500">{r.auto_renew ? '↻ repeats' : r.end_date ? `stops ${dmy(r.end_date)}` : ''}</div> : null}</> },
     { key: 'branch_name', label: 'Branch' },
+    { key: 'creator_name', label: 'Entered / edited', render: (r) => <EnteredBy r={r} /> },
   ],
   customFilters: ['view'],
   filters: { view: ['Show', { active: 'Active', hold: 'On hold', history: 'History (ended)' }], status: ['Status', enumOptions(['active', 'hold', 'completed', 'cancelled', 'replaced'])], auto_renew: ['Plan', { '1': 'Repeats every cycle', '0': 'Stopping' }], shift: ['Shift', enumOptions(['24h', 'day_12h', 'night_12h', 'hourly'])] },
@@ -431,8 +438,11 @@ export const duties = resource({
     return v === 'active' ? { sql: `t.status = 'active'`, params: [] } : v === 'hold' ? { sql: `t.status = 'hold'`, params: [] }
       : v === 'history' ? { sql: `t.status IN ('completed','cancelled','replaced')`, params: [] } : null;
   },
+  timeline: (app, r) => dutySubjects(app, r.id),
   display: (r) => `${r.duty_code}${r.client_name ? ' · ' + r.client_name : ''}`,
   beforeSave: async (app, d, rec, form) => {
+    // rates this role cannot see are not on its edit form: keep what the duty already has
+    if (rec) for (const k of ['client_rate', 'staff_rate', 'incentive_pct', 'plan_amount']) if (d[k] === undefined) d[k] = rec[k];
     if (form?.get('cn__on')) { const ans = readNeeds(d.service_type ?? rec?.service_type, form); d.care_json = Object.keys(ans).length ? JSON.stringify(ans) : null; }
     const c = await app.db.find('clients', d.client_id);
     const s = await app.db.find('staff_members', d.staff_member_id);
@@ -532,7 +542,8 @@ export const duties = resource({
     const prev = r.paused_from_id ? await app.db.first<any>('SELECT id, duty_code, end_date, status FROM assignments WHERE id = ?', r.paused_from_id) : null;
     const att = new Map((await app.db.all('SELECT * FROM attendances WHERE assignment_id = ? AND date BETWEEN ? AND ?', r.id, curStart, curEnd)).map((a) => [a.date, a]));
     const client = await app.db.find('clients', r.client_id);
-    const canPay = app.can('payroll') || app.can('finance');
+    const money = app.access.sees('money_rates');
+    const canPay = money && (app.can('payroll') || app.can('finance'));
     const est = await dutyEstimate(app, r, t);
     const svcOn = Svc.serviceBasis(r);
     const svc = svcOn && ['active', 'completed'].includes(r.status) ? await Svc.status(app, r, t) : null;
@@ -649,11 +660,11 @@ export const duties = resource({
                 {svc.dutyLeft !== null && !r.auto_renew ? <li class="text-amber-700">{tt('Duty ends on')} {dmy(r.end_date)} ({svc.dutyLeft} {tt('days left')})</li> : null}
               </ul>
             </div>) : null}
-          {canPay || app.can('care') ? (() => {
+          {money && (canPay || app.can('care')) ? (() => {
             const cr = Number(r.client_rate), sr = Number(r.staff_rate), comm = Math.round((cr - sr) * 100) / 100;
             return <div class="card px-4 py-3 text-xs text-slate-600">{r.start_date <= t ? <div class="mb-1 text-sm text-slate-800">{tt('On duty for')} <b>{monthsDays(diffDays(r.start_date, r.end_date && r.end_date < t ? r.end_date : t) + 1, tt)}</b></div> : null}<b class="text-slate-800">{tt('Per day')}:</b> {tt('client')} {inr(cr)} · {tt('staff')} {inr(sr)} · {tt('company')} {inr(comm)}{cr > 0 ? ` (${Math.round((comm / cr) * 1000) / 10}%)` : ''}{Number(r.incentive_pct) > 0 ? <> · {tt('staff incentive')} {r.incentive_pct}% ≈ {inr(Math.round((cr * Number(r.incentive_pct)) / 100))}</> : null}</div>;
           })() : null}
-          <EstimateCard r={r} e={est} canSeeMoney={canPay || app.can('care')} />
+          <EstimateCard r={r} e={est} canSeeMoney={money && (canPay || app.can('care'))} />
           <div class="card p-4">
             <h2 class="mb-2 font-semibold">{tt('Agreements')}</h2>
             {agrs.length ? agrs.map((x: any) => <a href={`/agreements/${x.id}`} class="flex justify-between py-0.5 text-sm"><span>{x.kind === 'client' ? tt('Client') : tt('Staff')}</span><Badge v={x.status} tone={x.status === 'accepted' ? 'green' : 'amber'} /></a>) : <p class="text-xs text-slate-500">{tt('None sent yet.')}</p>}
@@ -664,7 +675,7 @@ export const duties = resource({
             : <p class="text-xs text-amber-700">Add the client's home location to enable the check-in geofence.</p>}
           </div>
         </div>
-        <Card title={`Cycles (${r.cycle_days} days · salary on day ${r.cycle_days + 1})`} cls="mt-4 overflow-x-auto">
+        {!money ? null : <><Card title={`Cycles (${r.cycle_days} days · salary on day ${r.cycle_days + 1})`} cls="mt-4 overflow-x-auto">
           <table class="tbl w-full"><thead><tr><th>#</th><th>Period</th><th>Days worked</th><th>Client invoice</th><th>Staff salary</th></tr></thead><tbody>
             {/* a cycle without an invoice or salary yet shows the tentative amount (days × rate) beside the button */}
             {cycles.map((c) => (
@@ -694,7 +705,7 @@ export const duties = resource({
                   <td>{c.invoice ? <><a class="text-teal-700" href={`/m/invoices/${c.invoice.id}`}>{c.invoice.invoice_no}</a> {inr(c.invoice.amount)} <Badge v={c.invoice.status} /></> : <><span class="text-slate-500">≈ {inr(Math.round(est))}</span> {canPay ? gen('invoice', c.start, 'Create invoice') : null}</>}</td></tr>;
               })}
             </tbody></table>
-          </Card>) : null}
+          </Card>) : null}</>}
       </>
     );
   },
@@ -753,7 +764,7 @@ async function PlanCard({ app, r }: { app: any; r: any }) {
       <div class="mb-2 flex items-center gap-2"><i data-lucide={r.auto_renew ? 'repeat' : 'calendar-x'} class="h-4 w-4 text-teal-700"></i><h2 class="font-semibold">{r.plan_name || 'Care plan'}</h2>
         {active ? <Badge v={r.auto_renew ? 'repeats monthly' : r.end_date ? 'stopping' : 'no auto-renew'} tone={r.auto_renew ? 'green' : 'amber'} /> : <Badge v={r.status} />}</div>
       <dl class="space-y-1 text-sm">
-        <div class="flex justify-between"><dt class="text-slate-500">Billing</dt><dd>{r.billing_mode === 'fixed' ? t('{amount} per {n} days', { amount: inr(r.plan_amount), n: r.cycle_days }) : t('{amount} per day worked', { amount: inr(r.client_rate) })}</dd></div>
+        {app.access.sees('money_rates') ? <div class="flex justify-between"><dt class="text-slate-500">Billing</dt><dd>{r.billing_mode === 'fixed' ? t('{amount} per {n} days', { amount: inr(r.plan_amount), n: r.cycle_days }) : t('{amount} per day worked', { amount: inr(r.client_rate) })}</dd></div> : null}
         {active ? <div class="flex justify-between"><dt class="text-slate-500">Current cycle</dt><dd>#{n} · {t('ends {d}', { d: dmy(curEnd) })}</dd></div> : null}
         {active ? <div class="flex justify-between"><dt class="text-slate-500">{r.auto_renew ? 'Next cycle' : 'Plan ends'}</dt><dd class="font-medium">{r.auto_renew ? t('starts {d} automatically', { d: dmy(addDays(curEnd, 1)) }) : r.end_date ? dmy(r.end_date) : 'open-ended'}</dd></div> : null}
         {!r.auto_renew && r.stop_reason ? <div class="text-xs text-slate-500">{t('Stopped by {name}', { name: stopper ?? '—' })}: {r.stop_reason}</div> : null}

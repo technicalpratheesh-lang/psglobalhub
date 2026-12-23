@@ -1,4 +1,5 @@
 // One search box for the whole workspace: clients, staff, duties, enquiries, students, faculty.
+import { featureForPath } from '../lib/permissions';
 import { t } from '../i18n';
 import { router, auth } from './_shared';
 import { page } from '../lib/render';
@@ -28,7 +29,7 @@ const GROUPS: Group[] = [
 r.get('/search', auth, async (c) => {
   const app = c.get('app');
   const q = (c.req.query('q') ?? '').trim();
-  const groups = GROUPS.filter((g) => REGISTRY[g.slug] && app.can(REGISTRY[g.slug].module));
+  const groups = GROUPS.filter((g) => REGISTRY[g.slug] && app.can(REGISTRY[g.slug].module) && app.access.sees(featureForPath(`/m/${g.slug}`) ?? ''));
   const results = q && searchWords(q).length
     ? await Promise.all(groups.map(async (g) => ({ g, rows: await quickSearch(app, REGISTRY[g.slug], q, g.select, 8) })))
     : [];

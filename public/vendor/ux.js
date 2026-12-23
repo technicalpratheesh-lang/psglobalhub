@@ -212,6 +212,35 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setupDrafts); else setupDrafts();
 
+  /* ---------- phones: every data table becomes stacked cards, each value labelled with its column ---------- */
+  function cards() {
+    document.querySelectorAll('table.tbl').forEach(function (tb) {
+      if (tb.hasAttribute('data-no-cards')) return;
+      var headRow = tb.tHead && tb.tHead.rows.length ? tb.tHead.rows[tb.tHead.rows.length - 1] : null;
+      // a table without a heading row is stacked only when it does not fit
+      if (!headRow && tb.scrollWidth <= tb.parentElement.clientWidth + 1) return;
+      var head = [];
+      [].forEach.call(headRow ? headRow.cells : [], function (th) { for (var i = 0; i < th.colSpan; i++) head.push(th.textContent.trim()); });
+      tb.classList.add('tbl-cards');
+      [].forEach.call(tb.tBodies, function (body) {
+        [].forEach.call(body.rows, function (tr) {
+          var col = 0;
+          [].forEach.call(tr.cells, function (td) {
+            if (td.colSpan === 1 && head[col] && !td.hasAttribute('data-label')) td.setAttribute('data-label', head[col]);
+            col += td.colSpan;
+            // several pieces in one cell stay together, beside the label
+            if (td.childNodes.length > 1 && !td.querySelector(':scope > .td-v')) {
+              var box = document.createElement('div'); box.className = 'td-v';
+              while (td.firstChild) box.appendChild(td.firstChild);
+              td.appendChild(box);
+            }
+          });
+        });
+      });
+    });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', cards); else cards();
+
   window.PSG = window.PSG || {};
   window.PSG.ux = { load: showLoader, hide: hide, error: showError, toast: toast };
 })();
