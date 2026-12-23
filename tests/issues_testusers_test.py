@@ -75,6 +75,7 @@ v = mgr.get(BASE + f"/transactions/{tx['id']}/print").text
 ok(v.index("Payment purpose") < v.index("Paid to") and "Paid by" in v, "purpose comes first, then paid to and paid by")
 ok(all(s in v for s in ["01:48 AM", st["staff_code"], "Total advances to date", "Department", "Subcategory", "DEMOUTR100"]), "time, staff ID, advance total and bank details are separate fields")
 ok("Office / cross check pending" in v and "MD / final approval pending" in v and "Entry by Demo Branch Manager" in v, "approval steps with who entered")
+ok("size:A5 landscape" in v and "logo-tata-white" in v and 'class="amtbox"' in v, "A5 landscape, business logo and highlighted amount")
 post(own, f"/transactions/{tx['id']}/approve")
 ok("MD / final approval done" in own.get(BASE + f"/transactions/{tx['id']}/print").text, "approval shows once given")
 p = mgr.get(BASE + f"/m/staff/{st['id']}").text
