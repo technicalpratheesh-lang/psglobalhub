@@ -6,6 +6,8 @@ import { contextStorage } from 'hono/context-storage';
 import { secureHeaders } from 'hono/secure-headers';
 import { HTTPException } from 'hono/http-exception';
 import { App, UserError, type Env } from './lib/app';
+import { logIssue, resolveEntry } from './services/issues';
+import issuesRoutes from './routes/issues';
 import { Db } from './lib/db';
 import { Access } from './lib/access';
 import { featureForPath } from './lib/permissions';
@@ -85,7 +87,7 @@ app.use('*', async (c, next) => {
 app.use('*', async (c, next) => (c.req.path.startsWith('/api/') ? next() : csrf()(c, next)));
 
 app.route('/api/v1', api);
-for (const r of [invoicing, authRoutes, dashboard, live, field, ops, finance, reports, academy, portal, system, website, insights, search, complete, quick, android, errors, join, staffapp, staffadmin, carereports, bills, dutyreview, people, staffself, priority, customer, expenses, selffill, welcome, commission, multibiz, homecheck, roles]) app.route('/', r);
+for (const r of [invoicing, authRoutes, dashboard, live, field, ops, finance, reports, academy, portal, system, website, insights, search, complete, quick, android, errors, join, staffapp, staffadmin, carereports, bills, dutyreview, people, staffself, priority, customer, expenses, selffill, welcome, commission, multibiz, homecheck, roles, issuesRoutes]) app.route('/', r);
 
 /* ---------- Generic module screens: /m/<slug> ---------- */
 const res = (slug: string) => {
@@ -119,7 +121,8 @@ app.post('/m/:slug', async (c) => {
   if (!r.canCreate) throw new HTTPException(404);
   const f = await c.req.formData();
   const out = await save(a, r, null, f);
-  if (!out.ok) return formPage(a, r, null, out.values, out.errors, 422);
+  if (!out.ok) { await a.note('error', Object.values(out.errors)); return formPage(a, r, null, out.values, out.errors, 422); }
+  await resolveEntry(a);
   return a.back({ ok: `${r.singular} saved.`, ...(out.warn ? { warn: out.warn } : {}) }, `/m/${r.slug}/${out.id}`);
 });
 
@@ -149,7 +152,8 @@ app.post('/m/:slug/:id{[0-9]+}', async (c) => {
   const row = await findScoped(a, r, c.req.param('id'));
   if (!row) throw new HTTPException(404);
   const out = await save(a, r, row, await c.req.formData());
-  if (!out.ok) return formPage(a, r, row, out.values, out.errors, 422);
+  if (!out.ok) { await a.note('error', Object.values(out.errors)); return formPage(a, r, row, out.values, out.errors, 422); }
+  await resolveEntry(a);
   return a.back({ ok: 'Changes saved.' }, `/m/${r.slug}/${row.id}`);
 });
 
@@ -189,6 +193,7 @@ app.onError(async (err, c) => {
     return c.html(<BarePage title="Server busy" appName={c.env.APP_NAME}>{scr}</BarePage>, 503);
   }
   console.error(err);
+  if (a?.user) await logIssue(a, 'error', [String((err as any)?.message ?? err)], 'crash');
   // keep a record (owner → Errors page) and show a reference number instead of a bare text page
   let ref: number | null = null;
   try {

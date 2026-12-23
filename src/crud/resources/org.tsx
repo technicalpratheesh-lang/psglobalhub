@@ -67,9 +67,9 @@ export const branches = resource({
 });
 
 const userScope = (app: any) => {
-  if (app.access.isOwner) return { sql: '1=1', params: [] };
+  if (app.access.isOwner) return { sql: 't.removed_at IS NULL', params: [] };
   const ids = app.access.branches.map((b: any) => b.id);
-  return { sql: `t.role != 'owner' AND t.branch_id IN (${ids.map(() => '?').join(',') || 'NULL'})`, params: ids };
+  return { sql: `t.removed_at IS NULL AND t.role != 'owner' AND t.branch_id IN (${ids.map(() => '?').join(',') || 'NULL'})`, params: ids };
 };
 
 export const users = resource({

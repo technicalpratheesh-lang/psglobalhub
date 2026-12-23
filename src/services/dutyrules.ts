@@ -41,8 +41,8 @@ export async function dutyConflicts(app: App, d: DutyLike, ignore: number[] = []
 }
 
 /** Every running duty in scope that clashes with another, grouped (for the Duty review page and the dashboard count) */
-export async function conflictGroups(app: App, withBilling = true) {
-  const s = app.access.scope('a');
+export async function conflictGroups(app: App, withBilling = true, scope?: { sql: string; params: any[] }) {
+  const s = scope ?? app.access.scope('a');
   const rows = await app.db.all<any>(
     `SELECT a.*, c.name AS client_name, c.phone AS c_phone, c.client_code, s.name AS staff_name, s.phone AS s_phone, s.staff_code,
        ${withBilling ? `(SELECT COUNT(*) FROM invoices i WHERE i.assignment_id = a.id AND i.status != 'cancelled') AS n_inv,

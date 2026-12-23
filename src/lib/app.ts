@@ -1,3 +1,4 @@
+import { logIssue } from '../services/issues';
 // Per-request context: database, signed-in user, access rules and helpers shared by every module.
 import type { Context } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
@@ -198,6 +199,11 @@ export class App {
     }
   }
 
+  /** Add to the error & warning log */
+  note(kind: 'error' | 'warning', messages: string[]) {
+    return logIssue(this, kind, messages);
+  }
+
   /** Redirect back (or to a URL) with a message */
   back(msg: Flash, to?: string) {
     // one-tap actions (approvals inbox) post with an x-quick header and get JSON instead of a page reload
@@ -205,6 +211,9 @@ export class App {
       const errs = msg.errors?.map((e) => t(e)) ?? [];
       return this.c.json({ ok: !errs.length, warn: !!msg.warn, message: errs.length ? errs.join(' ') : t(msg.ok ?? msg.warn ?? '') });
     }
+    // errors and warnings shown to a person go to the issue log (owner → Errors & warnings)
+    const problems = msg.errors?.length ? this.note('error', msg.errors) : msg.warn ? this.note('warning', [msg.warn]) : null;
+    if (problems) this.c!.executionCtx.waitUntil(problems);
     this.setFlash(msg);
     const ref = to ?? this.c!.req.header('referer') ?? '/';
     return this.c!.redirect(ref, 302);

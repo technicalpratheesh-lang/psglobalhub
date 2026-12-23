@@ -64,6 +64,9 @@ export type Resource = {
   filters?: Record<string, [string, OptionSource]>;
   /** filter names handled by `where` instead of a plain `t.<name> = ?` */
   customFilters?: string[];
+  chipRows?: string[];          // filters shown as one-tap buttons above the list
+  dateRange?: boolean;          // From / To date boxes (handled by `where`)
+  summary?: (app: App, from: string, params: any[]) => Promise<Child | null>;  // totals of what is listed
   /** extra WHERE for the list, from query string */
   where?: (app: App, q: URLSearchParams) => { sql: string; params: any[] } | null;
   /** replaces the default access scope (e.g. users) */
