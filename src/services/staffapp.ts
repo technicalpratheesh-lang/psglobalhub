@@ -125,7 +125,7 @@ export async function decideSignup(app: App, staffId: number, approve: boolean, 
   const s = await app.db.find('staff_members', staffId);
   if (!s || s.approval !== 'pending') throw new UserError('This sign-up has already been handled.');
   if (approve) {
-    if (!s.user_id && s.recruit_stage) throw new UserError('This is a quick registration (name and mobile only). Send the full registration link from Recruitment first.');
+    if (!s.user_id && s.recruit_stage === 'applied') throw new UserError('This is a quick registration (name and mobile only). Send the full registration link from Recruitment first.');
     await app.patch('staff_members', s.id, { approval: 'approved', status: 'available', approved_by: app.user!.id, approved_at: app.now(), recruit_stage: 'approved' }, s);
     if (s.user_id) await app.alert('signup', 'Your registration is approved. Accept the staff agreement in My profile, then see and apply for open duties.', { user_id: s.user_id, entity_id: s.entity_id, url: '/jobs', level: 'success' });
   } else {

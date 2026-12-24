@@ -258,7 +258,7 @@ r.get('/recruitment', need('staff.approve'), async (c) => {
       </div>
       <Card title="Candidates" icon="user-plus" cls="overflow-x-auto">
         <table class="tbl w-full"><thead><tr><th>{t('Name')}</th><th>{t('Mobile')}</th><th>{t('Applied')}</th><th>{t('Source')}</th><th>{t('Stage')}</th><th>{t('Interview')}</th><th>{t('Office')}</th></tr></thead><tbody>
-          {rows.length ? rows.map((x) => <tr><td><a class="text-teal-700" href={`/recruitment/${x.id}`}>{x.name}</a><div class="text-xs text-slate-500">{x.designation}{x.user_id ? '' : ' · quick registration'}</div></td>
+          {rows.length ? rows.map((x) => <tr><td><a class="text-teal-700" href={`/recruitment/${x.id}`}>{x.name}</a><div class="text-xs text-slate-500">{x.designation}{!x.user_id && x.recruit_stage === 'applied' ? ' · quick registration' : ''}</div></td>
             <td>{x.phone}</td><td>{dmy(x.signup_at ?? x.created_at)}</td><td>{label(x.source ?? '—')}</td><td><Badge v={STAGES[x.recruit_stage] ?? x.approval} /></td>
             <td>{x.interview_at ? `${dmy(String(x.interview_at).slice(0, 10))} ${String(x.interview_at).slice(11, 16)}` : '—'}</td><td>{x.branch_name}</td></tr>) : <Empty cols={7} text="No candidates here." />}
         </tbody></table>
@@ -299,7 +299,7 @@ r.get('/recruitment/:id{[0-9]+}', need('staff.approve'), async (c) => {
             <a target="_blank" rel="noopener" class="btn !bg-[#25D366] !py-1.5 text-sm text-white" href={`https://wa.me/${waNumber(st.phone) ?? ''}`}>WhatsApp</a>
             <a class="btn btn-g !py-1.5 text-sm" href={`tel:${st.phone}`}>{t('Call')}</a>
             <a class="btn btn-g !py-1.5 text-sm" href={`/m/staff/${st.id}`}>{t('Full staff record')}</a>
-            {!st.user_id ? <a target="_blank" rel="noopener" class="btn btn-p !py-1.5 text-sm" href={`https://wa.me/${waNumber(st.phone) ?? ''}?text=${encodeURIComponent(`Hello ${st.name}, please complete your registration here: ${invite}`)}`}>{t('Send full registration link')}</a> : null}
+            {!st.user_id && st.recruit_stage === 'applied' ? <a target="_blank" rel="noopener" class="btn btn-p !py-1.5 text-sm" href={`https://wa.me/${waNumber(st.phone) ?? ''}?text=${encodeURIComponent(`Hello ${st.name}, please complete your registration here: ${invite}`)}`}>{t('Send full registration link')}</a> : null}
           </div>
           {st.agreement_accepted_at ? <div class="pt-2 text-emerald-700">✓ {t('Staff agreement accepted')} {dmy(st.agreement_accepted_at, true)}{st.joined_confirmed_at ? ` · ${t('joining confirmed')}` : ''}</div> : stage === 'approved' ? <div class="pt-2 text-amber-700">{t('Waiting for the staff agreement to be accepted in the app.')}</div> : null}
         </div>
@@ -351,7 +351,7 @@ r.post('/recruitment/:id{[0-9]+}/:act{stage|interview|assess|verify}', need('sta
   const act = c.req.param('act');
   if (act === 'stage') {
     const stage = s('stage') ?? '';
-    if (stage === 'approved' && !st.user_id) throw new UserError('This is a quick registration — send the full registration link first, so the candidate has a login and documents.');
+    if (stage === 'approved' && !st.user_id && st.recruit_stage === 'applied') throw new UserError('This is a quick registration — send the full registration link first, so the office has their details and documents.');
     await setStage(app, st, stage, s('note'));
     return app.back({ ok: `Moved to ${STAGES[stage]}.` });
   }

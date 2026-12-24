@@ -79,9 +79,14 @@ scr = {"q_qualification": "GNM", "q_experience": "1–3 years", "q_live_in": "Ye
 cand = requests.Session()
 r = cand.post(BASE + "/join", data={**full, **scr}, files={"id_file": png}, headers=H, allow_redirects=False)
 qn = one("SELECT * FROM staff_members WHERE phone='9000081001'")
-ok(r.status_code == 302 and qn["user_id"] and qn["recruit_stage"] == "screening" and '"q_travel"' not in (qn["screening_json"] or "") and "No" in qn["screening_json"], "full form completes the quick record (one staff record)")
+ok(r.status_code == 200 and not qn["user_id"] and qn["recruit_stage"] == "screening" and '"q_travel"' not in (qn["screening_json"] or "") and "No" in qn["screening_json"], "full form completes the quick record (one staff record)")
 ok(val("SELECT COUNT(*) FROM staff_members WHERE phone='9000081001'") == 1 and qn["source"] == "facebook", "source kept from the first contact")
 ok(qn["referred_by_staff_id"] == st1["id"] and val("SELECT status FROM incentives WHERE kind='referral' AND referred_staff_id=?", qn["id"]) == "tracking", f"referral by {st1['name']} tracked (₹1,000 after 90 days)")
+import re  # the office makes the app login; the form itself only collects details
+import base64, json  # noqa: E401
+fc = post(mgr, f"/people/staff/{qn['id']}/login").cookies.get("ch_flash") or ""
+pw = re.search(r"Temporary password: (\S+)", json.loads(base64.urlsafe_b64decode(fc + "=" * (-len(fc) % 4)).decode()).get("ok", "")).group(1)
+cand = login("9000081001", pw)
 post(mgr, f"/recruitment/{qn['id']}/interview", {"at": f"{T}T15:30", "mode": "video", "link": ""})
 ok(not val("SELECT interview_at FROM staff_members WHERE id=?", qn["id"]), "video interview needs a link")
 post(mgr, f"/recruitment/{qn['id']}/interview", {"at": f"{T}T15:30", "mode": "video", "link": "https://meet.example.test/abc"})
