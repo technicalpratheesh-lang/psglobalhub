@@ -2063,5 +2063,7 @@ const ML: Record<string, string> = {
   "Office staff": "ഓഫീസ് സ്റ്റാഫ്",
   "Accounts": "അക്കൗണ്ട്സ്",
   "Management": "മാനേജ്മെന്റ്",
+  "Thank you! Your details have been sent to the office.": "നന്ദി! നിങ്ങളുടെ വിവരങ്ങൾ ഓഫീസിൽ ലഭിച്ചു.",
+  "This mobile number is already registered with the office. Please contact the office.": "ഈ മൊബൈൽ നമ്പർ ഇതിനകം ഓഫീസിൽ രജിസ്റ്റർ ചെയ്തിട്ടുണ്ട്. ദയവായി ഓഫീസുമായി ബന്ധപ്പെടുക.",
 };
 export default ML;

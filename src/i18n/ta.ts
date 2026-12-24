@@ -2063,5 +2063,7 @@ const TA: Record<string, string> = {
   "Office staff": "அலுவலக ஊழியர்",
   "Accounts": "கணக்கு",
   "Management": "நிர்வாகம்",
+  "Thank you! Your details have been sent to the office.": "நன்றி! உங்கள் விவரங்கள் அலுவலகத்திற்கு அனுப்பப்பட்டன.",
+  "This mobile number is already registered with the office. Please contact the office.": "இந்த கைபேசி எண் ஏற்கனவே அலுவலகத்தில் பதிவு செய்யப்பட்டுள்ளது. அலுவலகத்தைத் தொடர்பு கொள்ளவும்.",
 };
 export default TA;

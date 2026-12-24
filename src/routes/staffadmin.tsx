@@ -91,7 +91,7 @@ r.post('/staff-approvals/signup/:id/:d{approve|reject}', approver('staff'), asyn
   const st = await scoped(app, 'staff_members', c.req.param('id'));
   const approve = c.req.param('d') === 'approve';
   await decideSignup(app, st.id, approve, String((await form(c)).get('note') ?? '').trim() || null);
-  return app.back({ ok: approve ? `${st.name} is approved and active.` : `${st.name}'s sign-up was rejected.` });
+  return app.back({ ok: approve ? `${st.name} is approved and active.${st.user_id ? '' : ' To give app access, open their name and press “Create field-app login”.'}` : `${st.name}'s sign-up was rejected.` });
 });
 
 r.post('/staff-approvals/application/:id/:d{approve|reject}', approver('staff'), async (c) => {

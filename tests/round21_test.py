@@ -142,9 +142,10 @@ print("8. Recruitment form: only the basics are required")
 anon2 = requests.Session(); anon2.get(BASE + "/join")
 r = anon2.post(BASE + "/join", data={"entity_id": 1, "branch_id": 1, "name": "Basic Applicant 21", "phone": "9000000921", "designation": "Home Nurse", "password": "Applicant@21", "confirm": "Applicant@21", "consent": "1"}, headers=H, allow_redirects=False)
 sm = one("SELECT * FROM staff_members WHERE phone='9000000921'")
-ok(r.status_code in (302, 303) and sm and sm["approval"] == "pending", "registered with name, mobile and password only (no gender, address, ID proof or screening)")
+ok(r.status_code == 200 and sm and sm["user_id"] is None and sm["approval"] == "pending", "registered with name and mobile only (no gender, address, ID proof or screening)")
 ok(sm and sm["id_proof_type"] is None and sm["id_proof_last4"] is None and sm["aadhaar_key"] is None, "ID proof left empty for the office to collect")
 form = requests.get(BASE + "/join").text
+ok('name="password"' not in form and "/brand/ent-" in form and "logo-mark" not in form, "no password box; the business logo, not PSGlobalHub")
 ok('name="id_file" accept="image/*,application/pdf" class="inp"' in form and 'name="id_file" accept="image/*,application/pdf" required' not in form, "ID proof upload is optional on the form")
 
 summary()

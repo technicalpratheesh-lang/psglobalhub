@@ -37,20 +37,15 @@ ok(pub.get(BASE + "/join").status_code == 200 and "Register" in pub.get(BASE + "
 form = {"entity_id": "1", "branch_id": "1", "name": "Signup Nurse One", "phone": "9000079101", "gender": "female", "designation": "GNM Nurse", "experience_years": "4",
         "languages": "Malayalam", "address": "Test address", "home_area": "Feroke", "id_proof_type": "aadhaar", "id_proof_last4": "123456781234", "password": "NursePass1", "confirm": "NursePass1", "consent": "1",
         "q_qualification": "GNM", "q_experience": "1–3 years", "q_live_in": "Yes", "q_tasks": "Yes", "q_start": "Immediately", "q_travel": "Yes"}
-r = pub.post(BASE + "/join", data={**form, "password": "short", "confirm": "short"}, files={"id_file": png()}, headers=H, allow_redirects=False)
-ok(r.status_code == 422 and not val("SELECT id FROM users WHERE phone='9000079101'"), "weak password refused")
 r = pub.post(BASE + "/join", data={**form, "name": "", "phone": ""}, headers=H, allow_redirects=False)
 ok(r.status_code == 422, "name and mobile are required (ID proof is optional since Dec 2026)")
 r = pub.post(BASE + "/join", data=form, files={"id_file": png()}, headers=H, allow_redirects=False)
-ok(r.status_code == 302 and r.headers["location"] == "/field", "sign-up accepted and signed in")
+ok(r.status_code == 200 and "sent to the office" in r.text and not r.cookies.get("ch_sess") and not val("SELECT id FROM users WHERE phone='9000079101'"), "details accepted: no password asked, no login made")
 st1 = one("SELECT * FROM staff_members WHERE phone='9000079101'")
 ok(st1 and st1["approval"] == "pending" and st1["status"] == "inactive" and st1["id_proof_last4"] == "1234", "staff record pending, inactive, only last 4 digits kept")
 ok(val("SELECT COUNT(*) FROM staff_documents WHERE staff_member_id=?", st1["id"]) == 1, "ID document stored for the office")
 r = pub.post(BASE + "/join", data={**form, "name": "Dup"}, files={"id_file": png()}, headers=H, allow_redirects=False)
 ok(r.status_code == 422 and "already" in r.text, "same mobile cannot register twice")
-home = pub.get(BASE + "/field").text
-ok("Waiting for approval" in home and "Open duties" not in home, "pending nurse sees only 'waiting for approval'")
-ok(pub.get(BASE + "/jobs", allow_redirects=False).status_code == 302, "pending nurse cannot open duties list")
 r = post(mgr, "/m/duties", {"branch_id": KKD, "client_id": cl, "staff_member_id": st1["id"], "shift": "day_12h", "start_date": T, "cycle_days": "28", "client_rate": "1000", "staff_rate": "700", "status": "active", "auto_renew": "1", "billing_mode": "per_day"})
 ok(not val("SELECT id FROM assignments WHERE staff_member_id=?", st1["id"]), "a pending sign-up cannot be given a duty")
 ok("Signup Nurse One" in mgr.get(BASE + "/staff-approvals").text, "manager sees the sign-up in Staff approvals")
@@ -58,14 +53,17 @@ ok(post(fin, f"/staff-approvals/signup/{st1['id']}/approve").status_code == 403,
 post(mgr, f"/staff-approvals/signup/{st1['id']}/approve")
 st1 = one("SELECT * FROM staff_members WHERE id=?", st1["id"])
 ok(st1["approval"] == "approved" and st1["status"] == "available" and st1["approved_by"], "approved → available")
-ok("approved" in val("SELECT title FROM alerts WHERE user_id=? ORDER BY id DESC LIMIT 1", st1["user_id"]), "nurse is told")
+r = post(mgr, f"/people/staff/{st1['id']}/login")
+pw1 = re.search(r"Temporary password: (\S+)", flash(r).get("ok", "")).group(1)
+pub = login("9000079101", pw1)
+st1 = one("SELECT * FROM staff_members WHERE id=?", st1["id"])
+ok(st1["user_id"] and pub.get(BASE + "/field").status_code == 200, "the office creates the app login after approving")
 form2 = {**form, "name": "Signup Nurse Two", "phone": "9000079102"}
 pub2 = requests.Session()
 pub2.post(BASE + "/join", data=form2, files={"id_file": png()}, headers=H)
 st2 = one("SELECT * FROM staff_members WHERE phone='9000079102'")
 post(mgr, f"/staff-approvals/signup/{st2['id']}/reject", {"note": "Documents unclear"})
-ok(val("SELECT approval FROM staff_members WHERE id=?", st2["id"]) == "rejected" and val("SELECT is_active FROM users WHERE id=?", st2["user_id"]) == 0, "rejected sign-up: login switched off")
-ok(requests.post(BASE + "/login", data={"login": "9000079102", "password": "NursePass1"}, headers=H, allow_redirects=False).status_code == 422, "rejected nurse cannot sign in")
+ok(val("SELECT approval FROM staff_members WHERE id=?", st2["id"]) == "rejected" and st2["user_id"] is None, "a rejected applicant has no login")
 
 print("2. Open duties")
 r = post(mgr, "/open-duties", {"client_id": cl, "shift": "24h", "start_date": d(1), "client_rate": "1500", "staff_rate": "1000", "cycle_days": "28", "requirements": "Ryles tube feeding"})
