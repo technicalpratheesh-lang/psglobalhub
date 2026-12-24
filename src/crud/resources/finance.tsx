@@ -1,3 +1,4 @@
+import type { App } from '../../lib/app';
 import { t as tr } from '../../i18n';
 // Finance: day book, cash & bank accounts, salary register, advances & loans.
 import { Ticks } from '../../views/ticks';
@@ -23,11 +24,13 @@ const CUSTOMER_ID = `COALESCE(CASE t.link_type
   WHEN 'staff_bill' THEN (SELECT sb.client_id FROM staff_bills sb WHERE sb.id = t.link_id)
   WHEN 'salary' THEN (SELECT a.client_id FROM salaries sl JOIN assignments a ON a.id = sl.assignment_id WHERE sl.id = t.link_id)
   END, CASE WHEN t.party_type = 'client' THEN t.party_id END)`;
+// the old register number goes with the name wherever staff are listed
+const NAME_OLD = `s.name || COALESCE(' · Old #' || NULLIF(s.legacy_id, ''), '')`;
 const STAFF_NAME = `COALESCE(
-  (SELECT s.name FROM invoices i JOIN assignments a ON a.id = i.assignment_id JOIN staff_members s ON s.id = a.staff_member_id WHERE t.link_type = 'invoice' AND i.id = t.link_id),
-  (SELECT s.name FROM staff_bills sb JOIN staff_members s ON s.id = sb.staff_member_id WHERE t.link_type = 'staff_bill' AND sb.id = t.link_id),
-  (SELECT s.name FROM staff_members s WHERE t.party_type = 'staff' AND s.id = t.party_id),
-  (SELECT GROUP_CONCAT(DISTINCT s.name) FROM assignments a JOIN staff_members s ON s.id = a.staff_member_id
+  (SELECT ${NAME_OLD} FROM invoices i JOIN assignments a ON a.id = i.assignment_id JOIN staff_members s ON s.id = a.staff_member_id WHERE t.link_type = 'invoice' AND i.id = t.link_id),
+  (SELECT ${NAME_OLD} FROM staff_bills sb JOIN staff_members s ON s.id = sb.staff_member_id WHERE t.link_type = 'staff_bill' AND sb.id = t.link_id),
+  (SELECT ${NAME_OLD} FROM staff_members s WHERE t.party_type = 'staff' AND s.id = t.party_id),
+  (SELECT GROUP_CONCAT(DISTINCT ${NAME_OLD}) FROM assignments a JOIN staff_members s ON s.id = a.staff_member_id
      WHERE a.client_id = ${CUSTOMER_ID} AND a.status NOT IN ('cancelled','hold') AND a.start_date <= t.date AND COALESCE(a.end_date, '9999') >= t.date))`;
 
 const two = (a: any, b: any) => <>{a ?? '—'}<div class="text-xs text-slate-500">{b ?? ''}</div></>;
@@ -88,6 +91,12 @@ export const accounts = resource({
   },
 });
 
+/** 📎 opens the receipt / proof on top of the page (public/vendor/docscan.js) */
+const attachment = async (app: App, k: string | null) => {
+  const url = k ? await app.fileUrl(k) : null;
+  return url ? <a class="inline-flex items-center gap-1 whitespace-nowrap text-teal-700 underline" target="_blank" data-preview={/\.pdf$/i.test(k!) ? 'pdf' : 'image'} href={url}>📎 {tr('Preview')}</a> : <>—</>;
+};
+
 const DEPARTMENTS = Object.fromEntries(['Nursing', 'Office staff', 'Accounts', 'Marketing', 'Academy', 'Management'].map((d) => [d, d]));
 
 
@@ -119,7 +128,7 @@ export const transactions = resource({
     F.select('department', 'Department', DEPARTMENTS),
     F.select('batch_id', 'Academy batch (for batch P&L)', Opt.batches),
     F.textarea('description', 'Narration'),
-    F.file('attachment_key', 'Bill / proof'),
+    F.file('attachment_key', 'Bill / proof', { scan: true, help: 'Choose the screenshot or PDF first: the reference number, date and other details are filled in from it.' }),
     F.bool('allow_duplicate', 'This is not a duplicate (override the duplicate check)', { virtual: true }),
     // split payment (new entries only): part of the amount above paid/received another way, e.g. cash + UPI
     ...(row ? [] : [F.section('Split payment (optional) — e.g. part cash + part UPI'),
@@ -137,6 +146,7 @@ export const transactions = resource({
     { key: 'account_name', label: 'Account' },
     { key: 'in', label: 'Receipt', render: (r) => (r.direction === 'in' ? <span class="font-medium text-emerald-700">{inr(r.amount)}</span> : '') },
     { key: 'out', label: 'Payment', render: (r) => (r.direction === 'out' ? <span class="font-medium text-rose-700">{inr(r.amount)}</span> : '') },
+    { key: 'attachment_key', label: 'Attachment', render: (r, app) => attachment(app, r.attachment_key) },
     { key: 'status', label: 'Status', render: (r) => r.status === 'approved' && r.office_checked_at ? <Ticks tx={r} full /> : <span class="inline-flex flex-col gap-1"><Badge v={r.status} />{['draft', 'approved'].includes(r.status) ? <Ticks tx={r} /> : null}</span> },
     { key: 'creator_name', label: 'Entered / edited', render: (r) => <EnteredBy r={r} /> },
   ],
@@ -247,6 +257,7 @@ export const transactions = resource({
 export const salaries = resource({
   slug: 'salaries', table: 'salaries', title: 'Salary register', singular: 'Salary', module: 'payroll', headOffice: true, canCreate: false, hasEntity: false, hasBranch: false, // owner fields stay as generated
   search: ['t.payee_name', 't.legacy_ref'], orderBy: 't.period_end DESC',
+  select: `, (SELECT legacy_id FROM staff_members s WHERE t.payee_type = 'staff' AND s.id = t.payee_id) AS payee_old`,
   fields: () => [
     F.text('payee_name', 'Payee', { readonly: true }),
     F.number('units', 'Days / sessions / hours', { readonly: true }),
@@ -258,7 +269,7 @@ export const salaries = resource({
     F.textarea('breakdown', 'Breakdown / notes'),
   ],
   columns: [
-    { key: 'payee_name', label: 'Payee', render: (r) => two(r.payee_name, label(r.payee_type)) },
+    { key: 'payee_name', label: 'Payee', render: (r) => two(r.payee_name, [label(r.payee_type), r.payee_old ? `Old #${r.payee_old}` : null].filter(Boolean).join(' · ')) },
     { key: 'period', label: 'Period', render: (r) => `${dmy(r.period_start)} – ${dmy(r.period_end)}` },
     { key: 'units', label: 'Worked', render: (r) => `${Number(r.units)} ${r.unit_label}` },
     { key: 'gross', label: 'Gross', render: (r) => inr(r.gross) },
@@ -300,6 +311,7 @@ export const salaries = resource({
 export const advances = resource({
   slug: 'advances', table: 'advances', title: 'Advances & staff loans', singular: 'Advance', module: 'payroll', headOffice: true, canEdit: false,
   search: ['t.payee_name', 't.notes'], orderBy: 't.date DESC',
+  select: `, (SELECT legacy_id FROM staff_members s WHERE t.payee_type = 'staff' AND s.id = t.payee_id) AS payee_old`,
   fields: () => [
     F.select('payee', 'Paid to', async (app) => {
       const s = await Opt.staff(app);
@@ -314,7 +326,7 @@ export const advances = resource({
   ],
   columns: [
     { key: 'date', label: 'Date', render: (r) => dmy(r.date) },
-    { key: 'payee_name', label: 'Payee', render: (r) => two(r.payee_name, label(r.payee_type)) },
+    { key: 'payee_name', label: 'Payee', render: (r) => two(r.payee_name, [label(r.payee_type), r.payee_old ? `Old #${r.payee_old}` : null].filter(Boolean).join(' · ')) },
     { key: 'kind', label: 'Kind', render: (r) => label(r.kind) },
     { key: 'amount', label: 'Amount', render: (r) => inr(r.amount) },
     { key: 'recovered', label: 'Recovered', render: (r) => inr(r.recovered) },

@@ -2065,5 +2065,13 @@ const ML: Record<string, string> = {
   "Management": "മാനേജ്മെന്റ്",
   "Thank you! Your details have been sent to the office.": "നന്ദി! നിങ്ങളുടെ വിവരങ്ങൾ ഓഫീസിൽ ലഭിച്ചു.",
   "This mobile number is already registered with the office. Please contact the office.": "ഈ മൊബൈൽ നമ്പർ ഇതിനകം ഓഫീസിൽ രജിസ്റ്റർ ചെയ്തിട്ടുണ്ട്. ദയവായി ഓഫീസുമായി ബന്ധപ്പെടുക.",
+  "Preview not available.": "പ്രിവ്യൂ ലഭ്യമല്ല.",
+  "Reading the document… the first time takes a little longer.": "രേഖ വായിക്കുന്നു… ആദ്യ തവണ അൽപ്പം കൂടുതൽ സമയമെടുക്കും.",
+  "Filled from the document — please check before saving": "രേഖയിൽ നിന്ന് പൂരിപ്പിച്ചു — സേവ് ചെയ്യുന്നതിന് മുമ്പ് പരിശോധിക്കുക",
+  "The document shows something different from what you typed": "നിങ്ങൾ ടൈപ്പ് ചെയ്തതിൽ നിന്ന് വ്യത്യസ്തമാണ് രേഖയിലുള്ളത്",
+  "No details could be read. Please type them.": "വിവരങ്ങൾ വായിക്കാനായില്ല. ദയവായി ടൈപ്പ് ചെയ്യുക.",
+  "Attachment": "അറ്റാച്ച്മെന്റ്",
+  "Choose the screenshot or PDF first: the reference number, date and other details are filled in from it.": "ആദ്യം സ്ക്രീൻഷോട്ട് അല്ലെങ്കിൽ PDF തിരഞ്ഞെടുക്കുക: റഫറൻസ് നമ്പർ, തീയതി തുടങ്ങിയവ അതിൽ നിന്ന് പൂരിപ്പിക്കും.",
+  "Your duty has not started yet.": "നിങ്ങളുടെ ഡ്യൂട്ടി ഇതുവരെ തുടങ്ങിയിട്ടില്ല.",
 };
 export default ML;

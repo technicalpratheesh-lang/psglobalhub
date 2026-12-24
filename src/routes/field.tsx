@@ -23,6 +23,7 @@ r.get('/field', auth, async (c) => {
   const pending = st?.approval === 'pending';
   const duty = pending ? null : await Field.activeDuty(app, u);
   const todayAtt = duty ? await app.db.first('SELECT * FROM attendances WHERE assignment_id = ? AND date = ?', duty.id, today()) : null;
+  const openAtt = duty ? await Field.openCheckIn(app, duty.id) : null; // may be yesterday's, on a night shift
   const recent = duty ? await app.db.all('SELECT * FROM attendances WHERE assignment_id = ? ORDER BY date DESC LIMIT 7', duty.id) : [];
   const isCoord = ['field_coordinator', 'care_coordinator'].includes(u.role);
   const open = isCoord ? await app.db.first(`SELECT v.*, c.name AS client_name FROM field_visits v LEFT JOIN clients c ON c.id = v.client_id WHERE v.user_id = ? AND v.status = 'open'`, u.id) : null;
@@ -87,9 +88,9 @@ r.get('/field', auth, async (c) => {
           {duty.scope ? <details class="mt-2 text-sm"><summary class="cursor-pointer text-slate-600">{t('Duty scope')}</summary><p class="mt-1 whitespace-pre-line">{duty.scope}</p></details> : null}
           <div class="mt-4 grid grid-cols-2 gap-3">
             <form method="post" action="/field/check-in" class="gps-form">{gps('acc')}
-              <button class="btn btn-p w-full" disabled={!!todayAtt?.check_in_at}>{todayAtt?.check_in_at ? `${t('Checked in')} ${timeIst(todayAtt.check_in_at)}` : t('Check in')}</button></form>
+              <button class="btn btn-p w-full" disabled={!!todayAtt?.check_in_at || duty.start_date > today()}>{todayAtt?.check_in_at ? `${t('Checked in')} ${timeIst(todayAtt.check_in_at)}` : t('Check in')}</button></form>
             <form method="post" action="/field/check-out" class="gps-form">{gps()}
-              <button class="btn btn-g w-full" disabled={!todayAtt?.check_in_at || !!todayAtt?.check_out_at}>{todayAtt?.check_out_at ? `${t('Checked out')} ${timeIst(todayAtt.check_out_at)}` : t('Check out')}</button></form>
+              <button class="btn btn-g w-full" disabled={!openAtt}>{!openAtt && todayAtt?.check_out_at ? `${t('Checked out')} ${timeIst(todayAtt.check_out_at)}` : t('Check out')}</button></form>
           </div>
           {!reportedToday ? <a href={`/care/start?client_id=${duty.client_id}&tab=1`} class="mt-3 flex items-center gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900"><i data-lucide="clipboard-plus" class="h-5 w-5 shrink-0"></i><span>{t('No visit report for today yet. Tap to record BP, sugar and care given.')}<span class="block text-xs">ഇന്നത്തെ വിസിറ്റ് റിപ്പോർട്ട് ഇതുവരെ നൽകിയിട്ടില്ല.</span></span></a> : null}
           <div class="mt-3 grid grid-cols-2 gap-3">

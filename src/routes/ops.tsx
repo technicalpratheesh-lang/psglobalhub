@@ -240,7 +240,7 @@ r.get('/attendance-board', need('care'), async (c) => {
   for (const e of app.access.entities) await autoPresent(app, { entityId: e.id });
   const s = app.access.scope('a');
   const rows = await app.db.all(
-    `SELECT a.*, c.name AS client_name, st.name AS staff_name, st.phone AS staff_phone, b.name AS branch_name, x.id AS att_id, x.status AS att_status, x.notes AS att_notes, x.check_in_at, x.check_out_at, x.check_in_distance, x.geo_flag, x.office_verified
+    `SELECT a.*, c.name AS client_name, st.name AS staff_name, st.phone AS staff_phone, st.legacy_id AS staff_old, b.name AS branch_name, x.id AS att_id, x.status AS att_status, x.notes AS att_notes, x.check_in_at, x.check_out_at, x.check_in_distance, x.geo_flag, x.office_verified
      FROM assignments a JOIN clients c ON c.id = a.client_id JOIN staff_members st ON st.id = a.staff_member_id LEFT JOIN branches b ON b.id = a.branch_id
      LEFT JOIN attendances x ON x.assignment_id = a.id AND x.date = ?
      WHERE a.status = 'active' AND a.start_date <= ? AND ${s.sql} ORDER BY a.branch_id, st.name`, date, date, ...s.params,
@@ -259,7 +259,7 @@ r.get('/attendance-board', need('care'), async (c) => {
           <tbody>
             {rows.map((d) => (
               <tr class={!d.att_id ? 'bg-amber-50/40' : ''}>
-                <td>{d.branch_name}</td><td>{d.staff_name}<div class="text-xs text-slate-500">{d.staff_phone}</div></td>
+                <td>{d.branch_name}</td><td>{d.staff_name}<div class="text-xs text-slate-500">{[d.staff_old ? `Old #${d.staff_old}` : null, d.staff_phone].filter(Boolean).join(' · ')}</div></td>
                 <td><a class="text-teal-700" href={`/m/duties/${d.id}`}>{d.client_name}</a></td><td>{label(d.shift)}</td>
                 <td>{d.check_in_at ? timeIst(d.check_in_at) : '—'}{d.check_out_at ? ` → ${timeIst(d.check_out_at)}` : ''}</td>
                 <td class={d.geo_flag ? 'font-medium text-rose-600' : ''}>{d.check_in_distance != null ? `${d.check_in_distance} m` : '—'}</td>
@@ -367,7 +367,9 @@ r.get('/transactions/:id/print', need('finance', 'finance.entry'), async (c) => 
   const app = c.get('app');
   const t = await get(c, 'transactions', c.req.param('id'));
   if (t.direction === 'in') return c.redirect(`/transactions/${t.id}/receipt`);
-  return c.html(voucherHtml(await voucherData(app, t), actionBar({ back: `/m/transactions/${t.id}` })));
+  const proof = await app.fileUrl(t.attachment_key);
+  const extra = proof ? `<a class="g" target="_blank" href="${proof}" data-preview="${/\.pdf$/i.test(t.attachment_key) ? 'pdf' : 'image'}">📎 Attached proof</a><script defer src="/vendor/docscan.js"></script>` : '';
+  return c.html(voucherHtml(await voucherData(app, t), actionBar({ back: `/m/transactions/${t.id}`, extra })));
 });
 
 export default r;

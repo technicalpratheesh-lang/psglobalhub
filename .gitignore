@@ -4,3 +4,4 @@ node_modules/
 public/vendor/app.css
 
 __pycache__/
+public/vendor/ocr/

@@ -156,7 +156,7 @@ r.get('/bills/:id{[0-9]+}', auth, async (c) => {
           <div class="font-semibold">{t('Customer paid?')} · പണം ലഭിച്ചോ?</div>
           <div class="grid grid-cols-2 gap-2">{[['cash', 'Cash'], ['upi', 'UPI / GPay']].map(([k, l]) => <label class="flex items-center gap-2 rounded-lg border border-slate-200 p-2.5 text-sm"><input type="radio" name="mode" value={k} required /> {t(l)}</label>)}</div>
           <input name="reference" maxlength={60} class="inp" placeholder={t('UPI reference / transaction ID (for UPI)')} />
-          <label class="block text-sm">{t('Payment screenshot (optional)')}<input type="file" name="proof" accept="image/*,application/pdf" class="inp mt-1" /></label>
+          <label class="block text-sm">{t('Payment screenshot (optional)')}<input type="file" name="proof" data-scan="1" accept="image/*,application/pdf" class="inp mt-1" /></label>
           <button class="btn btn-p w-full">{t('Mark as paid — office will verify')}</button>
         </form>) : null}
       {b.status === 'reported' ? <div class="card p-4 text-sm">{t('Paid by')} <b>{label(b.pay_mode)}</b>{b.pay_reference ? ` · ${b.pay_reference}` : ''}. {t('The office will check the money arrived.')}</div> : null}
@@ -292,7 +292,7 @@ r.get('/staff-bills/:id{[0-9]+}', need('finance', 'care'), async (c) => {
       </Card>
       <Card title="Payment">
         <div class="space-y-3 px-4 pb-4 text-sm">
-          {b.pay_mode ? <div>{t('Staff reports')}: <b>{label(b.pay_mode)}</b>{b.pay_reference ? ` · ${b.pay_reference}` : ''} · {dmy(b.reported_at, true)}{proof ? <> · <a class="text-teal-700 underline" target="_blank" href={proof}>{t('screenshot')}</a></> : null}</div> : <div class="text-slate-500">{t('Staff have not reported a payment yet.')}</div>}
+          {b.pay_mode ? <div>{t('Staff reports')}: <b>{label(b.pay_mode)}</b>{b.pay_reference ? ` · ${b.pay_reference}` : ''} · {dmy(b.reported_at, true)}{proof ? <> · <a class="text-teal-700 underline" target="_blank" data-preview={/\.pdf$/i.test(b.pay_proof_key) ? 'pdf' : 'image'} href={proof}>{t('screenshot')}</a></> : null}</div> : <div class="text-slate-500">{t('Staff have not reported a payment yet.')}</div>}
           {b.office_note ? <div class="text-amber-700">{b.office_note}</div> : null}
           {b.status === 'verified' ? <div class="rounded-lg bg-emerald-50 p-3 text-emerald-800">{t('Verified by')} {b.verifier} · {dmy(b.verified_at, true)} · {t('receipt')} <a class="underline" href={`/m/transactions/${b.transaction_id}`}>{b.voucher_no}</a> ({label(b.tx_status)})</div> : null}
           {['unpaid', 'reported'].includes(b.status) && app.can('finance') ? (

@@ -1,8 +1,8 @@
 """Error & warning log, removing test logins, day book filters. Fictitious data.
 Usage (fresh demo database): DEV_STATE=../devstate python3 tests/issues_testusers_test.py"""
-import os, sys, time
+import sqlite3, os, sys, time
 sys.path.insert(0, os.path.dirname(__file__))
-from flows_lib import BASE, H, one, q, val, ok, login, post, today, summary  # noqa: E402
+from flows_lib import DBF, BASE, H, one, q, val, ok, login, post, today, summary  # noqa: E402
 import requests
 
 own = login("owner@demo.test", "OwnerPass@123")
@@ -80,4 +80,20 @@ post(own, f"/transactions/{tx['id']}/approve")
 ok("MD / final approval done" in own.get(BASE + f"/transactions/{tx['id']}/print").text, "approval shows once given")
 p = mgr.get(BASE + f"/m/staff/{st['id']}").text
 ok("Payments to this staff member" in p and tx["voucher_no"] in p, "the staff profile lists it with the total")
+print("6. Attachments, old staff numbers and business colours")
+con = sqlite3.connect(DBF); con.execute("UPDATE staff_members SET legacy_id='1042' WHERE id=?", (st["id"],)); con.commit(); con.close()
+f = mgr.get(BASE + "/m/transactions/new").text
+ok('data-scan="1"' in f and "/vendor/docscan.js" in f, "the proof box reads details from the chosen file")
+ok(all(mgr.get(BASE + "/vendor/ocr/" + n).status_code == 200 for n in ("tesseract.min.js", "pdf.min.mjs", "eng.traineddata.gz")), "the reader is served by the app itself")
+post(mgr, "/m/transactions", {**adv, "reference": "DEMOATT1", "amount": "101", "allow_duplicate": "1"}, files={"attachment_key": ("proof.png", b"\x89PNG\r\n\x1a\n" + b"0" * 200, "image/png")})
+ok('data-preview="image"' in book(mgr, ""), "the day book has a Preview link for the attachment")
+ok("Old #1042" in book(mgr, ""), "old staff number in the day book table")
+v = mgr.get(BASE + f"/transactions/{tx['id']}/print").text
+ok('class="who"' in v and "Old #1042" in v, "staff name highlighted with the old number")
+dcs = val("SELECT id FROM entities WHERE code='DCS'")
+con = sqlite3.connect(DBF)
+con.execute("UPDATE transactions SET entity_id=?, branch_id=(SELECT id FROM branches WHERE entity_id=? LIMIT 1) WHERE reference='DEMOATT1'", (dcs, dcs)); con.commit(); con.close()
+own.cookies.set("ch_ws", str(dcs))
+r = own.get(BASE + f"/transactions/{val('SELECT id FROM transactions WHERE reference=?', 'DEMOATT1')}/print")
+ok(r.status_code == 200 and "#c46200" in r.text and "#24476b" not in r.text and "#b8c4d6" not in r.text, "DearCare Services voucher uses orange, no blue")
 summary()
