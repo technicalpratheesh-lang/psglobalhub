@@ -113,4 +113,39 @@ post(n, f"/punch?d={a}", {**at((11.3500, 75.8500)), "mode": "field"})
 db("UPDATE assignments SET status = 'completed' WHERE id = ?", a)
 ok("This duty has ended" in get(n, f"/punch?d={a}").text, "the link stops when the duty ends")
 
+print("7. Monthly attendance report (24-hour duty nurses left out)")
+db("UPDATE assignments SET status = 'active' WHERE id = ?", a)
+month = T[:7]
+s24 = loc_id(post(mgr, "/m/staff", {"branch_id": 1, "name": "Livein Only Nurse", "phone": "9000077099", "employment": "temporary", "status": "available", "verification": "verified", "daily_rate": "800", "gender": "female"}))
+cl3 = val("SELECT id FROM clients WHERE entity_id = 1 AND status = 'active' AND id NOT IN (?, ?) ORDER BY id DESC LIMIT 1", cl, cl2)
+post(mgr, "/m/duties", {"position": "Live in", "branch_id": 1, "client_id": cl3, "staff_member_id": s24, "shift": "24h", "start_date": T, "cycle_days": "28", "client_rate": "1000", "staff_rate": "700", "status": "active", "auto_renew": "1", "billing_mode": "per_day"})
+db("UPDATE punches SET in_at = datetime(in_at, '-8 hours') WHERE out_at IS NOT NULL")
+p = get(mgr, "/attendance-report").text
+ok("Demo Reception" in p and "Shift Lock Nurse" in p, "office staff and shift nurses are listed")
+ok("Livein Only Nurse" not in p, "a 24-hour duty nurse is not")
+ok(get(rec, "/attendance-report").status_code == 403, "for managers only")
+uid = val("SELECT id FROM users WHERE email = 'reception@demo.test'")
+one_page = get(mgr, f"/attendance-report?month={month}&person=u{uid}").text
+ok("Kozhikode office" in one_page and "8h 0" in one_page, "one person's days with place and hours")
+r = get(mgr, f"/attendance-report?month={month}&download=summary")
+line = next((x for x in r.text.splitlines() if x.startswith("Demo Reception")), "")
+ok("text/csv" in r.headers["content-type"] and line.split(",")[3] == "1", "summary download: days present")
+r = get(mgr, f"/attendance-report?month={month}&download=daily")
+ok("Kozhikode office" in r.text and "Livein Only Nurse" not in r.text, "daily in / out download")
+ok("Shift Lock Nurse" not in get(mgr, "/attendance-report?who=office").text.split("<tbody>")[-1], "filter by office staff")
+ok(get(mgr, "/attendance-report?month=2026-13").status_code == 200, "a bad month falls back to this month")
+
+print("8. Attendance on each profile, and on the person's own screens")
+sid = val("SELECT id FROM staff_members WHERE phone = '9000077088'")
+p = get(mgr, f"/m/staff/{sid}").text
+ok('id="attendance"' in p and "No check-out" in p, "on the shift nurse's staff profile")
+sid24 = val("SELECT id FROM staff_members WHERE phone = '9000077099'")
+ok('id="attendance"' not in get(mgr, f"/m/staff/{sid24}").text, "not on a 24-hour duty nurse's profile")
+ok('id="attendance"' in get(own, f"/m/users/{uid}").text and "Kozhikode office" in get(own, f"/m/users/{uid}").text, "on an office login's page")
+ok("Kozhikode office" in get(rec, "/punch").text and 'id="attendance"' in get(rec, "/punch").text, "office staff see their own month")
+for path in ("/me", "/me/work", "/punch"):
+    ok('id="attendance"' in get(n, path).text, f"the nurse sees their own on {path}")
+ok("am=" in get(n, "/me/work").text, "can go back to earlier months")
+ok("Nothing marked yet" in get(n, "/me/work?am=2025-01").text, "an earlier month opens")
+
 summary()

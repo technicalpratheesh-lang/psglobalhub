@@ -1,4 +1,5 @@
 // Care operations: enquiries, clients, staff, duties, invoices, reviews.
+import { attendanceCard } from '../../views/attcard';
 import { EnteredBy, lastEdit, DutyReceipts } from '../../views/enteredby';
 import { dutySubjects } from '../../services/timeline';
 import { StaffBusinessesCard } from '../../routes/multibiz';
@@ -296,6 +297,7 @@ export const staff = resource({
     const photo = await app.fileUrl(r.photo_key);
     const tone: Record<string, string> = { present: 'bg-emerald-100 text-emerald-800', half_day: 'bg-amber-100 text-amber-800', absent: 'bg-rose-100 text-rose-800', leave: 'bg-slate-200', replacement: 'bg-sky-100' };
     const docsCard = await StaffDocs({ app, staff: r });
+    const checkins = await attendanceCard(app, { userId: r.user_id, staffId: r.id, office: r.staff_type === 'internal', entities: app.access.entityIds() });
     const [asm, inc, repl] = await Promise.all([
       app.db.all<any>('SELECT a.*, u.name AS by_name FROM staff_assessments a LEFT JOIN users u ON u.id = a.user_id WHERE a.staff_member_id = ? ORDER BY a.assessed_on DESC LIMIT 6', r.id),
       app.db.all<any>('SELECT * FROM incentives WHERE staff_member_id = ? ORDER BY id DESC LIMIT 6', r.id),
@@ -309,6 +311,7 @@ export const staff = resource({
         <Completeness type="staff" row={r} />
         {await StaffBusinessesCard({ app, staff: r })}
         {docsCard}
+        {checkins}
         {duties.some((d) => d.status === 'active') ? <LeaveRange action={`/staff/${r.id}/leave-range`} note={tt('Marks the days on every running duty of this staff member (planned leave up to 60 days ahead).')} /> : null}
         <div class="grid gap-3 sm:grid-cols-4">
           <div class="card p-4"><div class="text-xs text-slate-500">Days worked (45 days)</div><div class="text-2xl font-semibold">{worked}</div></div>
