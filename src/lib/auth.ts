@@ -34,9 +34,9 @@ export async function verifyPassword(password: string, stored: string): Promise<
 
 export type Session = { id: string; user_id: number; scope_entity_id: number | null; scope_branch_id: number | null };
 
-export async function startSession(c: Context, db: Db, userId: number, remember: boolean) {
+export async function startSession(c: Context, db: Db, userId: number, remember: boolean, days = 30) {
   const token = randomToken();
-  const hours = remember ? 24 * 30 : 12;
+  const hours = remember ? 24 * days : 12;
   const expires = new Date(Date.now() + hours * 3600_000);
   await db.insert('sessions', {
     id: await sha256(token), user_id: userId, ip: c.req.header('cf-connecting-ip') ?? null,

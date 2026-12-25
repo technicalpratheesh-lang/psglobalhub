@@ -127,6 +127,7 @@ ok(pw is not None, "app login created for the nurse")
 nurse = login("9000077009", pw.group(1))
 att = lambda day: one("SELECT * FROM attendances WHERE assignment_id=? AND date=?", a9, day)
 here = {"lat": "11.2590", "lng": "75.7805", "accuracy": "10"}
+con = sqlite3.connect(DBF); con.execute("UPDATE clients SET lat=11.2590, lng=75.7805 WHERE id=?", (cl,)); con.commit(); con.close()  # shift check-in is locked to the home
 post(nurse, "/field/check-out", here)
 ok(att(T)["check_out_at"] is None, "no check-out without a check-in, even though the day is marked present")
 con = sqlite3.connect(DBF)

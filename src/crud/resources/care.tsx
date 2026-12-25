@@ -512,6 +512,7 @@ export const duties = resource({
       a.push({ label: 'Find replacement', href: `/match?duty_id=${r.id}`, style: 'p' });
       a.push({ label: 'Replace staff', href: `/m/duties/new?${carry}` });
       if (!String(r.stop_reason ?? '').startsWith('Break:')) a.push({ label: 'Family care break…', href: '#pause' });
+      if (r.shift !== '24h') a.push({ label: 'Attendance link', href: `/attendance-points/duty/${r.id}` });
       a.push({ label: 'End duty…', href: '#end', style: 'd' });
     }
     a.push({ label: 'Add review', href: `/m/reviews/new?client_id=${r.client_id}&staff_member_id=${r.staff_member_id}&assignment_id=${r.id}` });

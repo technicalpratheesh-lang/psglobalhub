@@ -120,6 +120,7 @@ export async function removeTestUsers(app: App) {
     `DELETE FROM faculties WHERE user_id IN ${inUsers} AND id NOT IN (SELECT lead_faculty_id FROM batches WHERE lead_faculty_id IS NOT NULL)`,
     `UPDATE faculties SET status = 'inactive', user_id = NULL WHERE user_id IN ${inUsers}`,
     `DELETE FROM location_pings WHERE user_id IN ${inUsers}`,
+    `DELETE FROM punches WHERE user_id IN ${inUsers}`,
     `DELETE FROM sessions WHERE user_id IN ${inUsers}`,
     `DELETE FROM branch_user WHERE user_id IN ${inUsers}`,
   ];

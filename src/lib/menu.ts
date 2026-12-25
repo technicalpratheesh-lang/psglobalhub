@@ -22,6 +22,8 @@ export const MENU: MenuSection[] = [
     { key: 'group', href: '/group', icon: 'layout-grid', label: 'All three — side by side', can: (a) => a.isOwner && a.allEntities.length > 1, fixed: true },
     { key: 'live', href: '/live', icon: 'map-pinned', label: 'Live tracking', can: (a) => a.can('live'), kinds: care },
     { key: 'alerts', href: '/alerts', icon: 'bell', label: 'Alerts', fixed: true },
+    { key: 'punch', href: '/punch', icon: 'map-pin', label: 'Mark my attendance' },
+    { key: 'attendance_points', href: '/attendance-points', icon: 'locate-fixed', label: 'QR & location attendance', can: (a) => a.can('payroll') || a.can('staff.approve') },
   ] },
   { title: 'Care operations', items: [
     { key: 'enquiries', href: '/m/enquiries', icon: 'inbox', label: 'Enquiries', can: (a) => a.can('care') || a.can('reception'), kinds: care },
