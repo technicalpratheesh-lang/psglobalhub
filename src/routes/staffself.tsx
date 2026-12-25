@@ -1,6 +1,7 @@
 // Staff self-service (checklist part 2 §2): my duties & attendance, my pay (slips, totals, advances, next salary date),
 // my reviews & rating, availability, duty offers, staff agreement / joining confirmation. Only the signed-in staff
 // member's own records are ever read here (every query is keyed on their staff id).
+import { attendanceCard } from '../views/attcard';
 import { router, auth, form, notFound } from './_shared';
 import { mobile } from '../lib/render';
 import { UserError } from '../lib/app';
@@ -40,6 +41,7 @@ r.get('/me/work', auth, async (c) => {
           <div><div class={`text-lg font-bold ${cls}`}>{n}</div><div class="text-[11px] text-slate-500">{t(l as string)}</div></div>)}
       </div></div>
   );
+  const checkins = await attendanceCard(app, { userId: app.user!.id, staffId: st.id, office: st.staff_type === 'internal' });
   return mobile(app, t('My duties'), (
     <>
       {offers.map((o) => (
@@ -56,6 +58,7 @@ r.get('/me/work', auth, async (c) => {
         <div class="font-semibold">{t('Attendance')} · ഹാജർ</div>
         <Month ym={m0.slice(0, 7)} title={t('This month')} /><Month ym={p0.slice(0, 7)} title={t('Last month')} />
       </div>
+      {checkins}
       <div class="card p-4">
         <div class="font-semibold">{t('My duties')} · എന്റെ ഡ്യൂട്ടികൾ</div>
         {duties.length ? duties.map((d) => <div class="flex items-start justify-between border-b border-slate-100 py-2 text-sm last:border-0">

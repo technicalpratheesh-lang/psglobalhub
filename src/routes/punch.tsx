@@ -10,15 +10,14 @@ import { Badge } from '../views/ui';
 import { brandOf } from '../views/docs';
 import { myStaff } from '../services/staffapp';
 import * as Punch from '../services/punch';
+import { cell, hm, minutesBetween, monthReport, type Person, isOfficeRole } from '../services/attreport';
+import { attendanceCard } from '../views/attcard';
+import { csv } from '../services/exports';
 import { t } from '../i18n';
 
 const r = router();
 
-const hours = (a: string, b: string | null) => {
-  if (!b) return '';
-  const m = Math.max(0, Math.round((Date.parse(b.replace(' ', 'T') + 'Z') - Date.parse(a.replace(' ', 'T') + 'Z')) / 60000));
-  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
-};
+const hours = (x: string, y: string | null) => (y ? hm(minutesBetween(x, y)) : '');
 
 /** The duty behind a nurse's own attendance link (/punch?d=…): it stays the same for as long as the duty runs */
 const dutyOf = (app: App, id: number) => app.db.first<any>(
@@ -63,9 +62,9 @@ r.get('/punch', async (c) => {
   const b = c.req.query('b'), d = c.req.query('d');
   const duty = await ownLink(app, d);
   const { entity, staff } = await business(app, b);
-  const [open, recent] = await Promise.all([
+  const [open, mineCard] = await Promise.all([
     Punch.openPunch(app, app.user.id),
-    app.db.all<any>('SELECT * FROM punches WHERE user_id = ? ORDER BY id DESC LIMIT 10', app.user.id),
+    attendanceCard(app, { userId: app.user.id, staffId: staff?.id, office: isOfficeRole(app.user.role) }),
   ]);
   const nurse = !!duty || Punch.isNurse(app.user, staff);
   const ended = duty && duty.status !== 'active' && !open;
@@ -93,15 +92,7 @@ r.get('/punch', async (c) => {
           <Button mode="office" text={t('Check in at office')} sub="ഓഫീസിൽ ചെക്ക് ഇൻ" />
           {b ? null : <Button mode="field" text={t('Field duty: check in at customer home')} sub="ഫീൽഡ് ഡ്യൂട്ടി" main={false} />}
         </>}
-      <div class="card p-4">
-        <div class="mb-1 font-semibold">{t('My attendance')}</div>
-        {recent.length ? recent.map((p) => (
-          <div class="border-b border-slate-100 py-2 text-sm last:border-0">
-            <div class="flex justify-between gap-2"><span>{dmy(p.date)}</span><span class="whitespace-nowrap font-medium">{timeIst(p.in_at)} → {p.out_at ? timeIst(p.out_at) : '—'}</span></div>
-            <div class="flex justify-between gap-2 text-xs text-slate-500"><span>{p.place}</span><span>{hours(p.in_at, p.out_at)}</span></div>
-          </div>
-        )) : <p class="py-2 text-sm text-slate-500">{t('Nothing marked yet.')}</p>}
-      </div>
+      {mineCard}
     </>
   ), GPS_JS({ getting: t('Getting GPS…'), req: t('Location is required. Turn on GPS and allow location.') }));
 });
@@ -151,6 +142,7 @@ r.get('/attendance-points', auth, async (c) => {
     <>
       <div class="mb-4"><h1 class="text-xl font-semibold">{t('QR & location attendance')}</h1>
         <p class="text-sm text-slate-500">{t('Staff open the link or scan the QR, sign in once, and tap Check in. It works only within {m} m of the office, or of the customer home for nurses and field duty.', { m: Punch.LOCK_M })}</p></div>
+      <a class="btn btn-g mb-4" href="/attendance-report">{t('Monthly attendance report')}</a>
       <div class="grid gap-4 lg:grid-cols-2">
         {offices.map((o) => (
           <div class="card p-4">
@@ -280,6 +272,82 @@ r.post('/attendance-points/:id{[0-9]+}/location', auth, async (c) => {
   if (!at) throw new UserError('That is not a location. Tap My location, or paste "11.2588, 75.7804" or a Google Maps link.');
   await app.patch('branches', b.id, { lat: at.lat, lng: at.lng });
   return app.back({ ok: 'Office location saved.' }, '/attendance-points');
+});
+
+/* ============================ monthly report: everyone except 24-hour live-in nurses ============================ */
+r.get('/attendance-report', auth, async (c) => {
+  const app = c.get('app');
+  officeOnly(app);
+  const want = c.req.query('month') ?? '';
+  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(want) && want <= today().slice(0, 7) ? want : today().slice(0, 7);
+  const who = c.req.query('who') === 'office' || c.req.query('who') === 'nurse' ? (c.req.query('who') as 'office' | 'nurse') : '';
+  const rep = await monthReport(app, month);
+  const people = rep.people.filter((x) => !who || x.group === who);
+  const one = people.find((x) => x.key === c.req.query('person'));
+  const entity = app.access.workspace?.name ?? '';
+  const group = (x: Person) => (x.group === 'office' ? 'Office / field staff' : 'Shift nurse');
+
+  const download = c.req.query('download');
+  if (download === 'summary' || download === 'daily') {
+    const rows = download === 'summary'
+      ? [['Name', 'Type', 'Role / staff code', 'Days present', 'Total hours', 'Days without check-out'],
+        ...people.map((x) => [x.name, group(x), x.detail, x.present, (x.minutes / 60).toFixed(2), x.missedOut])]
+      : [['Date', 'Name', 'Type', 'Place', 'In', 'Out', 'Hours', 'Distance (m)', 'Office mark'],
+        ...(one ? [one] : people).flatMap((x) => [...x.days.values()].sort((m, n) => m.date.localeCompare(n.date)).flatMap((d) => d.ins.length
+          ? d.ins.map((i) => [dmy(d.date), x.name, group(x), i.place, timeIst(i.in_at), i.out_at ? timeIst(i.out_at) : '', i.out_at ? (minutesBetween(i.in_at, i.out_at) / 60).toFixed(2) : '', i.in_distance ?? '', d.mark ? label(d.mark) : ''])
+          : [[dmy(d.date), x.name, group(x), '', '', '', '', '', d.mark ? label(d.mark) : '']]))];
+    return new Response(csv(rows), { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="attendance-${download}-${month}.csv"` } });
+  }
+
+  const q = (extra: Record<string, string> = {}) => '/attendance-report?' + new URLSearchParams({ month, ...(who ? { who } : {}), ...extra }).toString();
+  return page(app, t('Attendance report'), (
+    <>
+      <div class="mb-4 flex flex-wrap items-end gap-3">
+        <div><h1 class="text-xl font-semibold">{t('Attendance report')}</h1>
+          <p class="text-sm text-slate-500">{entity} · {t('Office staff, shift nurses and field duty. 24-hour duty nurses are not included.')}</p></div>
+        <form class="ml-auto flex flex-wrap gap-2">
+          <input type="month" name="month" value={month} max={today().slice(0, 7)} class="inp !w-auto" onchange="this.form.submit()" />
+          <select name="who" class="inp !w-auto" onchange="this.form.submit()"><option value="">{t('Everyone')}</option><option value="office" selected={who === 'office'}>{t('Office / field staff')}</option><option value="nurse" selected={who === 'nurse'}>{t('Shift nurses')}</option></select>
+        </form>
+      </div>
+      <div class="mb-3 flex flex-wrap gap-2">
+        <a class="btn btn-p" href={q({ download: 'summary' })}>{t('Download summary (Excel)')}</a>
+        <a class="btn btn-g" href={q({ download: 'daily' })}>{t('Download daily in / out (Excel)')}</a>
+        <a class="btn btn-g" href="/attendance-points">{t('QR & location attendance')}</a>
+      </div>
+
+      {one ? (
+        <div class="card mb-4 overflow-x-auto" id="person">
+          <div class="flex flex-wrap items-center gap-3 p-4"><b>{one.name}</b><span class="text-sm text-slate-500">{one.detail}</span>
+            <a class="btn btn-g ml-auto !py-1 text-xs" href={q({ person: one.key, download: 'daily' })}>{t('Download')}</a><a class="text-sm text-teal-700" href={q()}>{t('Close')}</a></div>
+          <table class="tbl w-full"><thead><tr><th>{t('Date')}</th><th>{t('Place')}</th><th>{t('In time')}</th><th>{t('Out time')}</th><th>{t('Hours')}</th><th>{t('Distance')}</th></tr></thead><tbody>
+            {[...one.days.values()].sort((x, y) => x.date.localeCompare(y.date)).flatMap((d) => d.ins.length
+              ? d.ins.map((i) => <tr><td>{dmy(d.date)}</td><td>{i.place}</td><td>{timeIst(i.in_at)}</td><td>{i.out_at ? timeIst(i.out_at) : '—'}</td><td>{hours(i.in_at, i.out_at) || '—'}</td><td>{i.in_distance != null ? `${i.in_distance} m` : '—'}</td></tr>)
+              : [<tr><td>{dmy(d.date)}</td><td colspan={5}><Badge v={d.mark ?? ''} /> <span class="text-xs text-slate-500">{t('marked by the office')}</span></td></tr>])}
+            {one.days.size ? null : <tr><td colspan={6} class="text-slate-500">{t('Nothing marked yet.')}</td></tr>}
+          </tbody></table>
+        </div>
+      ) : null}
+
+      <div class="card overflow-x-auto">
+        <table class="tbl w-full text-center" data-no-cards>
+          <thead><tr><th class="sticky left-0 bg-white text-left">{t('Staff')}</th><th>{t('Days')}</th><th>{t('Hours')}</th>
+            {rep.days.map((d) => <th class="!px-1" style={new Date(d + 'T00:00:00Z').getUTCDay() === 0 ? 'color:#e11d48' : undefined}>{Number(d.slice(8))}</th>)}</tr></thead>
+          <tbody>
+            {people.map((x) => (
+              <tr>
+                <td class="sticky left-0 whitespace-nowrap bg-white text-left"><a class="font-medium text-teal-700" href={q({ person: x.key }) + '#person'}>{x.name}</a><div class="text-xs text-slate-500">{x.detail}</div></td>
+                <td class="font-semibold">{x.present}</td><td class="whitespace-nowrap">{x.minutes ? hm(x.minutes) : '—'}</td>
+                {rep.days.map((d) => { const v = cell(x.days.get(d)); return <td class="!px-1 text-xs" style={v.tone || undefined}>{v.text}</td>; })}
+              </tr>
+            ))}
+            {people.length ? null : <tr><td colspan={rep.days.length + 3} class="text-slate-500">{t('Nothing marked yet.')}</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      <p class="mt-2 text-xs text-slate-500">{t('A number is the hours worked. in = still at work. ! = no check-out. P, ½, A, L = marked by the office.')}</p>
+    </>
+  ));
 });
 
 export default r;

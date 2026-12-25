@@ -1,4 +1,5 @@
 // Staff app pages: open duties (nurses), daily work entry (internal staff), my profile & documents, my reports.
+import { attendanceCard } from '../views/attcard';
 import { raw } from 'hono/html';
 import { router, auth, form } from './_shared';
 import { mobile } from '../lib/render';
@@ -155,6 +156,7 @@ r.get('/me', auth, async (c) => {
     <label class="block text-sm font-medium">{t(en)}<span class="block text-xs font-normal text-slate-500">{ml}</span>
       {type === 'textarea' ? <textarea name={n} rows={2} maxlength={600} class="inp mt-1">{v ?? ''}</textarea> : <input type={type} name={n} value={v ?? ''} maxlength={200} class="inp mt-1" />}</label>
   );
+  const attendance = await attendanceCard(app, { userId: app.user!.id, staffId: st.id, office: st.staff_type === 'internal' });
   return mobile(app, t('My profile'), (
     <>
       <div class="card flex items-center gap-3 p-4">
@@ -171,6 +173,7 @@ r.get('/me', auth, async (c) => {
           <div class="flex-1"><div class="font-semibold">{t('Availability')} · ലഭ്യത</div><div class="text-sm text-slate-500">{st.status === 'leave' ? t('You are on leave — no duties are offered.') : t('You are available for new duties.')}</div></div>
           <button name="status" value={st.status === 'leave' ? 'available' : 'leave'} class={`btn ${st.status === 'leave' ? 'btn-p' : 'btn-g'}`}>{st.status === 'leave' ? t('I am available') : t('Mark me on leave')}</button>
         </form>) : st.status === 'on_duty' ? <div class="card p-4 text-sm"><b>{t('Availability')}:</b> {t('On duty')}</div> : null}
+      {attendance}
       <form method="post" action="/me" class="card space-y-3 p-4">
         <div class="font-semibold">{t('My details')} · എന്റെ വിവരങ്ങൾ</div>
         <div class="text-sm text-slate-500">{t('Mobile')}: {st.phone} · {t('ID')}: {st.id_proof_type ? label(st.id_proof_type) : '—'} {st.id_proof_last4 ? `••••${st.id_proof_last4}` : ''}</div>

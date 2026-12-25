@@ -2096,5 +2096,18 @@ const ML: Record<string, string> = {
   "Location is required. Turn on GPS and allow location.": "ലൊക്കേഷൻ ആവശ്യമാണ്. GPS ഓണാക്കി ലൊക്കേഷൻ അനുവദിക്കുക.",
   "This duty has ended. Ask the office for your new link.": "ഈ ഡ്യൂട്ടി അവസാനിച്ചു. പുതിയ ലിങ്കിനായി ഓഫീസിനോട് ചോദിക്കുക.",
   "Attendance link": "ഹാജർ ലിങ്ക്",
+  "Attendance report": "ഹാജർ റിപ്പോർട്ട്",
+  "Monthly attendance report": "പ്രതിമാസ ഹാജർ റിപ്പോർട്ട്",
+  "Office staff, shift nurses and field duty. 24-hour duty nurses are not included.": "ഓഫീസ് സ്റ്റാഫ്, ഷിഫ്റ്റ് നഴ്‌സുമാർ, ഫീൽഡ് ഡ്യൂട്ടി. 24 മണിക്കൂർ ഡ്യൂട്ടി നഴ്‌സുമാർ ഉൾപ്പെടുന്നില്ല.",
+  "Everyone": "എല്ലാവരും",
+  "Office / field staff": "ഓഫീസ് / ഫീൽഡ് സ്റ്റാഫ്",
+  "Shift nurses": "ഷിഫ്റ്റ് നഴ്‌സുമാർ",
+  "Download summary (Excel)": "ചുരുക്കം ഡൗൺലോഡ് (Excel)",
+  "Download daily in / out (Excel)": "ദിവസേനയുള്ള ഇൻ / ഔട്ട് ഡൗൺലോഡ് (Excel)",
+  "marked by the office": "ഓഫീസ് രേഖപ്പെടുത്തിയത്",
+  "A number is the hours worked. in = still at work. ! = no check-out. P, ½, A, L = marked by the office.": "സംഖ്യ ജോലി ചെയ്ത മണിക്കൂർ. in = ഇപ്പോഴും ജോലിയിൽ. ! = ചെക്ക് ഔട്ട് ഇല്ല. P, ½, A, L = ഓഫീസ് രേഖപ്പെടുത്തിയത്.",
+  "Previous month": "കഴിഞ്ഞ മാസം",
+  "Next month": "അടുത്ത മാസം",
+  "No check-out": "ചെക്ക് ഔട്ട് ഇല്ല",
 };
 export default ML;

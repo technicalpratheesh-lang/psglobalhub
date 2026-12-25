@@ -2096,5 +2096,18 @@ const TA: Record<string, string> = {
   "Location is required. Turn on GPS and allow location.": "இருப்பிடம் தேவை. GPS-ஐ இயக்கி அனுமதிக்கவும்.",
   "This duty has ended. Ask the office for your new link.": "இந்தப் பணி முடிந்துவிட்டது. புதிய இணைப்பை அலுவலகத்தில் கேளுங்கள்.",
   "Attendance link": "வருகை இணைப்பு",
+  "Attendance report": "வருகை அறிக்கை",
+  "Monthly attendance report": "மாதாந்திர வருகை அறிக்கை",
+  "Office staff, shift nurses and field duty. 24-hour duty nurses are not included.": "அலுவலக ஊழியர்கள், ஷிப்ட் செவிலியர்கள், களப்பணி. 24 மணி நேரப் பணிச் செவிலியர்கள் சேர்க்கப்படவில்லை.",
+  "Everyone": "அனைவரும்",
+  "Office / field staff": "அலுவலக / கள ஊழியர்கள்",
+  "Shift nurses": "ஷிப்ட் செவிலியர்கள்",
+  "Download summary (Excel)": "சுருக்கம் பதிவிறக்கு (Excel)",
+  "Download daily in / out (Excel)": "தினசரி இன் / அவுட் பதிவிறக்கு (Excel)",
+  "marked by the office": "அலுவலகம் பதிவு செய்தது",
+  "A number is the hours worked. in = still at work. ! = no check-out. P, ½, A, L = marked by the office.": "எண் என்பது வேலை செய்த மணி நேரம். in = இன்னும் பணியில். ! = செக் அவுட் இல்லை. P, ½, A, L = அலுவலகம் பதிவு செய்தது.",
+  "Previous month": "முந்தைய மாதம்",
+  "Next month": "அடுத்த மாதம்",
+  "No check-out": "செக் அவுட் இல்லை",
 };
 export default TA;

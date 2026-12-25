@@ -23,6 +23,7 @@ export const MENU: MenuSection[] = [
     { key: 'live', href: '/live', icon: 'map-pinned', label: 'Live tracking', can: (a) => a.can('live'), kinds: care },
     { key: 'alerts', href: '/alerts', icon: 'bell', label: 'Alerts', fixed: true },
     { key: 'punch', href: '/punch', icon: 'map-pin', label: 'Mark my attendance' },
+    { key: 'attendance_report', href: '/attendance-report', icon: 'calendar-days', label: 'Attendance report', can: (a) => a.can('payroll') || a.can('staff.approve') },
     { key: 'attendance_points', href: '/attendance-points', icon: 'locate-fixed', label: 'QR & location attendance', can: (a) => a.can('payroll') || a.can('staff.approve') },
   ] },
   { title: 'Care operations', items: [

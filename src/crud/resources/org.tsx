@@ -1,4 +1,6 @@
 // Organisation: entities, branches & zones, users & roles, office shifts.
+import { attendanceCard } from '../../views/attcard';
+import { isOfficeRole } from '../../services/attreport';
 import { UserRolesCard } from '../../routes/multibiz';
 import { F } from '../fields';
 import { Opt } from '../options';
@@ -128,7 +130,7 @@ export const users = resource({
       ...chosen.map((b) => app.db.stmt('INSERT OR IGNORE INTO branch_user (branch_id, user_id) VALUES (?, ?)', b, id)),
     ]);
   },
-  panels: async (app, r) => <div class="mt-4">{await UserRolesCard({ app, user: r })}</div>,
+  panels: async (app, r) => <div class="mt-4 space-y-4">{await UserRolesCard({ app, user: r })}{await attendanceCard(app, { userId: r.id, office: isOfficeRole(r.role), entities: app.access.entityIds() })}</div>,
   display: (r) => r.name,
 });
 
