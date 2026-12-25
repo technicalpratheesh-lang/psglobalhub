@@ -2065,5 +2065,13 @@ const TA: Record<string, string> = {
   "Management": "நிர்வாகம்",
   "Thank you! Your details have been sent to the office.": "நன்றி! உங்கள் விவரங்கள் அலுவலகத்திற்கு அனுப்பப்பட்டன.",
   "This mobile number is already registered with the office. Please contact the office.": "இந்த கைபேசி எண் ஏற்கனவே அலுவலகத்தில் பதிவு செய்யப்பட்டுள்ளது. அலுவலகத்தைத் தொடர்பு கொள்ளவும்.",
+  "Preview not available.": "முன்னோட்டம் கிடைக்கவில்லை.",
+  "Reading the document… the first time takes a little longer.": "ஆவணம் படிக்கப்படுகிறது… முதல் முறை சற்று நேரம் ஆகும்.",
+  "Filled from the document — please check before saving": "ஆவணத்திலிருந்து நிரப்பப்பட்டது — சேமிக்கும் முன் சரிபார்க்கவும்",
+  "The document shows something different from what you typed": "நீங்கள் தட்டச்சு செய்ததிலிருந்து ஆவணம் வேறுபடுகிறது",
+  "No details could be read. Please type them.": "விவரங்களைப் படிக்க முடியவில்லை. தட்டச்சு செய்யவும்.",
+  "Attachment": "இணைப்பு",
+  "Choose the screenshot or PDF first: the reference number, date and other details are filled in from it.": "முதலில் ஸ்கிரீன்ஷாட் அல்லது PDF-ஐத் தேர்ந்தெடுக்கவும்: குறிப்பு எண், தேதி போன்றவை அதிலிருந்து நிரப்பப்படும்.",
+  "Your duty has not started yet.": "உங்கள் பணி இன்னும் தொடங்கவில்லை.",
 };
 export default TA;

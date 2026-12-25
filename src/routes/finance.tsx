@@ -1,3 +1,4 @@
+import { brandOf } from '../views/docs';
 // Finance: approvals, contra & inter-entity transfers, daily closing, payroll runs, salaries.
 import * as Svc from '../services/svccycle';
 import { Ticks } from '../views/ticks';
@@ -97,7 +98,7 @@ r.get('/finance/approvals', need('finance', 'academy'), async (c) => {
           lines={[`${ALL_CATEGORIES[x.category] ?? label(x.category)} · ${x.account_name}`, `${x.voucher_no} · ${dmy(x.date)} · ${x.entity_code}${x.branch_name ? ' · ' + x.branch_name : ''}`, `${x.creator_name ?? ''}${x.reference ? ' · ref ' + x.reference : ''}`, x.split_group ? '⇄ Split payment — approving or rejecting applies to every part' : null]}
           extra={<div class="mt-2 flex flex-wrap items-center gap-2"><Ticks tx={x} />
             {!x.office_checked_at && app.can('finance.check') && (x.created_by !== me || app.access.isOwner) ? <form method="post" action={`/transactions/${x.id}/check`}><button class="text-xs font-medium text-teal-700 underline">{t('Mark office-checked')}</button></form> : null}
-            {urls.get(x.id) ? <a target="_blank" href={urls.get(x.id)!} class="inline-flex items-center gap-1 text-xs text-teal-700 underline"><i data-lucide="paperclip" class="h-3 w-3"></i>Proof</a> : null}</div>}
+            {urls.get(x.id) ? <a target="_blank" data-preview={/\.pdf$/i.test(x.attachment_key) ? 'pdf' : 'image'} href={urls.get(x.id)!} class="inline-flex items-center gap-1 text-xs text-teal-700 underline"><i data-lucide="paperclip" class="h-3 w-3"></i>Proof</a> : null}</div>}
           approve={canApprove ? `/transactions/${x.id}/approve` : undefined} reject={canApprove ? `/transactions/${x.id}/reject` : undefined}
           blocked={!canApprove ? 'Waiting for an approver.' : x.created_by === me && !app.access.isOwner ? 'You made this entry — someone else must approve it.' : undefined} />)}
         {sal.map((x) => <Card kind="sal" color={x.color} icon="banknote" open={`/m/salaries/${x.id}`} title={x.payee_name} amount={Number(x.net)}
@@ -482,14 +483,16 @@ r.get('/salaries/:id/slip', need('payroll'), async (c) => {
 export async function slipDoc(app: any, s: any) {
   const e = await app.db.find('entities', s.entity_id);
   const duty = s.assignment_id ? await app.db.first('SELECT a.duty_code, c.name AS client_name FROM assignments a JOIN clients c ON c.id = a.client_id WHERE a.id = ?', s.assignment_id) : null;
+  const B = brandOf(e);
+  const st = s.payee_type === 'staff' ? await app.db.find('staff_members', s.payee_id) : null;
   return (
-    <PrintLayout title="Payslip">
-      <div class="mb-6 flex items-start justify-between border-b-4 pb-4" style={`border-color:${e.color}`}>
-        <div><div class="text-2xl font-bold" style={`color:${e.color}`}>{e.name}</div><div class="text-xs text-slate-600">{e.address}</div></div>
+    <PrintLayout color={B.accent} title="Payslip">
+      <div class="mb-6 flex items-start justify-between border-b-4 pb-4" style={`border-color:${B.accent}`}>
+        <div><div class="text-2xl font-bold" style={`color:${B.navy}`}>{e.name}</div><div class="text-xs text-slate-600">{e.address}</div></div>
         <div class="text-right"><div class="text-xl font-semibold uppercase">Payslip</div><div class="text-sm">{dmy(s.period_start)} – {dmy(s.period_end)}</div></div>
       </div>
       <table class="w-full">
-        <tr><th class="w-56">Name</th><td>{s.payee_name} ({label(s.payee_type)})</td></tr>
+        <tr><th class="w-56">Name</th><td style={`background:#fff4c2;border-left:5px solid ${B.accent}`}><b class="text-xl">{s.payee_name}</b> ({label(s.payee_type)}){st ? <div class="text-sm font-semibold">{[st.staff_code, st.legacy_id ? `Old #${st.legacy_id}` : null].filter(Boolean).join(' · ')}</div> : null}</td></tr>
         {duty ? <tr><th>Duty</th><td>{duty.duty_code} · {duty.client_name}</td></tr> : null}
         <tr><th>Worked</th><td>{Number(s.units)} {s.unit_label} × {inr(s.rate)}</td></tr>
         <tr><th>Gross</th><td>{inr(s.gross)}</td></tr>

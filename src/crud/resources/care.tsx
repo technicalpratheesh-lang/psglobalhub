@@ -268,7 +268,7 @@ export const staff = resource({
     approval: ['Sign-up', { pending: 'Awaiting approval', approved: 'Approved', rejected: 'Rejected' }],
     staff_type: ['Staff type', { nurse: 'Nurse / caregiver', internal: 'Internal staff' }],
   },
-  display: (r) => `${r.name} · ${r.staff_code}`,
+  display: (r) => `${r.name} · ${r.staff_code}${r.legacy_id ? ` · Old #${r.legacy_id}` : ''}`,
   actions: (app, r) => {
     const a: any[] = r.status === 'inactive' || r.status === 'leave'
       ? [{ label: 'Make active', href: `/staff/${r.id}/active`, post: true, style: 'p', confirm: 'Make this staff member active so duties can be assigned?' }]
@@ -367,7 +367,7 @@ export const staff = resource({
 export const duties = resource({
   slug: 'duties', table: 'assignments', title: 'Duties', singular: 'Duty', module: 'care',
   search: ['t.duty_code', 't.plan_name', 't.legacy_ref', 'c.name', 'c.phone', 'c.client_code', 'c.patient_name', 'c.location', 's.name', 's.phone', 's.staff_code'], codeField: 'duty_code', codeType: 'DT', orderBy: 't.start_date DESC', hasCreatedBy: true,
-  select: `, c.name AS client_name, c.client_code, c.location AS client_location, s.name AS staff_name,
+  select: `, c.name AS client_name, c.client_code, c.location AS client_location, s.name AS staff_name, s.legacy_id AS staff_old,
     (SELECT u.name FROM users u WHERE u.id = t.created_by) AS creator_name, ${lastEdit('assignments')},
     (SELECT GROUP_CONCAT(x.voucher_no || char(31) || COALESCE(x.counterparty_name, x.party_name, '') || char(31) || x.amount || char(31) || x.status || char(31) || x.id, char(30))
        FROM transactions x JOIN invoices i ON i.id = x.link_id WHERE x.link_type = 'invoice' AND i.assignment_id = t.id AND x.status IN ('draft','approved')) AS receipts, s.phone AS staff_phone, b.name AS branch_name,
@@ -419,7 +419,7 @@ export const duties = resource({
   columns: [
     { key: 'duty_code', label: 'Duty' },
     { key: 'client_name', label: 'Customer', render: (r) => two(r.client_name, [r.client_code, r.client_location].filter(Boolean).join(' · ')) },
-    { key: 'staff_name', label: 'Staff allocated', render: (r) => two(r.staff_name, r.staff_phone) },
+    { key: 'staff_name', label: 'Staff allocated', render: (r) => two(r.staff_name, [r.staff_old ? `Old #${r.staff_old}` : null, r.staff_phone].filter(Boolean).join(' · ')) },
     { key: 'receipts', label: 'Receipts · paid by', feature: 'daybook', render: (r, app) => <DutyReceipts r={r} amounts={app.can('finance') || app.can('finance.check')} link={app.can('finance')} /> },
     { key: 'start_date', label: 'Period', render: (r) => <>{dmy(r.start_date)} → {r.end_date ? dmy(r.end_date) : 'ongoing'}{r.start_date <= today() && r.status !== 'hold' ? <div class="text-[11px] text-slate-500">{monthsDays(diffDays(r.start_date, r.end_date && r.end_date < today() ? r.end_date : today()) + 1, tt)}</div> : null}{r.bill_start_date && r.bill_start_date !== r.start_date ? <div class="text-[11px] text-sky-700">client billing from {dmy(r.bill_start_date)}</div> : null}{r.status === 'hold' && r.hold_reason ? <div class="text-[11px] text-amber-700">{r.hold_reason}</div> : null}</> },
     { key: 'rates', label: 'Rates / day', feature: 'money_rates', render: (r) => `${inr(r.client_rate)} / ${inr(r.staff_rate)}` },
@@ -799,7 +799,7 @@ export const invoices = resource({
   slug: 'invoices', table: 'invoices', title: 'Client invoices', singular: 'Invoice', module: 'finance', alsoModules: ['care'], writeModule: 'finance',
   search: ['t.invoice_no', 'c.name', 'c.phone', 'c.client_code', 'c.patient_name', 's.name', 's.staff_code'], codeField: 'invoice_no', codeType: 'INV',
   select: `, c.name AS client_name, c.kind AS client_kind, c.client_code, c.phone AS client_phone, c.patient_name, c.location AS client_location,
-    s.name AS staff_name, s.staff_code, s.phone AS staff_phone, d.duty_code, d.service_type AS duty_service`,
+    s.name AS staff_name, s.staff_code, s.legacy_id AS staff_old, s.phone AS staff_phone, d.duty_code, d.service_type AS duty_service`,
   joins: 'JOIN clients c ON c.id = t.client_id LEFT JOIN assignments d ON d.id = t.assignment_id LEFT JOIN staff_members s ON s.id = COALESCE(t.staff_member_id, d.staff_member_id)',
   fields: () => [
     F.select('client_id', 'Client', Opt.clients, { required: true }),
@@ -816,7 +816,7 @@ export const invoices = resource({
     { key: 'invoice_no', label: 'Invoice', render: (r) => <><span class="whitespace-nowrap font-mono">{r.invoice_no}</span><div class="text-xs text-slate-500">{dmy(r.invoice_date ?? String(r.created_at).slice(0, 10))}</div></> },
     { key: 'client_name', label: 'Client details', render: (r) => <>{r.client_name}<div class="text-xs text-slate-500">{[r.client_code, r.client_phone].filter(Boolean).join(' · ')}</div>
       <div class="text-xs text-slate-500">{[r.patient_name ? `${tt('Patient')}: ${r.patient_name}` : null, r.client_location].filter(Boolean).join(' · ')}</div></> },
-    { key: 'staff_name', label: 'Staff details', render: (r) => (r.staff_name ? <>{r.staff_name}<div class="text-xs text-slate-500">{[r.staff_code, r.staff_phone].filter(Boolean).join(' · ')}</div></> : '—') },
+    { key: 'staff_name', label: 'Staff details', render: (r) => (r.staff_name ? <>{r.staff_name}<div class="text-xs text-slate-500">{[r.staff_code, r.staff_old ? `Old #${r.staff_old}` : null, r.staff_phone].filter(Boolean).join(' · ')}</div></> : '—') },
     { key: 'work', label: 'Work', render: (r) => (r.kind === 'service' ? <>{serviceNames(r.items_json)}</> : <>{tt(SERVICE_TYPES[r.duty_service] ?? 'Care service')}<div class="text-xs text-slate-500">{r.duty_code ?? ''}</div></>) },
     { key: 'period', label: 'Period of work', render: (r) => r.period_start ? <>{dmy(r.period_start)} – {dmy(r.period_end)}<div class="text-[11px] text-slate-500">{monthsDays(diffDays(r.period_start, r.period_end) + 1, tt)}</div></> : '—' },
     { key: 'amount', label: 'Amount', render: (r) => inr(r.amount) },

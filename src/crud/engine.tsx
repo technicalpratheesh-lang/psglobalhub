@@ -277,7 +277,7 @@ async function FieldInput({ app, f, record, values, errors }: { app: App; f: Fie
     }
     case 'file': {
       const url = record?.[f.name] ? await app.fileUrl(record[f.name]) : null;
-      input = <><input type="file" name={f.name} class="inp" accept={f.media === 'video' ? 'video/mp4,video/webm' : f.media === 'any' ? 'image/*,video/mp4,video/webm,application/pdf' : f.imageOnly || f.media === 'image' ? 'image/*' : 'application/pdf,image/*'} />{f.media && record?.[f.name] ? <label class="mt-1 flex items-center gap-1.5 text-xs text-slate-500"><input type="checkbox" name={`${f.name}__clear`} value="1" /> {t('Remove current file')}</label> : null}{url ? <a href={url} target="_blank" class="mt-1 inline-block text-xs text-teal-700 underline">{t('View current file')}</a> : null}</>;
+      input = <><input type="file" name={f.name} data-scan={f.scan ? '1' : undefined} class="inp" accept={f.media === 'video' ? 'video/mp4,video/webm' : f.media === 'any' ? 'image/*,video/mp4,video/webm,application/pdf' : f.imageOnly || f.media === 'image' ? 'image/*' : 'application/pdf,image/*'} />{f.media && record?.[f.name] ? <label class="mt-1 flex items-center gap-1.5 text-xs text-slate-500"><input type="checkbox" name={`${f.name}__clear`} value="1" /> {t('Remove current file')}</label> : null}{url ? <a href={url} target="_blank" data-preview={previewKind(record[f.name])} class="mt-1 inline-block text-xs text-teal-700 underline">{t('View current file')}</a> : null}</>;
       break;
     }
     default:
@@ -459,6 +459,8 @@ export async function save(app: App, r: Resource, record: any | null, form: Form
   return { ok: true as const, id };
 }
 
+const previewKind = (key: unknown) => (/\.pdf$/i.test(String(key)) ? 'pdf' : /\.(jpe?g|png|webp|gif|svg)$/i.test(String(key)) ? 'image' : undefined);
+
 /* ======================= SHOW ======================= */
 
 export async function showPage(app: App, r: Resource, row: any) {
@@ -469,7 +471,7 @@ export async function showPage(app: App, r: Resource, row: any) {
     let shown: Child = v === null || v === undefined || v === '' ? '—' : String(v);
     if (f.type === 'file') {
       const url = v ? await app.fileUrl(v) : null;
-      shown = url ? <a class="inline-flex items-center gap-1 text-teal-700 underline" target="_blank" href={url}><i data-lucide="paperclip" class="h-3.5 w-3.5"></i>{t('Open file')}</a> : '—';
+      shown = url ? <a class="inline-flex items-center gap-1 text-teal-700 underline" target="_blank" data-preview={previewKind(v)} href={url}><i data-lucide="paperclip" class="h-3.5 w-3.5"></i>{t('Preview')}</a> : '—';
     } else if (f.type === 'select' && v !== null && v !== undefined) shown = t(String((await opts(app, f.options))[v] ?? v));
     else if (f.type === 'bool') shown = Number(v) ? t('Yes') : t('No');
     else if (f.type === 'date') shown = dmy(v);

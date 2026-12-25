@@ -14,7 +14,7 @@ const period = (a?: string | null, b?: string | null) => (a && b ? `${dmy(a)} �
 async function duty(app: App, id: number | null | undefined) {
   if (!id) return null;
   return app.db.first<any>(`SELECT a.*, c.name AS client_name, c.client_code, c.legacy_id AS client_legacy, c.location AS client_location, c.service_type AS client_service,
-      s.name AS staff_name, s.staff_code, s.grade, s.designation
+      s.name AS staff_name, s.staff_code || COALESCE(' · Old #' || NULLIF(s.legacy_id, ''), '') AS staff_code, s.grade, s.designation
     FROM assignments a JOIN clients c ON c.id = a.client_id JOIN staff_members s ON s.id = a.staff_member_id WHERE a.id = ?`, id).catch(() => null);
 }
 
@@ -141,6 +141,7 @@ export async function voucherData(app: App, tx: any): Promise<VoucherData> {
   const payee = staff?.name ?? faculty?.name ?? sal?.payee_name ?? tx.party_name ?? '—';
   return {
     ent, tx, status: tx.status, sections, steps, payee,
+    staffTag: staff || faculty || sal ? [staff?.staff_code ?? faculty?.faculty_code, staff?.legacy_id ? `Old #${staff.legacy_id}` : null].filter(Boolean).join(' · ') : null,
     title: sal ? 'SALARY VOUCHER' : 'PAYMENT VOUCHER',
     purpose: tx.category === 'external_payment' && tx.paid_for ? `${purpose}: ${tx.paid_for}` : purpose,
     purposeMl: PURPOSE_ML[key] ?? '',
@@ -153,7 +154,7 @@ export async function voucherData(app: App, tx: any): Promise<VoucherData> {
       ['Category', '', group],
       ['Subcategory', '', ALL_CATEGORIES[tx.category] ?? label(tx.category)],
       ['Department', '', department ?? 'Not recorded'],
-      ['Staff ID', '', staff?.staff_code ?? faculty?.faculty_code ?? 'Not available'],
+      ['Staff ID', '', staff ? [staff.staff_code, staff.legacy_id ? `Old #${staff.legacy_id}` : null].filter(Boolean).join(' · ') : faculty?.faculty_code ?? 'Not available'],
     ],
   };
 }

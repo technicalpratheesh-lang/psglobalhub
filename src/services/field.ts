@@ -2,7 +2,7 @@
 import type { App } from '../lib/app';
 import type { User } from '../lib/access';
 import { UserError } from '../lib/app';
-import { distanceM, label, nowUtc, parseUtc, today } from '../lib/util';
+import { addDays, distanceM, label, nowUtc, parseUtc, today } from '../lib/util';
 import { FIELD_ALLOWANCE } from '../lib/config';
 
 export type Fix = { lat: number; lng: number; accuracy?: number | null; speed?: number | null; battery?: number | null; recorded_at?: string | null };
@@ -22,18 +22,27 @@ export async function ping(app: App, u: User, d: Fix, source = 'web') {
   }
 }
 
-/** Current active duty of a nurse (via the staff record linked to the login) */
+/** Current active duty of a nurse (via the staff record linked to the login). One that has started comes before an upcoming one. */
 export async function activeDuty(app: App, u: User) {
   return app.db.first(
     `SELECT a.*, c.name AS client_name, c.patient_name, c.location AS client_location, c.address AS client_address, c.lat AS client_lat, c.lng AS client_lng
      FROM assignments a JOIN clients c ON c.id = a.client_id JOIN staff_members s ON s.id = a.staff_member_id
-     WHERE s.user_id = ? AND a.status = 'active' ORDER BY a.start_date DESC LIMIT 1`, u.id,
+     WHERE s.user_id = ? AND a.status = 'active' ORDER BY a.start_date > ?, a.start_date DESC LIMIT 1`, u.id, today(),
+  );
+}
+
+/** A check-in still waiting for its check-out: today's, or yesterday's for a night / 24-hour shift that ran past midnight. */
+export async function openCheckIn(app: App, assignmentId: number) {
+  return app.db.first(
+    `SELECT * FROM attendances WHERE assignment_id = ? AND date >= ? AND check_in_at IS NOT NULL AND check_out_at IS NULL ORDER BY date DESC LIMIT 1`,
+    assignmentId, addDays(today(), -1),
   );
 }
 
 export async function checkIn(app: App, u: User, lat: number, lng: number, accuracy?: number | null) {
   const duty = await activeDuty(app, u);
   if (!duty) throw new UserError('No active duty is assigned to you. Contact the office.');
+  if (duty.start_date > today()) throw new UserError('Your duty has not started yet.');
   const existing = await app.db.first('SELECT * FROM attendances WHERE assignment_id = ? AND date = ?', duty.id, today());
   if (existing?.check_in_at) return existing;
   const dist = distanceM(lat, lng, duty.client_lat, duty.client_lng);
@@ -53,7 +62,8 @@ export async function checkIn(app: App, u: User, lat: number, lng: number, accur
 export async function checkOut(app: App, u: User, lat: number, lng: number) {
   const duty = await activeDuty(app, u);
   if (!duty) throw new UserError('No active duty.');
-  const att = await app.db.first('SELECT * FROM attendances WHERE assignment_id = ? AND date = ?', duty.id, today());
+  // the day already has an automatic "present" mark, so only a real check-in can be checked out
+  const att = await openCheckIn(app, duty.id);
   if (!att) throw new UserError('Check in first.');
   await app.patch('attendances', att.id, { check_out_at: app.now(), check_out_lat: lat, check_out_lng: lng }, att);
   await ping(app, u, { lat, lng });

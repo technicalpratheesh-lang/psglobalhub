@@ -51,6 +51,8 @@ r.get('/expenses', need('finance'), async (c) => {
   const tot = Object.fromEntries(EXPENSE_GROUPS.map((g) => [g.key, round2(rows.filter((x) => inGroup(x, g.key)).reduce((a, x) => a + Number(x.amount), 0))]));
   const expenseRows = rows.filter((x) => counts(groupOf(x.category)));
   const total = round2(expenseRows.reduce((a, x) => a + Number(x.amount), 0));
+  const proofs = new Map<number, string | null>();
+  for (const x of expenseRows) if (x.attachment_key) proofs.set(x.id, await app.fileUrl(x.attachment_key));
   const cash = round2(expenseRows.filter((x) => x.account_type === 'cash' || x.mode === 'cash').reduce((a, x) => a + Number(x.amount), 0));
   const drafts = rows.filter((x) => x.status === 'draft');
   const list = rows.filter((x) => (group ? inGroup(x, group) : groupOf(x.category).key !== 'staff' || staffOn));
@@ -117,7 +119,7 @@ r.get('/expenses', need('finance'), async (c) => {
             <td><span class="mr-1 inline-block h-2 w-2 rounded-full" style={`background:${g.color}`}></span>{t(ALL_CATEGORIES[x.category] ?? label(x.category))}{x.paid_for ? <div class="text-xs text-amber-700">{t('for')} {x.paid_for}</div> : null}</td>
             <td>{x.party_name ?? '—'}<div class="max-w-xs truncate text-xs text-slate-500">{x.description}</div></td>
             <td class="text-right font-semibold">{inr(x.amount)}</td>
-            <td class="text-xs">{x.account_name}<div class="text-slate-500">{label(x.mode ?? '')}{x.attachment_key ? ' · 📎' : ''}</div></td>
+            <td class="text-xs">{x.account_name}<div class="text-slate-500">{label(x.mode ?? '')}{proofs.get(x.id) ? <> · <a class="text-teal-700 underline" target="_blank" data-preview={/\.pdf$/i.test(x.attachment_key) ? 'pdf' : 'image'} href={proofs.get(x.id)!}>📎 {t('Preview')}</a></> : null}</div></td>
             <td><Badge v={x.status} tone={x.status === 'approved' ? 'green' : 'amber'} /></td><td class="text-xs">{x.creator_name}</td></tr>; }) : <Empty cols={7} text="No expenses in this period." />}
         </tbody></table>
       </Card>

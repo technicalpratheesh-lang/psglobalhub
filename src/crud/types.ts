@@ -23,6 +23,7 @@ export type Field = {
   integer?: boolean;
   maxLength?: number;
   imageOnly?: boolean;    // file: images only
+  scan?: boolean;         // file: read reference, amount, date… from it and fill the form (public/vendor/docscan.js)
   media?: 'image' | 'video' | 'any'; // file: public website media (served by the academy website)
   unique?: boolean;       // value must be unique in the table
   pair?: string;          // coords: the longitude column (name = latitude column)

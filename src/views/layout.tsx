@@ -93,6 +93,8 @@ html.dark .ch-swal .btn-g{background:#1b2638;color:#e2e8f0;border-color:#2b3a52}
 </style>`);
 
 // installable app: register the service worker; "Install app" shows when the browser offers it
+// words used by public/vendor/docscan.js (attachment preview and reading)
+const DOC_WORDS = ['Preview', 'Preview not available.', 'Open file', 'Close', 'Reading the document… the first time takes a little longer.', 'Filled from the document — please check before saving', 'The document shows something different from what you typed', 'No details could be read. Please type them.', 'Reference / UTR', 'Amount (₹)', 'Date', 'Actual payment time', 'Payment sent by / GPay name', 'Mode'];
 const PWA_JS = raw(`<script>if('serviceWorker' in navigator){addEventListener('load',function(){navigator.serviceWorker.register('/sw.js').catch(function(){})})}
 var chInstall=null;addEventListener('beforeinstallprompt',function(e){e.preventDefault();chInstall=e;document.querySelectorAll('.ch-install').forEach(function(x){x.classList.remove('hidden')})});
 function chDoInstall(){if(chInstall){chInstall.prompt();chInstall=null;document.querySelectorAll('.ch-install').forEach(function(x){x.classList.add('hidden')})}}</script>`);
@@ -139,6 +141,8 @@ function Head({ title, app, head }: { title: string; app: App; head?: Child }) {
       <script defer src="/vendor/dialogs.js"></script>
       {raw(`<script>window.PSG_T=${JSON.stringify({ restored: t('Your unsaved entry was restored. Check it and tap Save.'), discard: t('Discard') }).replace(/</g, '\\u003c')}</script>`)}
       <script defer src="/vendor/ux.js"></script>
+      {raw(`<script>window.DOC_T=${JSON.stringify(Object.fromEntries(DOC_WORDS.map((k) => [k, t(k)]))).replace(/</g, '\\u003c')}</script>`)}
+      <script defer src="/vendor/docscan.js"></script>
       {head}
     </head>
   );
@@ -409,7 +413,7 @@ export function MobileLayout({ app, title, children, scripts }: { app: App; titl
   );
 }
 
-export function PrintLayout({ title, children }: { title: string; children: Child }) {
+export function PrintLayout({ title, children, color }: { title: string; children: Child; color?: string }) {
   return (
     <html lang="en">
       <head>
@@ -420,7 +424,7 @@ export function PrintLayout({ title, children }: { title: string; children: Chil
         {raw('<style>main>*{animation:none}@media print{.noprint{display:none}body{background:#fff}} .sheet{max-width:800px;margin:20px auto;background:#fff;padding:36px;border:1px solid #e2e8f0} .sheet td,.sheet th{padding:6px 8px;border-bottom:1px solid #e2e8f0;text-align:left;font-size:14px}</style>')}
       </head>
       <body class="bg-slate-100">
-        <div class="noprint mx-auto mt-4 flex max-w-[800px] justify-end"><button onclick="window.print()" class="rounded bg-teal-700 px-4 py-2 text-white">{t('Print / save PDF')}</button></div>
+        <div class="noprint mx-auto mt-4 flex max-w-[800px] justify-end"><button onclick="window.print()" class="rounded bg-teal-700 px-4 py-2 text-white" style={color ? `background:${color}` : undefined}>{t('Print / save PDF')}</button></div>
         <div class="sheet">{children}</div>
       </body>
     </html>
@@ -442,6 +446,8 @@ export function BarePage({ title, children, appName, lang = 'en' }: { title: str
         <script defer src="/vendor/alpine.min.js"></script>
         <script src="/vendor/lucide.min.js"></script>
         <script defer src="/vendor/ux.js"></script>
+        {raw(`<script>window.DOC_T=${JSON.stringify(Object.fromEntries(DOC_WORDS.map((k) => [k, t(k)]))).replace(/</g, '\\u003c')}</script>`)}
+        <script defer src="/vendor/docscan.js"></script>
         {STYLE}
       </head>
       <body class="h-full">{children}</body>
