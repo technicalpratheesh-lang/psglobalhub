@@ -75,6 +75,7 @@ export async function resetEntity(app: App, E: number, code: string) {
     `DELETE FROM placements WHERE entity_id = ?1`,
     `DELETE FROM client_reviews WHERE entity_id = ?1 OR assignment_id IN ${A} OR client_id IN ${C} OR staff_member_id IN ${S}`,
     `DELETE FROM attendances WHERE assignment_id IN ${A} OR staff_member_id IN ${S}`,
+    `DELETE FROM punches WHERE entity_id = ?1`,
     `DELETE FROM invoices WHERE entity_id = ?1 OR client_id IN ${C} OR assignment_id IN ${A}`,
     `DELETE FROM salaries WHERE entity_id = ?1`,
     `DELETE FROM advances WHERE entity_id = ?1`,

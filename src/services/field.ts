@@ -2,6 +2,8 @@
 import type { App } from '../lib/app';
 import type { User } from '../lib/access';
 import { UserError } from '../lib/app';
+import { t } from '../i18n';
+import { assertAt, openPunch, recordIn, recordOut } from './punch';
 import { addDays, distanceM, label, nowUtc, parseUtc, today } from '../lib/util';
 import { FIELD_ALLOWANCE } from '../lib/config';
 
@@ -39,17 +41,38 @@ export async function openCheckIn(app: App, assignmentId: number) {
   );
 }
 
-export async function checkIn(app: App, u: User, lat: number, lng: number, accuracy?: number | null) {
-  const duty = await activeDuty(app, u);
+/** One of the signed-in nurse's own duties (the current one unless a duty is named) */
+async function ownDuty(app: App, u: User, assignmentId?: number | null) {
+  if (!assignmentId) return activeDuty(app, u);
+  return app.db.first(
+    `SELECT a.*, c.name AS client_name, c.lat AS client_lat, c.lng AS client_lng FROM assignments a JOIN clients c ON c.id = a.client_id
+     JOIN staff_members s ON s.id = a.staff_member_id WHERE s.user_id = ? AND a.id = ?`, u.id, assignmentId,
+  );
+}
+
+const home = (duty: any) => ({ name: duty.client_name, lat: duty.client_lat, lng: duty.client_lng });
+
+export async function checkIn(app: App, u: User, lat: number, lng: number, accuracy?: number | null, assignmentId?: number | null) {
+  const duty = await ownDuty(app, u, assignmentId);
   if (!duty) throw new UserError('No active duty is assigned to you. Contact the office.');
   if (duty.start_date > today()) throw new UserError('Your duty has not started yet.');
+  const fix = { lat, lng, accuracy };
+  // shift duties (not 24-hour live-in) can be marked only at the customer's home
+  if (duty.shift !== '24h') assertAt(fix, home(duty));
+  const open = await openPunch(app, u.id);
+  if (open && open.assignment_id !== duty.id) throw new UserError(t('Check out from {name} first.', { name: open.place }));
+  const punch = () => recordIn(app, u, { kind: 'customer', ...home(duty), entity_id: duty.entity_id, branch_id: duty.branch_id, client_id: duty.client_id, assignment_id: duty.id }, fix, duty.staff_member_id);
   const existing = await app.db.first('SELECT * FROM attendances WHERE assignment_id = ? AND date = ?', duty.id, today());
-  if (existing?.check_in_at) return existing;
+  if (existing?.check_in_at) {
+    if (existing.check_out_at) await punch(); // a second visit the same day: timed in the location log, the day is already marked
+    return existing;
+  }
   const dist = distanceM(lat, lng, duty.client_lat, duty.client_lng);
   const flag = dist !== null && dist > app.geofence ? 1 : 0;
   const row = { staff_member_id: duty.staff_member_id, status: 'present', check_in_at: app.now(), check_in_lat: lat, check_in_lng: lng, check_in_distance: dist, geo_flag: flag };
   if (existing) await app.patch('attendances', existing.id, row, existing);
   else await app.insert('attendances', { assignment_id: duty.id, date: today(), ...row });
+  await punch();
   await ping(app, u, { lat, lng, accuracy });
   if (flag) {
     await app.alert('geofence', `${u.name} checked in ${dist} m away from ${duty.client_name}`, {
@@ -59,13 +82,18 @@ export async function checkIn(app: App, u: User, lat: number, lng: number, accur
   return app.db.first('SELECT * FROM attendances WHERE assignment_id = ? AND date = ?', duty.id, today());
 }
 
-export async function checkOut(app: App, u: User, lat: number, lng: number) {
-  const duty = await activeDuty(app, u);
+export async function checkOut(app: App, u: User, lat: number, lng: number, accuracy?: number | null, assignmentId?: number | null) {
+  const open = await openPunch(app, u.id);
+  const duty = await ownDuty(app, u, assignmentId ?? open?.assignment_id);
   if (!duty) throw new UserError('No active duty.');
   // the day already has an automatic "present" mark, so only a real check-in can be checked out
   const att = await openCheckIn(app, duty.id);
-  if (!att) throw new UserError('Check in first.');
-  await app.patch('attendances', att.id, { check_out_at: app.now(), check_out_lat: lat, check_out_lng: lng }, att);
+  const punch = open?.assignment_id === duty.id ? open : null;
+  if (!att && !punch) throw new UserError('Check in first.');
+  const fix = { lat, lng, accuracy };
+  const distance = duty.shift !== '24h' ? assertAt(fix, home(duty)) : distanceM(lat, lng, duty.client_lat, duty.client_lng);
+  if (att) await app.patch('attendances', att.id, { check_out_at: app.now(), check_out_lat: lat, check_out_lng: lng }, att);
+  if (punch) await recordOut(app, punch, fix, distance);
   await ping(app, u, { lat, lng });
 }
 

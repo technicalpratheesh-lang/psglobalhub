@@ -27,8 +27,10 @@ r.get('/', auth, async (c) => {
   const ms = monthStart();
   const sc = (alias: string, opts: any = {}) => app.access.scope(alias, opts);
   const fromSql = (from: string) => (from.includes(' ') ? from : `${from} t`);
-  const fin = app.can('finance') && app.access.sees('money_dashboard');
-  const reports = app.can('reports') && app.access.sees('money_dashboard');
+  // money figures are for the owner, admin, managers and accounts only — never for other staff logins
+  const money = ['owner', 'entity_admin', 'branch_manager', 'finance'].includes(u.role) && app.access.sees('money_dashboard');
+  const fin = money && app.can('finance');
+  const reports = money && app.can('reports');
   const ws = app.access.workspace;
   const care = !ws || ws.kind !== 'academy';   // Tata Home Nursing / DearCare Services
   const acad = !ws || ws.kind === 'academy';   // DearCare Academy
@@ -75,7 +77,7 @@ r.get('/', auth, async (c) => {
   if (acad) {
     cnt('students', 'admissions', `t.status = 'active'`);
     cnt('admMonth', 'admissions', `t.created_at >= ?`, {}, ms);
-    if (app.access.sees('money_dashboard')) tot('feesOverdue', 'fee_installments i JOIN admissions t ON t.id = i.admission_id', 'i.amount - i.paid', `i.status IN ('due','partly_paid') AND i.due_on < ?`, {}, td);
+    if (money) tot('feesOverdue', 'fee_installments i JOIN admissions t ON t.id = i.admission_id', 'i.amount - i.paid', `i.status IN ('due','partly_paid') AND i.due_on < ?`, {}, td);
     cnt('certs', 'certificates', `t.status = 'draft'`, { hasBranch: false });
   }
   const kpiQ = app.db.first<Record<string, number>>(`SELECT ${parts.map(([key, sql]) => `${sql} AS ${key}`).join(', ')}`, ...parts.flatMap(([, , p]) => p));
@@ -154,6 +156,7 @@ r.get('/', auth, async (c) => {
     ['/m/students/new', 'graduation-cap', 'Add student', on('students')],
     ['/m/admissions/new', 'clipboard-list', 'New admission', on('admissions')],
     ['/m/transactions/new', 'receipt-indian-rupee', 'Record entry', on('daybook')],
+    ['/punch', 'map-pin', 'Mark my attendance', on('punch')],
     ['/attendance-board', 'clipboard-check', 'Attendance board', on('attendance')],
     ['/academy/fees', 'indian-rupee', 'Fees due', on('fees_due')],
   ];
@@ -187,7 +190,7 @@ r.get('/', auth, async (c) => {
         </> : null}
         {acad && a.can('academy') ? <>
           <Stat icon="graduation-cap" label="Students in training" value={k.students} sub={t('{n} admissions this month', { n: admMonth })} href="/m/admissions?status=active" tone="blue" />
-          {a.sees('money_dashboard') ? <Stat icon="hourglass" label="Fees overdue" value={inr(k.feesOverdue)} href="/academy/fees" tone={k.feesOverdue ? 'red' : 'slate'} /> : null}
+          {money ? <Stat icon="hourglass" label="Fees overdue" value={inr(k.feesOverdue)} href="/academy/fees" tone={k.feesOverdue ? 'red' : 'slate'} /> : null}
           <Stat icon="award" label="Certificates to issue" value={k.certs} href="/finance/approvals" tone={k.certs ? 'amber' : 'slate'} />
         </> : null}
         <Stat icon="inbox" label="Enquiries today" value={k.enqToday} sub={t('{m} this month · {w} converted', { m: k.enqMonth, w: k.won })} href="/m/enquiries" />
@@ -295,7 +298,7 @@ r.get('/', auth, async (c) => {
           </Card>
           <Card title="Fees due this week" icon="indian-rupee" right={<a href="/academy/fees" class="text-teal-700">{t('All')} →</a>}>
             <div class="divide-y divide-slate-100">
-              {feesSoon.length ? feesSoon.map((f) => <a href={`/m/admissions/${f.adm}`} class="flex items-center justify-between gap-2 px-4 py-2 text-sm hover:bg-slate-50"><span class="min-w-0 truncate">{f.student}</span><span class="whitespace-nowrap"><b>{inr(Number(f.amount) - Number(f.paid))}</b> <span class={`text-xs ${f.due_on < td ? 'text-rose-600' : 'text-slate-500'}`}>{dmy(f.due_on)}</span></span></a>)
+              {feesSoon.length ? feesSoon.map((f) => <a href={`/m/admissions/${f.adm}`} class="flex items-center justify-between gap-2 px-4 py-2 text-sm hover:bg-slate-50"><span class="min-w-0 truncate">{f.student}</span><span class="whitespace-nowrap">{money ? <b>{inr(Number(f.amount) - Number(f.paid))}</b> : null} <span class={`text-xs ${f.due_on < td ? 'text-rose-600' : 'text-slate-500'}`}>{dmy(f.due_on)}</span></span></a>)
                 : <p class="flex items-center gap-2 px-4 py-6 text-sm text-slate-500"><i data-lucide="circle-check" class="h-4 w-4 text-emerald-500"></i>{t('No fees due this week.')}</p>}
             </div>
           </Card>

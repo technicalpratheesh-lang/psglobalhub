@@ -97,7 +97,7 @@ api.post('/check-in', async (c) => {
 api.post('/check-out', async (c) => {
   const app = c.get('app');
   const d = await body(c);
-  await Field.checkOut(app, app.user!, Number(d.lat), Number(d.lng));
+  await Field.checkOut(app, app.user!, Number(d.lat), Number(d.lng), d.accuracy != null ? Number(d.accuracy) : null);
   return c.json({ ok: true });
 });
 

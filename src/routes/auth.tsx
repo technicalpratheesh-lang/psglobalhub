@@ -65,9 +65,9 @@ function AuthShell({ appName, tagline, title, subtitle, error, children, lang = 
 
 const Field = ({ icon, children }: { icon: string; children: any }) => <div class="relative"><i data-lucide={icon} class="auth-ic"></i>{children}</div>;
 
-function LoginForm({ login }: { login?: string }) {
+function LoginForm({ login, next }: { login?: string; next?: string }) {
   return (
-    <form method="post" action="/login" class="space-y-4" x-data="{show:false,busy:false}" {...{ '@submit': 'busy=true' }}>
+    <form method="post" action={next ? `/login?next=${encodeURIComponent(next)}` : '/login'} class="space-y-4" x-data="{show:false,busy:false}" {...{ '@submit': 'busy=true' }}>
       <div><label class="mb-1.5 block text-sm font-medium text-slate-700">{t('Email or mobile number')}</label>
         <Field icon="user"><input name="login" value={login ?? ''} required autofocus autocomplete="username" class="auth-inp" placeholder={t('you@example.com or 98xxxxxxxx')} /></Field></div>
       <div><label class="mb-1.5 block text-sm font-medium text-slate-700">{t('Password')}</label>
@@ -81,10 +81,10 @@ function LoginForm({ login }: { login?: string }) {
   );
 }
 
-function signIn(app: any, error?: string, login?: string, brand?: any) {
+function signIn(app: any, error?: string, login?: string, brand?: any, next?: string) {
   return (
     <AuthShell brand={brand} lang={app.lang} appName={app.env.APP_NAME} tagline={app.env.APP_TAGLINE ?? 'Centralised ERP Platform'} title="Welcome back" subtitle="Sign in to your PSGlobalHub workspace." error={error}>
-      <LoginForm login={login} />
+      <LoginForm login={login} next={next} />
     </AuthShell>
   );
 }
@@ -105,7 +105,7 @@ r.get('/login', async (c) => {
   const app = c.get('app');
   if (app.user) return c.redirect(homePath(app.user.role));
   if (!(await app.db.value('SELECT id FROM users LIMIT 1'))) return c.redirect('/setup');
-  return c.html(<BarePage title={t('Sign in')} appName={app.env.APP_NAME} lang={app.lang}>{signIn(app, undefined, undefined, await publicBrand(c, app))}</BarePage>);
+  return c.html(<BarePage title={t('Sign in')} appName={app.env.APP_NAME} lang={app.lang}>{signIn(app, undefined, undefined, await publicBrand(c, app), c.req.query('next'))}</BarePage>);
 });
 
 r.post('/login', async (c) => {
@@ -114,7 +114,7 @@ r.post('/login', async (c) => {
   const login = String(f.get('login') ?? '').trim();
   const key = `login:${login.toLowerCase()}|${c.req.header('cf-connecting-ip') ?? ''}`;
   const brand = await publicBrand(c, app);
-  const fail = (msg: string) => c.html(<BarePage title={t('Sign in')} appName={app.env.APP_NAME} lang={app.lang}>{signIn(app, msg, login, brand)}</BarePage>, 422);
+  const fail = (msg: string) => c.html(<BarePage title={t('Sign in')} appName={app.env.APP_NAME} lang={app.lang}>{signIn(app, msg, login, brand, c.req.query('next'))}</BarePage>, 422);
   if (await tooManyAttempts(app.db, key)) return fail('Too many attempts. Try again in 5 minutes.');
   const u = await findByLogin(app.db, login);
   if (!u || !u.is_active || !(await verifyPassword(String(f.get('password') ?? ''), u.password_hash))) {
@@ -122,7 +122,9 @@ r.post('/login', async (c) => {
     return fail('Wrong login or password, or the account is disabled.');
   }
   await clearFailures(app.db, key);
-  await startSession(c, app.db, u.id, !!f.get('remember'));
+  // an attendance link is used every day of a duty: that phone stays signed in for longer than a month
+  const punching = !!c.req.query('next')?.startsWith('/punch');
+  await startSession(c, app.db, u.id, punching || !!f.get('remember'), punching ? 45 : 30);
   await app.db.run('UPDATE users SET last_login_at = ? WHERE id = ?', app.now(), u.id);
   const next = c.req.query('next');
   return c.redirect(next && next.startsWith('/') && !next.startsWith('//') ? next : homePath(u.role));

@@ -89,7 +89,7 @@ r.get('/field', auth, async (c) => {
           <div class="mt-4 grid grid-cols-2 gap-3">
             <form method="post" action="/field/check-in" class="gps-form">{gps('acc')}
               <button class="btn btn-p w-full" disabled={!!todayAtt?.check_in_at || duty.start_date > today()}>{todayAtt?.check_in_at ? `${t('Checked in')} ${timeIst(todayAtt.check_in_at)}` : t('Check in')}</button></form>
-            <form method="post" action="/field/check-out" class="gps-form">{gps()}
+            <form method="post" action="/field/check-out" class="gps-form">{gps('acc')}
               <button class="btn btn-g w-full" disabled={!openAtt}>{!openAtt && todayAtt?.check_out_at ? `${t('Checked out')} ${timeIst(todayAtt.check_out_at)}` : t('Check out')}</button></form>
           </div>
           {!reportedToday ? <a href={`/care/start?client_id=${duty.client_id}&tab=1`} class="mt-3 flex items-center gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900"><i data-lucide="clipboard-plus" class="h-5 w-5 shrink-0"></i><span>{t('No visit report for today yet. Tap to record BP, sugar and care given.')}<span class="block text-xs">ഇന്നത്തെ വിസിറ്റ് റിപ്പോർട്ട് ഇതുവരെ നൽകിയിട്ടില്ല.</span></span></a> : null}
@@ -125,6 +125,7 @@ r.get('/field', auth, async (c) => {
           {internal ? <Tile href="/worklog" icon="clipboard-pen" text="Daily work" /> : null}
           <Tile href="/bills" icon="receipt" text="Bills" sub={t('Make & send on WhatsApp')} />
           <Tile href="/my-reports" icon="file-heart" text="My reports" />
+          <Tile href="/punch" icon="map-pin" text="Mark attendance" sub={t('At the office or customer home')} />
           {st ? <Tile href="/me/work" icon="calendar-days" text="My duties" sub={t('Attendance & leave')} /> : null}
           {st ? <Tile href="/me/pay" icon="wallet" text="My pay" sub={t('Slips & payments')} /> : null}
           {st ? <Tile href="/me/reviews" icon="star" text="My reviews" /> : null}
@@ -233,7 +234,7 @@ r.post('/field/check-in', auth, async (c) => {
 r.post('/field/check-out', auth, async (c) => {
   const app = c.get('app');
   const k = coords(await form(c));
-  await Field.checkOut(app, app.user!, k.lat, k.lng);
+  await Field.checkOut(app, app.user!, k.lat, k.lng, k.accuracy);
   return app.back({ ok: 'Checked out.' }, '/field');
 });
 

@@ -1,0 +1,116 @@
+"""Location-locked attendance (office / customer home, within 100 m) and no money on other staff dashboards. Fictitious data.
+Usage (fresh demo database): DEV_STATE=../devstate python3 tests/punch_test.py"""
+import os, re, sqlite3, sys
+sys.path.insert(0, os.path.dirname(__file__))
+from flows_lib import DBF, BASE, H, one, q, val, ok, login, post, loc_id, today, summary  # noqa: E402
+import requests
+
+def db(sql, *p):
+    con = sqlite3.connect(DBF); con.execute(sql, p); con.commit(); con.close()
+
+own = login("owner@demo.test", "OwnerPass@123")
+mgr, rec = login("manager@demo.test"), login("reception@demo.test")
+get = lambda s, u: s.get(BASE + u, headers=H, allow_redirects=False)
+OFFICE, HOME = (11.2500, 75.7800), (11.3000, 75.8000)
+at = lambda p, off=0.0, acc=15: {"lat": str(p[0] + off), "lng": str(p[1]), "accuracy": str(acc)}
+T = today()
+mine = lambda email: q("SELECT p.* FROM punches p JOIN users u ON u.id = p.user_id WHERE u.email = ? ORDER BY p.id", email)
+
+print("1. Money figures on the dashboard")
+money = ("Received today", "Client outstanding", "Salaries due")
+ok(all(s in get(mgr, "/").text for s in money), "a manager sees them")
+page = get(rec, "/").text
+ok(not any(s in page for s in money), "other office staff do not")
+db("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('role_overrides', ?)", '{"reception":{"m:finance":true}}')
+ok(not any(s in get(rec, "/").text for s in money), "not even if their role is given finance screens")
+db("DELETE FROM app_settings WHERE key = 'role_overrides'")
+
+print("2. Office location and QR code")
+db("UPDATE branches SET lat = NULL, lng = NULL WHERE entity_id = 1")
+r = requests.get(BASE + "/punch?b=1", allow_redirects=False)
+ok(r.status_code == 302 and "next=%2Fpunch%3Fb%3D1" in r.headers["location"], "the link asks to sign in and comes back")
+ok('action="/login?next=%2Fpunch%3Fb%3D1"' in requests.get(BASE + r.headers["location"]).text, "and the sign-in form keeps it")
+post(rec, "/punch?b=1", {**at(OFFICE), "mode": "office"})
+ok(not mine("reception@demo.test"), "refused while the office location is not saved")
+ok(post(rec, "/attendance-points/1/location", {"coords": "11.25, 75.78"}).status_code == 403, "reception cannot set it")
+post(mgr, "/attendance-points/1/location", {"coords": "11.25, 75.78"})
+ok(val("SELECT lat FROM branches WHERE id = 1") == 11.25, "the manager saves the office location")
+p = get(mgr, "/attendance-points").text
+ok("/punch?b=1" in p and "/attendance-points/1/qr" in p, "each office has its link and QR")
+ok("qrcode.min.js" in get(mgr, "/attendance-points/1/qr").text, "printable QR poster")
+
+print("3. Office staff: within 100 m of the office")
+ok("Check in at office" in get(rec, "/punch?b=1").text, "one tap page")
+post(rec, "/punch?b=1", {**at(OFFICE, 0.002), "mode": "office"})   # about 220 m away
+ok(not mine("reception@demo.test"), "220 m away is refused")
+post(rec, "/punch?b=1", {**at(OFFICE, 0, 400), "mode": "office"})
+ok(not mine("reception@demo.test"), "a vague location is refused")
+post(rec, "/punch?b=1", {**at(OFFICE, 0.0005), "mode": "office"})  # about 55 m
+m = mine("reception@demo.test")
+ok(len(m) == 1 and m[0]["kind"] == "office" and 40 < m[0]["in_distance"] < 70 and m[0]["entity_id"] == 1, "55 m away is accepted and timed")
+post(rec, "/punch?b=1", {**at(OFFICE, 0.002), "mode": "office"})
+ok(mine("reception@demo.test")[0]["out_at"] is None, "check-out is locked to the same place")
+post(rec, "/punch?b=1", {**at(OFFICE), "mode": "office"})
+ok(mine("reception@demo.test")[0]["out_at"], "checked out at the office")
+ok(get(rec, "/punch?b=5").status_code == 403, "another business's QR is refused")
+ok(get(rec, "/attendance-points").status_code == 403, "the list is for managers")
+ok("Demo" in get(mgr, "/attendance-points").text, "the manager's list opens")
+
+print("4. Field duty at a customer home")
+cl = val("SELECT id FROM clients WHERE entity_id = 1 AND status = 'active' ORDER BY id LIMIT 1")
+db("UPDATE clients SET lat = ?, lng = ? WHERE id = ?", HOME[0], HOME[1], cl)
+post(rec, "/punch", {**at(HOME, 0.002), "mode": "field"})
+ok(len(mine("reception@demo.test")) == 1, "220 m from the home is refused")
+post(rec, "/punch", {**at(HOME), "mode": "field"})
+m = mine("reception@demo.test")
+ok(len(m) == 2 and m[1]["kind"] == "customer" and m[1]["client_id"] == cl, "field duty marked at the customer home")
+post(rec, "/punch", {**at(HOME), "mode": "field"})
+
+print("5. Shift nurse: only at the customer home")
+s = loc_id(post(mgr, "/m/staff", {"branch_id": 1, "name": "Shift Lock Nurse", "phone": "9000077088", "employment": "temporary", "status": "available", "verification": "verified", "daily_rate": "800", "gender": "female"}))
+cl2 = val("SELECT id FROM clients WHERE entity_id = 1 AND status = 'active' AND id != ? ORDER BY id LIMIT 1", cl)
+db("UPDATE clients SET lat = NULL, lng = NULL WHERE id = ?", cl2)
+a = loc_id(post(mgr, "/m/duties", {"position": "Shift carer", "branch_id": 1, "client_id": cl2, "staff_member_id": s, "shift": "day_12h", "start_date": T, "cycle_days": "28", "client_rate": "1000", "staff_rate": "700", "status": "active", "auto_renew": "1", "billing_mode": "per_day"}))
+post(mgr, f"/people/staff/{s}/login")
+pw = re.search(r"Temporary password: (Care@\d+)", mgr.get(BASE + "/", headers=H).text).group(1)
+n = login("9000077088", pw)
+att = lambda: one("SELECT * FROM attendances WHERE assignment_id = ? AND date = ?", a, T)
+punches = lambda: q("SELECT * FROM punches WHERE assignment_id = ?", a)
+ok("Shift duties not checked in" in get(mgr, "/attendance-points").text and "Customer location missing" in get(mgr, "/attendance-points").text, "the office sees who is missing and which location to add")
+post(n, "/field/check-in", at(HOME))
+ok(not att()["check_in_at"], "refused while the customer location is not saved")
+db("UPDATE clients SET lat = ?, lng = ? WHERE id = ?", 11.3500, 75.8500, cl2)
+post(n, "/field/check-in", at((11.3500, 75.8500), 0.002))
+ok(not att()["check_in_at"] and not punches(), "220 m away is refused on the staff app too")
+r = n.post(BASE + "/api/v1/check-in", json=at((11.3500, 75.8500), 0.002), headers=H)
+ok(r.status_code != 200 and not att()["check_in_at"], "and through the mobile API")
+ok("Check in at office" not in get(n, "/punch").text, "a nurse is not offered office check-in")
+post(n, "/punch", {**at((11.3500, 75.8500)), "mode": "office"})
+ok(att()["check_in_at"] and len(punches()) == 1, "checks in at the customer home; the attendance board is updated")
+post(n, "/field/check-out", at((11.3500, 75.8500), 0.002))
+ok(not att()["check_out_at"], "check-out from outside is refused")
+post(n, "/punch", {**at((11.3500, 75.8500)), "mode": "field"})
+ok(att()["check_out_at"] and punches()[0]["out_at"], "checked out at the home")
+
+print("6. Office QR is the office only; a nurse's link belongs to one duty")
+p = get(rec, "/punch?b=1").text
+ok("Field duty" not in p, "the office QR offers only office check-in")
+before = len(mine("reception@demo.test"))
+post(rec, "/punch?b=1", {**at(HOME), "mode": "field"})
+ok(len(mine("reception@demo.test")) == before, "scanning it away from the office marks nothing, even at a customer home")
+duty_page = get(mgr, f"/attendance-points/duty/{a}").text
+ok(f"/punch?d={a}" in duty_page and "wa.me/919000077088" in duty_page and "qrcode.min.js" in duty_page, "each duty has its own link, QR and WhatsApp button")
+ok(f"/attendance-points/duty/{a}" in get(mgr, f"/m/duties/{a}").text, "reachable from the duty page")
+ok(get(rec, f"/punch?d={a}").status_code == 403, "someone else cannot use a nurse's link")
+r = requests.post(BASE + f"/login?next=%2Fpunch%3Fd%3D{a}", data={"login": "9000077088", "password": pw}, headers=H, allow_redirects=False)
+ok(r.headers.get("location") == f"/punch?d={a}" and "Expires=" in r.headers.get("set-cookie", ""), "signing in from the link keeps that phone signed in")
+ok(val("SELECT julianday(expires_at) - julianday('now') FROM sessions ORDER BY rowid DESC LIMIT 1") > 40, "for longer than a month")
+db("DELETE FROM punches WHERE assignment_id = ?", a)
+db("DELETE FROM attendances WHERE assignment_id = ? AND date = ?", a, T)
+post(n, f"/punch?d={a}", {**at((11.3500, 75.8500)), "mode": "field"})
+ok(len(punches()) == 1 and att()["check_in_at"], "the link marks that duty")
+post(n, f"/punch?d={a}", {**at((11.3500, 75.8500)), "mode": "field"})
+db("UPDATE assignments SET status = 'completed' WHERE id = ?", a)
+ok("This duty has ended" in get(n, f"/punch?d={a}").text, "the link stops when the duty ends")
+
+summary()
