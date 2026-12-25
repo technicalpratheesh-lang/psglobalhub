@@ -124,6 +124,15 @@ export const transactions = resource({
     F.text('counterparty_name', 'Payment sent by / GPay name', { maxLength: 100, help: 'Name shown in the bank or UPI app: who sent the money (receipts) or whose account received it (payments).' }),
     F.text('paid_for', 'Paid for (other business / person)', { maxLength: 100, placeholder: 'e.g. DearCare Services, Owner — personal', help: 'Only for “Paid for another business / person”: who this money was spent for.' }),
     F.select('party_type', 'Party type', enumOptions(['client', 'staff', 'student', 'faculty', 'vendor', 'other'])),
+    F.select('client_party_id', 'Client name', async (app) => {
+      const list = await Opt.clients(app);
+      // an old entry may belong to a client who has since closed: keep that name choosable
+      if (row?.party_type === 'client' && row.party_id && !list[row.party_id]) {
+        const c = await app.db.find('clients', row.party_id);
+        if (c) list[c.id] = `${c.name} · ${c.client_code}`;
+      }
+      return list;
+    }, { virtual: true, showWhen: ['party_type', 'client'], initial: (r) => (r.party_type === 'client' ? r.party_id : ''), help: 'Choosing a client also fills the name and links this entry to the client.' }),
     F.select('staff_id', 'Staff member (links this payment to their profile)', Opt.staff, { virtual: true }),
     F.select('department', 'Department', DEPARTMENTS),
     F.select('batch_id', 'Academy batch (for batch P&L)', Opt.batches),
@@ -191,6 +200,16 @@ export const transactions = resource({
     if (d.category !== 'external_payment' && d.category !== 'inter_entity_out') d.paid_for = d.paid_for || null;
     d.amount = round2(d.amount);
     const staffId = Number(form.get('staff_id') ?? 0);
+    // the client list counts only while the party type is Client (or was left empty)
+    const clientId = !d.party_type || d.party_type === 'client' ? Number(form.get('client_party_id') ?? 0) : 0;
+    if (clientId) {
+      if (staffId) throw new UserError('Choose either a client or a staff member, not both.');
+      const cl = await app.db.find('clients', clientId);
+      if (!cl || cl.entity_id !== d.entity_id) throw new UserError('This client belongs to a different business. Pick a client of the same business as the branch.');
+      Object.assign(d, { party_type: 'client', party_id: cl.id, party_name: String(d.party_name ?? '').trim() || cl.name });
+    } else if (rec && ((d.party_type ?? null) !== (rec.party_type ?? null) || (d.party_type === 'client' && form.has('client_party_id')))) {
+      d.party_id = null; // the old link no longer applies
+    }
     if (staffId) {
       if (!(String(staffId) in await Opt.staff(app)) && !(String(staffId) in await Opt.allStaff(app))) throw new UserError('Pick a staff member from the list.');
       const st = await app.db.find('staff_members', staffId);

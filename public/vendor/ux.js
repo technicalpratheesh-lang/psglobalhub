@@ -210,6 +210,28 @@
     // old drafts are cleaned once in a while
     try { for (var k = localStorage.length - 1; k >= 0; k--) { var n = localStorage.key(k); if (n && n.indexOf('draft:') === 0) { var x = JSON.parse(localStorage.getItem(n) || '{}'); if (!x.t || Date.now() - x.t > 7 * DAY) localStorage.removeItem(n); } } } catch (e) {}
   }
+  /* ---------- form boxes shown only for a certain choice: <div data-when="party_type=client"> ---------- */
+  function whenBoxes(changed) {
+    document.querySelectorAll('[data-when]').forEach(function (box) {
+      var p = box.getAttribute('data-when').split('='), form = box.closest('form'), ctl = form && form.elements[p[0]];
+      if (!ctl || (changed && changed !== ctl)) return;
+      var on = ctl.value === p[1];
+      box.style.display = on ? '' : 'none';
+      // switching away empties the hidden box, so nothing unseen is saved
+      if (!on && changed) box.querySelectorAll('select,input,textarea').forEach(function (e) { e.value = ''; });
+    });
+  }
+  document.addEventListener('change', function (ev) {
+    var el = ev.target;
+    if (!el || !el.name) return;
+    whenBoxes(el);
+    // picking a client fills "Received from / paid to" unless something else was typed there
+    if (el.name !== 'client_party_id' || !el.form) return;
+    var to = el.form.elements.party_name, opt = el.options[el.selectedIndex], name = el.value && opt ? opt.text.split(' · ')[0] : '';
+    if (to && (!to.value.trim() || to.value === el.__filled)) { to.value = name; el.__filled = name; to.dispatchEvent(new Event('input', { bubbles: true })); }
+  });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { whenBoxes(); }); else whenBoxes();
+
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setupDrafts); else setupDrafts();
 
   /* ---------- phones: every data table becomes stacked cards, each value labelled with its column ---------- */

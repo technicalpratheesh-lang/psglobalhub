@@ -142,4 +142,29 @@ ok(att(T)["check_in_at"], "check-in recorded for today")
 post(nurse, "/field/check-out", here)
 ok(att(T)["check_out_at"], "and checked out")
 
+print("Day book: client name list")
+with sqlite3.connect(DBF) as con:
+    acc = con.execute("SELECT id FROM accounts WHERE entity_id=1 ORDER BY id LIMIT 1").fetchone()[0]
+cname = val("SELECT name FROM clients WHERE id=?", cl)
+page = mgr.get(BASE + "/m/transactions/new?direction=in", headers=H).text
+ok('name="client_party_id"' in page and 'data-when="party_type=client"' in page and cname in page, "the form lists client names when the party type is Client")
+base = {"branch_id": KKD, "date": T, "direction": "in", "category": "client_receipt", "amount": "1234", "account_id": acc, "mode": "upi", "party_type": "client", "client_party_id": cl, "party_name": ""}
+tid = loc_id(post(mgr, "/m/transactions", base))
+row = one("SELECT * FROM transactions WHERE id=?", tid)
+ok(row["party_type"] == "client" and row["party_id"] == cl and row["party_name"] == cname, "entry is linked to the client and takes the name")
+edit = mgr.get(BASE + f"/m/transactions/{tid}/edit", headers=H).text
+ok(re.search(rf'<option value="{cl}" selected', edit) is not None, "the client is shown selected on edit")
+post(mgr, f"/m/transactions/{tid}", {**base, "party_name": "Relative of client"})
+row = one("SELECT * FROM transactions WHERE id=?", tid)
+ok(row["party_id"] == cl and row["party_name"] == "Relative of client", "a typed payer name is kept")
+post(mgr, f"/m/transactions/{tid}", {**base, "party_type": "vendor", "client_party_id": "", "party_name": "Test Vendor"})
+row = one("SELECT * FROM transactions WHERE id=?", tid)
+ok(row["party_type"] == "vendor" and row["party_id"] is None, "changing the party type removes the client link")
+with sqlite3.connect(DBF) as con:
+    eid, bid = con.execute("SELECT entity_id, id FROM branches WHERE entity_id != 1 ORDER BY id LIMIT 1").fetchone()
+    other = con.execute("INSERT INTO clients (entity_id, branch_id, client_code, name, phone, status) VALUES (?,?,'TEST-OTHER-1','Other Business Client','9000077099','active')", (eid, bid)).lastrowid
+n = val("SELECT COUNT(*) FROM transactions")
+post(mgr, "/m/transactions", {**base, "client_party_id": other, "amount": "4321"})
+ok(val("SELECT COUNT(*) FROM transactions") == n, "a client of another business is refused")
+
 summary()

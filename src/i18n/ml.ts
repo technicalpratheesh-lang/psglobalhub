@@ -2109,5 +2109,9 @@ const ML: Record<string, string> = {
   "Previous month": "കഴിഞ്ഞ മാസം",
   "Next month": "അടുത്ത മാസം",
   "No check-out": "ചെക്ക് ഔട്ട് ഇല്ല",
+  "Client name": "ക്ലയന്റിന്റെ പേര്",
+  "Choosing a client also fills the name and links this entry to the client.": "ക്ലയന്റിനെ തിരഞ്ഞെടുത്താൽ പേര് താനേ വരും, ഈ എൻട്രി ആ ക്ലയന്റുമായി ബന്ധിപ്പിക്കും.",
+  "Choose either a client or a staff member, not both.": "ക്ലയന്റിനെയോ സ്റ്റാഫിനെയോ ഒന്ന് മാത്രം തിരഞ്ഞെടുക്കുക.",
+  "This client belongs to a different business. Pick a client of the same business as the branch.": "ഈ ക്ലയന്റ് മറ്റൊരു ബിസിനസ്സിലേതാണ്. ബ്രാഞ്ചിന്റെ അതേ ബിസിനസ്സിലെ ക്ലയന്റിനെ തിരഞ്ഞെടുക്കുക.",
 };
 export default ML;
