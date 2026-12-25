@@ -231,6 +231,7 @@ async function csvResponse(app: App, r: Resource, rows: any[]) {
 function fieldValue(f: Field, record: any, values: Record<string, any> | null) {
   let v = values ? values[f.name] : record?.[f.name];
   if ((v === null || v === undefined || v === '') && !record?.id && f.default !== undefined) v = f.default;
+  if (!values && record?.id && f.initial) v = f.initial(record);
   if (f.type === 'datetime') v = values ? v : utcToIstLocal(v);
   if (f.type === 'coords' && !values) v = coordsText(record?.[f.name], record?.[f.pair!]);
   return v;
@@ -287,7 +288,7 @@ async function FieldInput({ app, f, record, values, errors }: { app: App; f: Fie
       );
   }
   return (
-    <div class={f.wide ? 'sm:col-span-2' : ''}>
+    <div class={f.wide ? 'sm:col-span-2' : ''} data-when={f.showWhen?.join('=')}>
       {lbl}{input}
       {f.help ? <p class="mt-1 text-xs text-slate-500">{t(f.help)}</p> : null}
       {err ? <p class="mt-1 text-xs text-rose-600">{err}</p> : null}

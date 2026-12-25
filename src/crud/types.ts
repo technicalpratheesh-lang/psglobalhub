@@ -17,6 +17,8 @@ export type Field = {
   wide?: boolean;
   virtual?: boolean;      // shown in the form but not saved to a column (used in hooks)
   createOnly?: boolean;   // only on the "new" form
+  showWhen?: [field: string, value: string]; // shown only while that other field has this value (public/vendor/ux.js)
+  initial?: (record: any) => any; // what the box shows when editing a record that has no column of this name
   readonly?: boolean;     // shown, never saved from the form
   min?: number;
   max?: number;

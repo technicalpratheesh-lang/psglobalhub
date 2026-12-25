@@ -2109,5 +2109,9 @@ const TA: Record<string, string> = {
   "Previous month": "முந்தைய மாதம்",
   "Next month": "அடுத்த மாதம்",
   "No check-out": "செக் அவுட் இல்லை",
+  "Client name": "வாடிக்கையாளர் பெயர்",
+  "Choosing a client also fills the name and links this entry to the client.": "வாடிக்கையாளரைத் தேர்ந்தெடுத்தால் பெயர் தானாக நிரம்பும்; இந்தப் பதிவு அவருடன் இணைக்கப்படும்.",
+  "Choose either a client or a staff member, not both.": "வாடிக்கையாளர் அல்லது பணியாளர், ஒருவரை மட்டும் தேர்ந்தெடுக்கவும்.",
+  "This client belongs to a different business. Pick a client of the same business as the branch.": "இந்த வாடிக்கையாளர் வேறு நிறுவனத்தைச் சேர்ந்தவர். கிளையின் அதே நிறுவன வாடிக்கையாளரைத் தேர்ந்தெடுக்கவும்.",
 };
 export default TA;
