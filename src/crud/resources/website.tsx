@@ -6,6 +6,7 @@ import type { App } from '../../lib/app';
 import { UserError } from '../../lib/app';
 import { dmy, today, truncate } from '../../lib/util';
 import { Badge } from '../../views/ui';
+import { t as tr } from '../../i18n';
 
 const SITE = { module: 'website', hasEntity: false, hasBranch: false } as const;
 
@@ -44,26 +45,43 @@ export async function ensureVideoCovers(app: App) {
   await app.db.run(`UPDATE site_videos SET thumb_key = ?, updated_at = CURRENT_TIMESTAMP WHERE ${bare}`, DEFAULT_COVER);
 }
 
+/** Uploaded videos still on the stand-in cover: the page takes a picture from each (public/vendor/video-covers.js) */
+export async function coverJobs(app: App) {
+  const list = await app.db.all<any>(`SELECT id, file_key FROM site_videos WHERE file_key LIKE 'site/%' AND COALESCE(youtube_url, '') = '' AND COALESCE(thumb_key, '') IN ('', ?) ORDER BY id DESC LIMIT 20`, DEFAULT_COVER);
+  if (!list.length) return null;
+  const urls = await Promise.all(list.map((v) => app.fileUrl(v.file_key)));
+  return (
+    <div data-cover-jobs class="mb-3 rounded-xl border border-teal-200 bg-teal-50 p-3 text-sm text-teal-900" style="display:none">
+      {tr('Taking cover pictures from your videos. Keep this page open.')} <b data-status></b>
+      {list.map((v, i) => <span data-id={v.id} data-url={urls[i]!}></span>)}
+      <script defer src="/vendor/video-covers.js"></script>
+    </div>
+  );
+}
+
 export const siteVideos = resource({
   ...SITE, bulk: '/website/upload', slug: 'site-videos', table: 'site_videos', title: 'Website videos', singular: 'Video', orderBy: 't.sort, t.id DESC', search: ['t.title'],
   select: ', c.name AS course_name', joins: 'LEFT JOIN courses c ON c.id = t.course_id',
   fields: () => [
-    F.text('title', 'Title', { required: true }),
+    F.text('title', 'Title', { help: 'Caption shown on the website. Leave empty for none.' }),
     F.textarea('description', 'Short description'),
     F.text('youtube_url', 'YouTube link', { help: 'Best for long videos. Paste any YouTube link (watch, youtu.be, shorts).' }),
     F.file('file_key', 'Or upload a video file', { media: 'video', help: 'MP4 or WebM, up to 95 MB. Used only when there is no YouTube link.' }),
-    F.file('thumb_key', 'Cover image', { media: 'image', help: 'Optional. Without one, YouTube videos use their own picture and uploaded videos get the academy cover.' }),
+    F.file('thumb_key', 'Cover image', { media: 'image', help: 'Optional. Without one, a picture is taken from the uploaded video; YouTube videos use their own.' }),
     F.select('course_id', 'Show on course page', async (app) => Object.fromEntries((await app.db.all("SELECT id, name FROM courses WHERE show_on_website = 1 ORDER BY website_order")).map((c: any) => [String(c.id), c.name]))),
     order(), published(),
+    { type: 'custom', name: '_cover', label: '', render: (_app, rec) => <><span data-video-form data-keep={rec?.thumb_key && rec.thumb_key !== DEFAULT_COVER ? '1' : undefined}></span><script defer src="/vendor/video-covers.js"></script></> },
   ],
+  summary: (app) => coverJobs(app),
   columns: [
     { key: 'thumb_key', label: '', render: async (r, app) => (r.thumb_key ? thumb(app, r.thumb_key) : youtubeId(r.youtube_url) ? <img src={`https://i.ytimg.com/vi/${youtubeId(r.youtube_url)}/mqdefault.jpg`} alt="" class="h-12 w-16 rounded object-cover" /> : thumb(app, null)) },
-    { key: 'title', label: 'Video', render: (r) => <>{r.title}<div class="text-xs text-slate-500">{r.youtube_url ? 'YouTube' : r.file_key ? 'Uploaded file' : 'No video yet'}</div></> },
+    { key: 'title', label: 'Video', render: (r) => <>{r.title || '—'}<div class="text-xs text-slate-500">{r.youtube_url ? 'YouTube' : r.file_key ? 'Uploaded file' : 'No video yet'}</div></> },
     { key: 'course_name', label: 'Course page' },
     { key: 'sort', label: 'Order' },
     { key: 'published', label: 'Status', render: pub },
   ],
   beforeSave: async (_app, d, rec) => {
+    d.title = d.title ?? ''; // no caption is stored as empty text (the column cannot be null)
     if (d.youtube_url && !youtubeId(d.youtube_url)) throw new UserError(['That does not look like a YouTube link.']);
     if (!d.youtube_url && !d.file_key && !rec?.file_key) throw new UserError(['Add a YouTube link or upload a video file.']);
     // a video turned into a YouTube one shows the YouTube picture, not our stand-in
@@ -71,7 +89,7 @@ export const siteVideos = resource({
   },
   afterSave: (app) => ensureVideoCovers(app),
   canDelete: true,
-  display: (r) => r.title,
+  display: (r) => r.title || 'Video',
 });
 
 export const siteTestimonials = resource({

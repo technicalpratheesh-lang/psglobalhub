@@ -27,8 +27,11 @@
         return;
       }
       btn.textContent = (i + 1) + ' / ' + files.length;
-      shrink(files[i]).then(function (f) {
+      var isVideo = /^video\//.test(files[i].type);
+      Promise.all([shrink(files[i]), isVideo && window.PSGVideoCover ? PSGVideoCover.frame(files[i]) : null]).then(function (got) {
+        var f = got[0];
         var d = new FormData(); d.append('files', f, f.name); d.append('album', form.elements.album.value);
+        if (got[1]) d.append('thumb', got[1], got[1].name);
         return fetch(form.action, { method: 'POST', body: d, headers: { Accept: 'application/json' }, credentials: 'same-origin' });
       }).then(function (r) { return r.json(); }).then(function (j) {
         if (!j.ok) throw new Error(j.error);
