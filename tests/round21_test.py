@@ -148,4 +148,21 @@ form = requests.get(BASE + "/join").text
 ok('name="password"' not in form and "/brand/ent-" in form and "logo-mark" not in form, "no password box; the business logo, not PSGlobalHub")
 ok('name="id_file" accept="image/*,application/pdf" class="inp"' in form and 'name="id_file" accept="image/*,application/pdf" required' not in form, "ID proof upload is optional on the form")
 
+print("Home checks: office staff, several clients in one go")
+RID = val("SELECT id FROM users WHERE email='reception@demo.test'")
+rec = login("reception@demo.test")
+sql("DELETE FROM home_checks"); sql("UPDATE clients SET home_checked_at=NULL"); sql("UPDATE users SET field_verified_at=NULL WHERE id=?", RID)
+two = [r[0] for r in sqlite3.connect(DBF).execute(f"SELECT id FROM clients WHERE entity_id=1 AND branch_id={MB} AND status IN ('active','prospect') ORDER BY id LIMIT 2")]
+pg = mgr.get(BASE + f"/home-checks?tab=new&client_id={two[1]}").text
+ok("Office staff" in pg and f'value="{RID}"' in pg, "office staff can be chosen")
+ok(re.search(rf'name="client_id" value="{two[1]}" checked', pg) is not None, "the client you came from is already ticked")
+post(mgr, "/home-checks", {"client_id": two, "user_id": RID, "due_on": T})
+ok(val("SELECT COUNT(*) FROM home_checks") == 0, "a first-time person needs the checks confirmed")
+post(mgr, "/home-checks", {"client_id": two, "user_id": RID, "due_on": T, "checked": "1"})
+ok(len(two) == 2 and val("SELECT COUNT(*) FROM home_checks WHERE assigned_user_id=?", RID) == 2, "two clients sent in one go")
+ok(val("SELECT field_verified_at FROM users WHERE id=?", RID) is not None, "the confirmation is recorded on the person")
+for path in ("/", "/app"):
+    ok("Home checks to do" in rec.get(BASE + path).text, f"office staff see their home checks on {path}")
+ok(rec.get(BASE + f"/care/assess/new?client_id={two[0]}").status_code == 200, "and can open the assessment")
+
 summary()

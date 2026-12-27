@@ -16,6 +16,9 @@ import { shows } from '../lib/menu';
 
 const PALETTE = ['#14b8a6', '#3b82f6', '#a855f7', '#f59e0b', '#ef4444', '#10b981', '#6366f1', '#ec4899'];
 
+import { myChecks } from '../services/homecheck';
+import { HomeCheckCards } from '../views/homechecks';
+
 const r = router();
 
 
@@ -161,8 +164,10 @@ r.get('/', auth, async (c) => {
     ['/academy/fees', 'indian-rupee', 'Fees due', on('fees_due')],
   ];
 
+  const checks = await myChecks(app);
   return page(app, t('Dashboard'), (
     <>
+      <HomeCheckCards checks={checks} />
       <section class="relative mb-5 overflow-hidden rounded-2xl p-5 text-white shadow-lg sm:p-6" style={`background:radial-gradient(600px 300px at 90% -20%,rgba(255,255,255,.18),transparent 60%),linear-gradient(120deg,#0b2a4a,${col})`}>
         <div class="relative flex flex-wrap items-center gap-4">
           <div class="min-w-0">

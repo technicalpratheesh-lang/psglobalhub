@@ -158,7 +158,7 @@ export const clients = resource({
   actions: (app, r) => {
     const a: any[] = [{ label: 'Find a nurse', href: `/match?client_id=${r.id}`, style: 'p' }, { label: 'New duty', href: `/m/duties/new?client_id=${r.id}` }, { label: 'Post open duty', href: `/open-duties/new?client_id=${r.id}` }, { label: 'Service invoice', href: `/invoices/service/new?client_id=${r.id}` }, { label: 'Patient care card', href: `/care/start?client_id=${r.id}` }, { label: 'Add review', href: `/m/reviews/new?client_id=${r.id}` }];
     a.push({ label: 'Link to fill details', href: `/details-link/clients/${r.id}` });
-    if (!r.home_checked_at && app.can('care') && (app.access.isOwner || ['entity_admin', 'branch_manager'].includes(app.user!.role))) a.push({ label: 'Send for a home check', href: '/home-checks?tab=new' });
+    if (!r.home_checked_at && app.can('care') && (app.access.isOwner || ['entity_admin', 'branch_manager'].includes(app.user!.role))) a.push({ label: 'Send for a home check', href: `/home-checks?tab=new&client_id=${r.id}` });
     if (!r.user_id && app.can('care')) a.push({ label: 'Create customer app login', href: `/people/client/${r.id}/login`, post: true, confirm: 'Create an app login for this family with their mobile number? They will see only their own care, reports and payments.' });
     if (r.lat && r.lng) a.push({ label: 'Map', href: `https://www.google.com/maps?q=${r.lat},${r.lng}`, blank: true });
     return a;
