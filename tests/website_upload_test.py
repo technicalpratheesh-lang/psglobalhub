@@ -15,6 +15,8 @@ ok("100%" not in val("SELECT value FROM site_settings WHERE key='stats'"), "no 1
 ok(val("SELECT COUNT(*) FROM site_testimonials WHERE published=1") == 0, "sample testimonials hidden")
 
 print("2. Bulk upload")
+for p in ("/m/site-gallery", "/m/site-videos"):
+    ok('href="/website/upload" class="btn btn-p"' in own.get(BASE + p).text, f"upload button on {p}")
 ok("Add photos &amp; videos" in own.get(BASE + "/website/upload").text, "upload page opens")
 g, v = val("SELECT COUNT(*) FROM site_gallery"), val("SELECT COUNT(*) FROM site_videos")
 files = [("files", ("class one.png", PNG, "image/png")), ("files", ("lab.png", PNG, "image/png")), ("files", ("tour.mp4", b"\0\0\0\x18ftypmp42" + b"0" * 64, "video/mp4"))]

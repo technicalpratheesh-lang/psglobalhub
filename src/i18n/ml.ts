@@ -2133,5 +2133,6 @@ const ML: Record<string, string> = {
   "Only use pictures of people who agreed to be shown on the website. Videos up to 95 MB; put longer ones on YouTube and add the link under Videos.": "വെബ്‌സൈറ്റിൽ കാണിക്കാൻ സമ്മതിച്ചവരുടെ ചിത്രങ്ങൾ മാത്രം ഇടുക. വീഡിയോ 95 MB വരെ; നീളമുള്ളവ YouTube-ൽ ഇട്ട് ലിങ്ക് ചേർക്കുക.",
   "See the gallery": "ഗാലറി കാണുക",
   "See the videos": "വീഡിയോകൾ കാണുക",
+  "Upload many": "ഒന്നിച്ച് അപ്‌ലോഡ്",
 };
 export default ML;

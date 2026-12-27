@@ -2133,5 +2133,6 @@ const TA: Record<string, string> = {
   "Only use pictures of people who agreed to be shown on the website. Videos up to 95 MB; put longer ones on YouTube and add the link under Videos.": "இணையதளத்தில் காட்ட ஒப்புக்கொண்டவர்களின் படங்களை மட்டும் பயன்படுத்தவும். வீடியோ 95 MB வரை; நீளமானவற்றை YouTube-இல் பதிவேற்றி இணைப்பைச் சேர்க்கவும்.",
   "See the gallery": "கேலரியைப் பார்",
   "See the videos": "வீடியோக்களைப் பார்",
+  "Upload many": "மொத்தமாகப் பதிவேற்று",
 };
 export default TA;

@@ -59,6 +59,7 @@ export type Resource = {
   canCreate?: boolean;
   canEdit?: boolean;
   canDelete?: boolean;
+  bulk?: string;               // page for adding many at once; shown as a button on the list
   codeField?: string;          // auto-numbered column
   codeType?: string;           // e.g. CL -> TATA-CL-000001
   codeYearly?: boolean;
