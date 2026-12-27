@@ -2134,5 +2134,6 @@ const TA: Record<string, string> = {
   "See the gallery": "கேலரியைப் பார்",
   "See the videos": "வீடியோக்களைப் பார்",
   "Upload many": "மொத்தமாகப் பதிவேற்று",
+  "Optional. Without one, YouTube videos use their own picture and uploaded videos get the academy cover.": "விருப்பம். இல்லையெனில் YouTube வீடியோவுக்கு அதன் படமும், பதிவேற்றியவற்றுக்கு அகாடமி அட்டைப்படமும் வரும்.",
 };
 export default TA;

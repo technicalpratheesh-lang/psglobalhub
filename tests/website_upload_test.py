@@ -26,4 +26,12 @@ ok(val("SELECT COUNT(*) FROM site_gallery WHERE category='Classroom' AND publish
 r = own.post(BASE + "/website/upload", files=[("files", ("notes.txt", b"hello", "text/plain"))], headers={**H, "Accept": "application/json"})
 ok(r.json()["ok"] is False and "notes.txt" not in r.json().get("ok_name", "") and val("SELECT COUNT(*) FROM site_gallery") == g + 2, "a wrong file type is refused")
 ok(rec.get(BASE + "/website/upload").status_code == 403, "only people who manage the website")
+print("3. Default video cover")
+import re
+D = "site/defaults/video-cover.jpg"
+ok(val("SELECT thumb_key FROM site_videos WHERE file_key IS NOT NULL ORDER BY id DESC LIMIT 1") == D, "an uploaded video with no cover gets the default")
+ok(val("SELECT COUNT(*) FROM site_videos WHERE thumb_key='/assets/img/video-thumb-1.webp'") == 1, "a chosen cover is left alone")
+url = re.search(r'src="(/files\?[^"]+)"', own.get(BASE + "/m/site-videos").text).group(1).replace("&amp;", "&")
+r = own.get(BASE + url)
+ok(r.status_code == 200 and r.headers.get("content-type") == "image/jpeg" and len(r.content) > 10000, "the default picture opens")
 summary()
