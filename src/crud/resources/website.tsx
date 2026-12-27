@@ -29,6 +29,21 @@ export function youtubeId(url: string | null | undefined) {
   return m ? m[1] : null;
 }
 
+/** Cover shown for an uploaded video that was given none. The website can only read files under site/, so the
+    picture that ships here (public/brand/video-cover.jpg) is copied to storage the first time it is needed. */
+export const DEFAULT_COVER = 'site/defaults/video-cover.jpg';
+export async function ensureVideoCovers(app: App) {
+  // YouTube videos without a cover keep their own YouTube thumbnail
+  const bare = "(thumb_key IS NULL OR thumb_key = '') AND COALESCE(youtube_url, '') = ''";
+  if (!(await app.db.value(`SELECT id FROM site_videos WHERE ${bare} LIMIT 1`))) return;
+  if (!(await app.env.FILES.head(DEFAULT_COVER))) {
+    const res = await app.env.ASSETS.fetch(new URL('/brand/video-cover.jpg', app.c!.req.url));
+    if (!res.ok) return;
+    await app.env.FILES.put(DEFAULT_COVER, await res.arrayBuffer(), { httpMetadata: { contentType: 'image/jpeg' } });
+  }
+  await app.db.run(`UPDATE site_videos SET thumb_key = ?, updated_at = CURRENT_TIMESTAMP WHERE ${bare}`, DEFAULT_COVER);
+}
+
 export const siteVideos = resource({
   ...SITE, bulk: '/website/upload', slug: 'site-videos', table: 'site_videos', title: 'Website videos', singular: 'Video', orderBy: 't.sort, t.id DESC', search: ['t.title'],
   select: ', c.name AS course_name', joins: 'LEFT JOIN courses c ON c.id = t.course_id',
@@ -37,7 +52,7 @@ export const siteVideos = resource({
     F.textarea('description', 'Short description'),
     F.text('youtube_url', 'YouTube link', { help: 'Best for long videos. Paste any YouTube link (watch, youtu.be, shorts).' }),
     F.file('file_key', 'Or upload a video file', { media: 'video', help: 'MP4 or WebM, up to 95 MB. Used only when there is no YouTube link.' }),
-    F.file('thumb_key', 'Cover image', { media: 'image', help: 'Optional. YouTube videos use their own thumbnail when empty.' }),
+    F.file('thumb_key', 'Cover image', { media: 'image', help: 'Optional. Without one, YouTube videos use their own picture and uploaded videos get the academy cover.' }),
     F.select('course_id', 'Show on course page', async (app) => Object.fromEntries((await app.db.all("SELECT id, name FROM courses WHERE show_on_website = 1 ORDER BY website_order")).map((c: any) => [String(c.id), c.name]))),
     order(), published(),
   ],
@@ -51,7 +66,10 @@ export const siteVideos = resource({
   beforeSave: async (_app, d, rec) => {
     if (d.youtube_url && !youtubeId(d.youtube_url)) throw new UserError(['That does not look like a YouTube link.']);
     if (!d.youtube_url && !d.file_key && !rec?.file_key) throw new UserError(['Add a YouTube link or upload a video file.']);
+    // a video turned into a YouTube one shows the YouTube picture, not our stand-in
+    if (d.youtube_url && !d.thumb_key && rec?.thumb_key === DEFAULT_COVER) d.thumb_key = null;
   },
+  afterSave: (app) => ensureVideoCovers(app),
   canDelete: true,
   display: (r) => r.title,
 });

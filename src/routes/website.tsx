@@ -4,7 +4,7 @@ import { page } from '../lib/render';
 import { UploadError } from '../lib/files';
 import { dmy, label } from '../lib/util';
 import { Badge, Card, Stat } from '../views/ui';
-import { thumb } from '../crud/resources/website';
+import { ensureVideoCovers, thumb } from '../crud/resources/website';
 import { t } from '../i18n';
 
 const r = router();
@@ -59,6 +59,7 @@ async function settings(db: any): Promise<Record<string, string>> {
 r.get('/website', need('website'), async (c) => {
   const app = c.get('app');
   const site = (app.env.SITE_URL ?? '').replace(/\/$/, '');
+  await ensureVideoCovers(app); // videos added before there was a default cover
   const n = async (sql: string) => Number(await app.db.value(sql));
   const [courses, videos, posts, testis, subs] = await Promise.all([
     n('SELECT COUNT(*) FROM courses WHERE show_on_website = 1'), n('SELECT COUNT(*) FROM site_videos WHERE published = 1'),
@@ -177,6 +178,7 @@ r.post('/website/settings', need('website'), async (c) => {
    without JavaScript the same form posts them together. */
 r.get('/website/upload', need('website'), async (c) => {
   const app = c.get('app');
+  await ensureVideoCovers(app);
   const albums = await app.db.all("SELECT DISTINCT category FROM site_gallery WHERE category IS NOT NULL AND category != '' ORDER BY category");
   return page(app, 'Add photos & videos', (
     <div class="mx-auto max-w-2xl space-y-4">
@@ -213,6 +215,7 @@ r.post('/website/upload', need('website'), async (c) => {
       failed.push(`${file.name}: ${e.message}`);
     }
   }
+  if (videos) await ensureVideoCovers(app);
   if (c.req.header('accept') === 'application/json') return c.json({ ok: !failed.length && !!files.length, error: failed.join(' ') || (files.length ? '' : 'No file received.') });
   if (!files.length) return app.back({ errors: ['Choose at least one photo or video.'] }, '/website/upload');
   return app.back(failed.length ? { warn: `${photos} photo(s), ${videos} video(s) added. ${failed.join(' ')}` } : { ok: `${photos} photo(s), ${videos} video(s) added.` }, '/website/upload');
