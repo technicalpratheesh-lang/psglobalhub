@@ -4,7 +4,7 @@ import { page } from '../lib/render';
 import { UploadError } from '../lib/files';
 import { dmy, label } from '../lib/util';
 import { Badge, Card, Stat } from '../views/ui';
-import { ensureVideoCovers, thumb } from '../crud/resources/website';
+import { coverJobs, DEFAULT_COVER, ensureVideoCovers, thumb } from '../crud/resources/website';
 import { t } from '../i18n';
 
 const r = router();
@@ -69,8 +69,10 @@ r.get('/website', need('website'), async (c) => {
   const regs = await app.db.all(`SELECT s.*, c.name AS course_name FROM students s LEFT JOIN courses c ON c.id = s.course_id WHERE s.source = 'website' ORDER BY s.id DESC LIMIT 12`);
   const list = await app.db.all('SELECT id, name, slug, image_key, featured, website_order FROM courses WHERE show_on_website = 1 ORDER BY website_order, name');
   const thumbs = await Promise.all(list.map((x: any) => thumb(app, x.image_key, 'h-10 w-14')));
+  const covers = await coverJobs(app);
   const body = (
     <div class="space-y-5">
+      {covers}
       <div class="flex flex-wrap items-center gap-3">
         <div><h1 class="text-xl font-semibold">Academy website</h1><p class="text-sm text-slate-500">Everything on the public website is edited here. Changes show on the site immediately.</p></div>
         <div class="ml-auto flex gap-2">
@@ -179,10 +181,12 @@ r.post('/website/settings', need('website'), async (c) => {
 r.get('/website/upload', need('website'), async (c) => {
   const app = c.get('app');
   await ensureVideoCovers(app);
+  const covers = await coverJobs(app);
   const albums = await app.db.all("SELECT DISTINCT category FROM site_gallery WHERE category IS NOT NULL AND category != '' ORDER BY category");
   return page(app, 'Add photos & videos', (
     <div class="mx-auto max-w-2xl space-y-4">
       <div><h1 class="text-xl font-semibold">{t('Add photos & videos')}</h1><p class="text-sm text-slate-500">{t('Choose as many as you like. Photos go to the website Gallery, videos to the website Videos.')}</p></div>
+      {covers}
       <form method="post" action="/website/upload" enctype="multipart/form-data" class="card space-y-4 p-5" data-bulk data-no-draft>
         <label class="block text-sm font-medium">{t('Photos and videos')}<input type="file" name="files" multiple required accept="image/*,video/mp4,video/webm" class="inp mt-1" /></label>
         <label class="block text-sm font-medium">{t('Album')}<input name="album" list="albums" maxlength={60} placeholder={t('e.g. Classroom, Practical lab, Events')} class="inp mt-1" /><datalist id="albums">{albums.map((a: any) => <option value={a.category} />)}</datalist></label>
@@ -191,6 +195,7 @@ r.get('/website/upload', need('website'), async (c) => {
         <ul class="space-y-1 text-sm" data-bulk-list aria-live="polite"></ul>
       </form>
       <div class="flex gap-2"><a class="btn btn-g" href="/m/site-gallery">{t('See the gallery')}</a><a class="btn btn-g" href="/m/site-videos">{t('See the videos')}</a></div>
+      <script defer src="/vendor/video-covers.js"></script>
       <script defer src="/vendor/bulk-upload.js"></script>
     </div>
   ));
@@ -207,8 +212,11 @@ r.post('/website/upload', need('website'), async (c) => {
     const video = file.type.startsWith('video/');
     try {
       const key = await app.upload(video ? 'site-videos' : 'site-gallery', file, { media: video ? 'video' : 'image' });
-      const name = file.name.replace(/\.[^.]+$/, '').slice(0, 100);
-      if (video) { await app.insert('site_videos', { title: album ?? name, file_key: key, sort: 0, published: 1 }); videos++; }
+      if (video) {
+        const cover = f.get('thumb') as unknown; // taken from the video by the upload page
+        const thumbKey = cover ? await app.upload('site-videos', cover, { media: 'image' }) : null;
+        await app.insert('site_videos', { title: album ?? '' /* never the file name: it would show as the caption */, file_key: key, thumb_key: thumbKey, sort: 0, published: 1 }); videos++;
+      }
       else { await app.insert('site_gallery', { image_key: key, category: album, sort: 0, published: 1 }); photos++; }
     } catch (e) {
       if (!(e instanceof UploadError)) throw e;
@@ -219,6 +227,21 @@ r.post('/website/upload', need('website'), async (c) => {
   if (c.req.header('accept') === 'application/json') return c.json({ ok: !failed.length && !!files.length, error: failed.join(' ') || (files.length ? '' : 'No file received.') });
   if (!files.length) return app.back({ errors: ['Choose at least one photo or video.'] }, '/website/upload');
   return app.back(failed.length ? { warn: `${photos} photo(s), ${videos} video(s) added. ${failed.join(' ')}` } : { ok: `${photos} photo(s), ${videos} video(s) added.` }, '/website/upload');
+});
+
+// a picture the browser took from an already uploaded video; a cover someone chose is never replaced
+r.post('/website/video-cover/:id{[0-9]+}', need('website'), async (c) => {
+  const app = c.get('app');
+  const v = await app.db.find('site_videos', Number(c.req.param('id')));
+  if (!v || v.youtube_url || (v.thumb_key && v.thumb_key !== DEFAULT_COVER)) return c.json({ ok: false });
+  try {
+    const key = await app.upload('site-videos', (await c.req.formData()).get('cover') as unknown, { media: 'image' });
+    if (key) await app.patch('site_videos', v.id, { thumb_key: key }, v);
+    return c.json({ ok: !!key });
+  } catch (e) {
+    if (!(e instanceof UploadError)) throw e;
+    return c.json({ ok: false });
+  }
 });
 
 export default r;

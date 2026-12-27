@@ -2135,5 +2135,8 @@ const ML: Record<string, string> = {
   "See the videos": "വീഡിയോകൾ കാണുക",
   "Upload many": "ഒന്നിച്ച് അപ്‌ലോഡ്",
   "Optional. Without one, YouTube videos use their own picture and uploaded videos get the academy cover.": "നിർബന്ധമില്ല. ഇല്ലെങ്കിൽ YouTube വീഡിയോയ്ക്ക് അതിന്റെ ചിത്രവും അപ്‌ലോഡ് ചെയ്തവയ്ക്ക് അക്കാദമി കവറും വരും.",
+  "Taking cover pictures from your videos. Keep this page open.": "നിങ്ങളുടെ വീഡിയോകളിൽ നിന്ന് കവർ ചിത്രം എടുക്കുന്നു. ഈ പേജ് തുറന്നുവെക്കുക.",
+  "Optional. Without one, a picture is taken from the uploaded video; YouTube videos use their own.": "നിർബന്ധമില്ല. ഇല്ലെങ്കിൽ അപ്‌ലോഡ് ചെയ്ത വീഡിയോയിൽ നിന്ന് ചിത്രം എടുക്കും; YouTube വീഡിയോയ്ക്ക് അതിന്റെ ചിത്രം.",
+  "Caption shown on the website. Leave empty for none.": "വെബ്‌സൈറ്റിൽ കാണിക്കുന്ന അടിക്കുറിപ്പ്. വേണ്ടെങ്കിൽ ഒഴിച്ചിടുക.",
 };
 export default ML;
