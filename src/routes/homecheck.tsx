@@ -1,11 +1,11 @@
 // Home checks (admin / manager): send a client to a verified field staff member, verify the visit, then assign a nurse.
-// Field staff verification lives on the same page (tab "Field staff").
+// Field staff verification lives on the same page (tab "Field & office staff").
 import { router, auth, form, notFound, forbid } from './_shared';
 import { page } from '../lib/render';
 import { UserError } from '../lib/app';
-import { SERVICE_TYPES } from '../lib/config';
+import { ROLES, SERVICE_TYPES } from '../lib/config';
 import { addDays, dmy, today } from '../lib/util';
-import { Badge, Card, Empty } from '../views/ui';
+import { Badge } from '../views/ui';
 import * as HC from '../services/homecheck';
 import { t } from '../i18n';
 
@@ -28,37 +28,47 @@ r.get('/home-checks', auth, async (c) => {
       AND NOT EXISTS (SELECT 1 FROM home_checks h WHERE h.client_id = t.id AND h.status IN ('assigned','sent_back','submitted')) ORDER BY t.id DESC LIMIT 100`, ...sc.params) : Promise.resolve([]),
     app.db.first<any>(`SELECT SUM(h.status = 'submitted') AS verify, SUM(h.status IN ('assigned','sent_back')) AS open FROM home_checks h WHERE ${s.sql}`, ...s.params),
   ]);
-  const verified = fs.filter((x) => x.field_verified_at);
-  const tabs: [string, string, number | null][] = [['verify', 'To verify', Number(counts?.verify ?? 0)], ['open', 'With field staff', Number(counts?.open ?? 0)], ['new', 'Send for a home check', null], ['done', 'Done', null], ['staff', 'Field staff', fs.length]];
-  const AssignForm = ({ clientId }: { clientId?: number }) => verified.length ? (
-    <form method="post" action="/home-checks" class="flex flex-wrap items-end gap-2">
-      {clientId ? <input type="hidden" name="client_id" value={clientId} /> : null}
-      <select name="user_id" required class="inp !w-auto !py-1 text-sm"><option value="">{t('Field staff')}…</option>{verified.map((f) => <option value={f.id}>{f.name}{Number(f.open_checks) ? ` (${f.open_checks} ${t('open')})` : ''}</option>)}</select>
-      <input type="date" name="due_on" value={addDays(today(), 2)} min={today()} class="inp !w-auto !py-1 text-sm" />
-      <input name="instructions" placeholder={t('Note for the visit (optional)')} class="inp !w-56 !py-1 text-sm" maxlength={300} />
-      <button class="btn btn-p !py-1 text-sm">{t('Send')}</button>
-    </form>) : <a href="/home-checks?tab=staff" class="text-sm text-amber-700">{t('Verify a field staff member first')} →</a>;
+  const pick = Number(c.req.query('client_id') ?? 0); // came from a client's page: that one is ticked and listed first
+  if (pick) fresh.sort((a, b) => Number(b.id === pick) - Number(a.id === pick));
+  const tabs: [string, string, number | null][] = [['verify', 'To verify', Number(counts?.verify ?? 0)], ['open', 'With field staff', Number(counts?.open ?? 0)], ['new', 'Send for a home check', null], ['done', 'Done', null], ['staff', 'Field & office staff', fs.length]];
+  const groups: [string, any[]][] = [['Field coordinators', fs.filter((x) => x.role === 'field_coordinator')], ['Office staff', fs.filter((x) => x.role !== 'field_coordinator')]];
   return page(app, 'Home checks', (
     <div class="space-y-4">
-      <p class="text-sm text-slate-600">{t('Send new clients to a verified field staff member. They visit the home and fill the care assessment with GPS; you verify it, then assign a nurse.')}</p>
+      <p class="text-sm text-slate-600">{t('Send a field coordinator or office staff member to new clients. They visit the home and fill the care assessment with GPS; you verify it, then assign a nurse.')}</p>
       <div class="flex flex-wrap gap-2">{tabs.map(([k, l, n]) => <a href={`?tab=${k}`} class={`btn ${tab === k ? 'btn-p' : 'btn-g'}`}>{t(l)}{n ? <span class="ml-1 rounded-full bg-white/30 px-1.5 text-xs">{n}</span> : null}</a>)}</div>
       {tab === 'staff' ? (
         <div class="grid gap-3 lg:grid-cols-2">
           {fs.length ? fs.map((f) => {
             const v = JSON.parse(f.field_verify_json || '{}');
             return <form method="post" action={`/field-staff/${f.id}/verify`} class="card space-y-2 p-4 text-sm">
-              <div class="flex items-center gap-2"><b>{f.name}</b><span class="text-xs text-slate-500">{f.phone}</span><span class="ml-auto">{f.field_verified_at ? <Badge v="verified" tone="green" /> : <Badge v="not verified" tone="amber" />}</span></div>
+              <div class="flex items-center gap-2"><b>{f.name}</b><span class="text-xs text-slate-500">{t(ROLES[f.role] ?? '')} {f.phone}</span><span class="ml-auto">{f.field_verified_at ? <Badge v="verified" tone="green" /> : <Badge v="not verified" tone="amber" />}</span></div>
               {f.field_verified_at ? <div class="text-xs text-slate-500">{t('Verified')} {dmy(f.field_verified_at, true)}{f.verified_by_name ? ` · ${f.verified_by_name}` : ''} · {f.done_checks} {t('home checks done')}</div> : null}
               {HC.FIELD_CHECKS.map(([k, l, must]) => <label class="flex items-center gap-2"><input type="checkbox" name="check" value={k} checked={(v.ticked ?? []).includes(k)} class="h-4 w-4 accent-teal-600" />{t(l)}{must ? <span class="text-rose-600">*</span> : null}</label>)}
               <input name="note" value={v.note ?? ''} placeholder={t('Note (optional)')} class="inp" maxlength={300} />
               <div class="flex gap-2"><button class="btn btn-p">{t('Save check')}</button>{f.field_verified_at ? <button formaction={`/field-staff/${f.id}/unverify`} class="btn btn-g text-rose-700">{t('Remove verification')}</button> : null}</div>
             </form>;
-          }) : <div class="card p-6 text-sm text-slate-500">{t('No field staff logins in this business yet. Add a user with the role Field coordinator (Users & roles), or give an existing login that role here.')}</div>}
+          }) : <div class="card p-6 text-sm text-slate-500">{t('No field or office staff logins in this business yet. Add them under Users & roles.')}</div>}
         </div>
       ) : tab === 'new' ? (
-        <Card title="Clients without a home check" icon="house" cls="overflow-x-auto">
-          <table class="tbl w-full text-sm"><tbody>{fresh.length ? fresh.map((x) => <tr><td><a class="font-medium text-teal-700" href={`/m/clients/${x.id}`}>{x.name}</a><div class="text-xs text-slate-500">{x.client_code} · {x.location ?? '—'} · {t(SERVICE_TYPES[x.service_type] ?? '—')}</div></td><td><AssignForm clientId={x.id} /></td></tr>) : <Empty cols={2} text="Every client has a home check." />}</tbody></table>
-        </Card>
+        !fresh.length ? <div class="card p-6 text-center text-sm text-slate-500">{t('Every client has a home check.')}</div>
+        : !fs.length ? <div class="card p-6 text-sm text-slate-500">{t('No field or office staff logins in this business yet. Add them under Users & roles.')}</div> : (
+          <form method="post" action="/home-checks" x-data="{n:false}" data-no-draft data-no-qf class="space-y-3">
+            <div class="card grid gap-3 p-4 text-sm sm:grid-cols-3">
+              <label class="block">{t('1. Who will visit?')}
+                <select name="user_id" required class="inp mt-1" x-on:change="n = $event.target.selectedOptions[0].dataset.new === '1'">
+                  <option value="">{t('Choose a person')}…</option>
+                  {groups.filter(([, l]) => l.length).map(([g, l]) => <optgroup label={t(g)}>{l.map((f) => <option value={f.id} data-new={f.field_verified_at ? '0' : '1'}>{f.name}{Number(f.open_checks) ? ` (${f.open_checks} ${t('open')})` : ''}{f.field_verified_at ? '' : ` — ${t('first time')}`}</option>)}</optgroup>)}
+                </select></label>
+              <label class="block">{t('2. Visit by')}<input type="date" name="due_on" value={addDays(today(), 2)} min={today()} class="inp mt-1" /></label>
+              <label class="block">{t('Note for the visit (optional)')}<input name="instructions" class="inp mt-1" maxlength={300} /></label>
+              <label class="flex items-start gap-2 rounded-xl bg-amber-50 p-3 text-amber-900 sm:col-span-3" x-show="n" style="display:none"><input type="checkbox" name="checked" value="1" class="mt-0.5 h-4 w-4 accent-teal-600" /> <span>{t('First time for this person: I have seen their ID and police clearance, verified their address, and they have a GPS phone and training.')}</span></label>
+            </div>
+            <div class="card p-4 text-sm">
+              <div class="mb-1 font-semibold">{t('3. Tick the clients')}</div>
+              {fresh.map((x) => <label class="flex items-start gap-3 border-t border-slate-100 py-2.5 first:border-0"><input type="checkbox" name="client_id" value={x.id} checked={x.id === pick} class="mt-1 h-5 w-5 shrink-0 accent-teal-600" /><span class="min-w-0"><b>{x.name}</b><span class="block text-xs text-slate-500">{x.client_code} · {x.location ?? '—'} · {t(SERVICE_TYPES[x.service_type] ?? '—')}</span></span></label>)}
+            </div>
+            <button class="btn btn-p w-full sm:w-auto">{t('Send')}</button>
+          </form>)
       ) : (
         <div class="space-y-3">
           {checks.length ? checks.map((h) => (
@@ -87,8 +97,18 @@ r.get('/home-checks', auth, async (c) => {
 r.post('/home-checks', auth, async (c) => {
   const app = c.get('app'); guard(app);
   const f = await form(c);
-  await HC.assign(app, Number(f.get('client_id')), Number(f.get('user_id')), String(f.get('due_on') ?? '') || null, String(f.get('instructions') ?? '').trim().slice(0, 300) || null);
-  return app.back({ ok: 'Sent. The field staff member sees it on their app.' }, '/home-checks?tab=open');
+  const ids = [...new Set(f.getAll('client_id').map(Number).filter(Boolean))].slice(0, 100);
+  if (!ids.length) throw new UserError('Tick at least one client.');
+  if (!Number(f.get('user_id'))) throw new UserError('Choose who will visit.');
+  const due = String(f.get('due_on') ?? '') || null, note = String(f.get('instructions') ?? '').trim().slice(0, 300) || null;
+  let sent = 0;
+  const failed: string[] = [];
+  for (const id of ids) {
+    try { await HC.assign(app, id, Number(f.get('user_id')), due, note, f.get('checked') === '1'); sent++; }
+    catch (e) { if (!(e instanceof UserError)) throw e; failed.push(...e.list); }
+  }
+  if (!sent) throw new UserError(failed[0]);
+  return app.back(failed.length ? { warn: `${sent} sent. Not sent: ${[...new Set(failed)].join(' ')}` } : { ok: 'Sent. The staff member sees it on their app.' }, '/home-checks?tab=open');
 });
 async function load(app: any, id: string) {
   const s = app.access.scope('h');

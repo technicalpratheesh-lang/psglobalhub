@@ -5,6 +5,7 @@ import { UploadError } from '../lib/files';
 import { dmy, label } from '../lib/util';
 import { Badge, Card, Stat } from '../views/ui';
 import { thumb } from '../crud/resources/website';
+import { t } from '../i18n';
 
 const r = router();
 
@@ -170,6 +171,51 @@ r.post('/website/settings', need('website'), async (c) => {
   await app.db.batch(stmts);
   if (Object.keys(changed).length) await app.audit('updated', 'site_settings', 0, Object.fromEntries(Object.entries(changed).map(([k, [a]]) => [k, a])), Object.fromEntries(Object.entries(changed).map(([k, [, b]]) => [k, b])));
   return app.back({ ok: Object.keys(changed).length ? `Saved. ${Object.keys(changed).length} item(s) updated on the website.` : 'No changes.' }, '/website/settings');
+});
+
+/* Many photos and videos at once. The page sends one file per request (public/vendor/bulk-upload.js);
+   without JavaScript the same form posts them together. */
+r.get('/website/upload', need('website'), async (c) => {
+  const app = c.get('app');
+  const albums = await app.db.all("SELECT DISTINCT category FROM site_gallery WHERE category IS NOT NULL AND category != '' ORDER BY category");
+  return page(app, 'Add photos & videos', (
+    <div class="mx-auto max-w-2xl space-y-4">
+      <div><h1 class="text-xl font-semibold">{t('Add photos & videos')}</h1><p class="text-sm text-slate-500">{t('Choose as many as you like. Photos go to the website Gallery, videos to the website Videos.')}</p></div>
+      <form method="post" action="/website/upload" enctype="multipart/form-data" class="card space-y-4 p-5" data-bulk data-no-draft>
+        <label class="block text-sm font-medium">{t('Photos and videos')}<input type="file" name="files" multiple required accept="image/*,video/mp4,video/webm" class="inp mt-1" /></label>
+        <label class="block text-sm font-medium">{t('Album')}<input name="album" list="albums" maxlength={60} placeholder={t('e.g. Classroom, Practical lab, Events')} class="inp mt-1" /><datalist id="albums">{albums.map((a: any) => <option value={a.category} />)}</datalist></label>
+        <p class="text-xs text-slate-500">{t('Only use pictures of people who agreed to be shown on the website. Videos up to 95 MB; put longer ones on YouTube and add the link under Videos.')}</p>
+        <button class="btn btn-p w-full">{t('Upload')}</button>
+        <ul class="space-y-1 text-sm" data-bulk-list aria-live="polite"></ul>
+      </form>
+      <div class="flex gap-2"><a class="btn btn-g" href="/m/site-gallery">{t('See the gallery')}</a><a class="btn btn-g" href="/m/site-videos">{t('See the videos')}</a></div>
+      <script defer src="/vendor/bulk-upload.js"></script>
+    </div>
+  ));
+});
+
+r.post('/website/upload', need('website'), async (c) => {
+  const app = c.get('app');
+  const f = await c.req.formData();
+  const album = String(f.get('album') ?? '').trim().slice(0, 60) || null;
+  const files = (f.getAll('files') as unknown as (File | string)[]).filter((x): x is File => typeof x !== 'string' && x.size > 0).slice(0, 60);
+  let photos = 0, videos = 0;
+  const failed: string[] = [];
+  for (const file of files) {
+    const video = file.type.startsWith('video/');
+    try {
+      const key = await app.upload(video ? 'site-videos' : 'site-gallery', file, { media: video ? 'video' : 'image' });
+      const name = file.name.replace(/\.[^.]+$/, '').slice(0, 100);
+      if (video) { await app.insert('site_videos', { title: album ?? name, file_key: key, sort: 0, published: 1 }); videos++; }
+      else { await app.insert('site_gallery', { image_key: key, category: album, sort: 0, published: 1 }); photos++; }
+    } catch (e) {
+      if (!(e instanceof UploadError)) throw e;
+      failed.push(`${file.name}: ${e.message}`);
+    }
+  }
+  if (c.req.header('accept') === 'application/json') return c.json({ ok: !failed.length && !!files.length, error: failed.join(' ') || (files.length ? '' : 'No file received.') });
+  if (!files.length) return app.back({ errors: ['Choose at least one photo or video.'] }, '/website/upload');
+  return app.back(failed.length ? { warn: `${photos} photo(s), ${videos} video(s) added. ${failed.join(' ')}` } : { ok: `${photos} photo(s), ${videos} video(s) added.` }, '/website/upload');
 });
 
 export default r;
