@@ -99,6 +99,7 @@ export const MENU: MenuSection[] = [
   { title: 'Academy website', items: [
     { key: 'web', href: '/website', icon: 'globe', label: 'Website overview', can: (a) => a.can('website'), kinds: acad },
     { key: 'web_pages', href: '/website/settings', icon: 'settings-2', label: 'Pages & contact info', can: (a) => a.can('website'), kinds: acad },
+    { key: 'web_upload', href: '/website/upload', icon: 'upload', label: 'Add photos & videos', can: (a) => a.can('website'), kinds: acad },
     { key: 'web_videos', href: '/m/site-videos', icon: 'clapperboard', label: 'Videos', can: (a) => a.can('website'), kinds: acad },
     { key: 'web_posts', href: '/m/site-posts', icon: 'newspaper', label: 'News & updates', can: (a) => a.can('website'), kinds: acad },
     { key: 'web_gallery', href: '/m/site-gallery', icon: 'images', label: 'Gallery', can: (a) => a.can('website'), kinds: acad },

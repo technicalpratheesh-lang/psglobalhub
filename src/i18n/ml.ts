@@ -2126,5 +2126,12 @@ const ML: Record<string, string> = {
   "Tick at least one client.": "ഒരു ക്ലയന്റിനെയെങ്കിലും ടിക്ക് ചെയ്യുക.",
   "Choose who will visit.": "ആരാണ് സന്ദർശിക്കുന്നതെന്ന് തിരഞ്ഞെടുക്കുക.",
   "Sent. The staff member sees it on their app.": "അയച്ചു. സ്റ്റാഫിന് അവരുടെ ആപ്പിൽ കാണാം.",
+  "Add photos & videos": "ഫോട്ടോകളും വീഡിയോകളും ചേർക്കുക",
+  "Choose as many as you like. Photos go to the website Gallery, videos to the website Videos.": "എത്ര വേണമെങ്കിലും തിരഞ്ഞെടുക്കാം. ഫോട്ടോകൾ വെബ്‌സൈറ്റ് ഗാലറിയിലേക്കും വീഡിയോകൾ വീഡിയോസിലേക്കും പോകും.",
+  "Photos and videos": "ഫോട്ടോകളും വീഡിയോകളും",
+  "e.g. Classroom, Practical lab, Events": "ഉദാ: ക്ലാസ്‌റൂം, പ്രാക്ടിക്കൽ ലാബ്, പരിപാടികൾ",
+  "Only use pictures of people who agreed to be shown on the website. Videos up to 95 MB; put longer ones on YouTube and add the link under Videos.": "വെബ്‌സൈറ്റിൽ കാണിക്കാൻ സമ്മതിച്ചവരുടെ ചിത്രങ്ങൾ മാത്രം ഇടുക. വീഡിയോ 95 MB വരെ; നീളമുള്ളവ YouTube-ൽ ഇട്ട് ലിങ്ക് ചേർക്കുക.",
+  "See the gallery": "ഗാലറി കാണുക",
+  "See the videos": "വീഡിയോകൾ കാണുക",
 };
 export default ML;

@@ -2126,5 +2126,12 @@ const TA: Record<string, string> = {
   "Tick at least one client.": "குறைந்தது ஒரு வாடிக்கையாளரைத் தேர்வு செய்யவும்.",
   "Choose who will visit.": "யார் செல்வார் என்று தேர்ந்தெடுக்கவும்.",
   "Sent. The staff member sees it on their app.": "அனுப்பப்பட்டது. பணியாளர் தனது செயலியில் காண்பார்.",
+  "Add photos & videos": "புகைப்படங்கள் & வீடியோக்கள் சேர்",
+  "Choose as many as you like. Photos go to the website Gallery, videos to the website Videos.": "எத்தனை வேண்டுமானாலும் தேர்ந்தெடுக்கலாம். புகைப்படங்கள் கேலரிக்கும் வீடியோக்கள் வீடியோ பகுதிக்கும் செல்லும்.",
+  "Photos and videos": "புகைப்படங்கள் மற்றும் வீடியோக்கள்",
+  "e.g. Classroom, Practical lab, Events": "எ.கா. வகுப்பறை, செய்முறை ஆய்வகம், நிகழ்வுகள்",
+  "Only use pictures of people who agreed to be shown on the website. Videos up to 95 MB; put longer ones on YouTube and add the link under Videos.": "இணையதளத்தில் காட்ட ஒப்புக்கொண்டவர்களின் படங்களை மட்டும் பயன்படுத்தவும். வீடியோ 95 MB வரை; நீளமானவற்றை YouTube-இல் பதிவேற்றி இணைப்பைச் சேர்க்கவும்.",
+  "See the gallery": "கேலரியைப் பார்",
+  "See the videos": "வீடியோக்களைப் பார்",
 };
 export default TA;
