@@ -30,7 +30,7 @@ export function youtubeId(url: string | null | undefined) {
 }
 
 export const siteVideos = resource({
-  ...SITE, slug: 'site-videos', table: 'site_videos', title: 'Website videos', singular: 'Video', orderBy: 't.sort, t.id DESC', search: ['t.title'],
+  ...SITE, bulk: '/website/upload', slug: 'site-videos', table: 'site_videos', title: 'Website videos', singular: 'Video', orderBy: 't.sort, t.id DESC', search: ['t.title'],
   select: ', c.name AS course_name', joins: 'LEFT JOIN courses c ON c.id = t.course_id',
   fields: () => [
     F.text('title', 'Title', { required: true }),
@@ -104,7 +104,7 @@ export const sitePartners = resource({
 });
 
 export const siteGallery = resource({
-  ...SITE, slug: 'site-gallery', table: 'site_gallery', title: 'Photo gallery', singular: 'Photo', orderBy: 't.sort, t.id DESC', search: ['t.title', 't.category'],
+  ...SITE, bulk: '/website/upload', slug: 'site-gallery', table: 'site_gallery', title: 'Photo gallery', singular: 'Photo', orderBy: 't.sort, t.id DESC', search: ['t.title', 't.category'],
   fields: () => [
     F.file('image_key', 'Photo', { media: 'image', required: true }),
     F.text('title', 'Caption'),

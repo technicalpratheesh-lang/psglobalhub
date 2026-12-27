@@ -137,6 +137,7 @@ export async function listPage(app: App, r: Resource) {
         </div>
         <div class="ml-auto flex gap-2">
           <a href={`?${exportQs}`} class="btn btn-g" title={t('Download CSV')}><i data-lucide="download"></i><span class="hidden sm:inline">CSV</span></a>
+          {r.bulk && writable(app, r) ? <a href={r.bulk} class="btn btn-p"><i data-lucide="upload"></i>{t('Upload many')}</a> : null}
           {r.canCreate && writable(app, r) ? <a href={`/m/${r.slug}/new`} class="btn btn-p"><i data-lucide="plus"></i>{t('New')} <span class="hidden sm:inline">{t(r.singular).toLowerCase()}</span></a> : null}
         </div>
       </div>
