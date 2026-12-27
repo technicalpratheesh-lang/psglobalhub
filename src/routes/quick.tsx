@@ -10,6 +10,9 @@ import { LIVE, missingCountSql } from '../lib/completeness';
 import { autoPresent } from '../services/autopresent';
 import { OVERLAP } from '../services/dutyrules';
 
+import { myChecks } from '../services/homecheck';
+import { HomeCheckCards } from '../views/homechecks';
+
 const r = router();
 const OFFICE = ['owner', 'entity_admin', 'branch_manager', 'finance', 'reception', 'care_coordinator'];
 
@@ -77,6 +80,7 @@ r.get('/app', auth, async (c) => {
   const tone: Record<string, string> = { teal: 'bg-teal-50 text-teal-700', amber: 'bg-amber-50 text-amber-700', emerald: 'bg-emerald-50 text-emerald-700', rose: 'bg-rose-50 text-rose-700', slate: 'bg-slate-100 text-slate-600' };
   const hour = Number(new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(11, 13));
   const hello = hour < 12 ? t('Good morning') : hour < 17 ? t('Good afternoon') : t('Good evening');
+  const checks = await myChecks(app);
   return page(app, 'Quick', (
     <div class="mx-auto max-w-3xl">
       <div class="mb-4">
@@ -96,6 +100,7 @@ r.get('/app', auth, async (c) => {
           </a>
         ))}
       </div>
+      <HomeCheckCards checks={checks} />
       {canCare ? (
         <div class="space-y-4">
           <div class="card overflow-hidden" data-no-qf>

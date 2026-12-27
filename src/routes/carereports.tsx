@@ -12,7 +12,7 @@ import { t } from '../i18n';
 
 const r = router();
 
-const backFor = (app: any, clientId: number) => (FIELD_ROLES.includes(app.user.role) ? '/field' : `/m/clients/${clientId}`);
+const backFor = (app: any, clientId: number) => (FIELD_ROLES.includes(app.user.role) ? '/field' : app.can('care') ? `/m/clients/${clientId}` : '/');
 const flashText = (app: any) => app.flash?.ok ?? app.flash?.warn ?? '';
 const errText = (app: any) => (app.flash?.errors ?? []).join(' ');
 const canReview = (app: any, row: any) => app.can('care') && (app.access.isOwner || app.access.allBranches.some((b: any) => b.id === row.branch_id) || (app.user.role === 'entity_admin' && app.user.entity_id === row.entity_id));
@@ -178,7 +178,7 @@ r.get('/care/assess/:id', auth, async (c) => {
   return c.html(assessmentPage({
     action: '', readonly: true, entityName: x.ent?.name ?? '', clientName: cl.name, clientCode: cl.client_code, patients: x.patients, patientId: a.patient_id,
     staffName: st?.name ?? '—', staffCode: st?.staff_code ?? '—', refNo: a.ref_no, status: a.status, submittedBy: `${a.user_name ?? ''} (${a.assessor_role ?? ''})`,
-    submittedAt: dmy(a.created_at, true), geo, backHref: FIELD_ROLES.includes(app.user!.role) ? (a.patient_id ? `/care/patients/${a.patient_id}?tab=2` : '/field') : '/care-reports?kind=assessments',
+    submittedAt: dmy(a.created_at, true), geo, backHref: FIELD_ROLES.includes(app.user!.role) ? (a.patient_id ? `/care/patients/${a.patient_id}?tab=2` : '/field') : app.can('care') ? '/care-reports?kind=assessments' : '/',
     gpsRequired: false, flash: flashText(app), reviewHtml: canReview(app, a) ? reviewBox(`/care/assess/${a.id}/review`, a, a.reviewer) : undefined,
   }, v));
 });

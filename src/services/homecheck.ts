@@ -17,23 +17,27 @@ export const FIELD_CHECKS: [string, string, boolean][] = [
 export const MANAGERS = ['owner', 'entity_admin', 'branch_manager'];
 export const isManager = (app: App) => app.access.isOwner || MANAGERS.includes(app.user?.role ?? '');
 
-/** Field staff logins of the open business (main role or a role there), with verification state */
+/** Office logins that can also be sent on a home check, beside the field coordinators */
+export const OFFICE_VISITORS = ['staff', 'care_coordinator', 'reception', 'finance', 'branch_manager'];
+const VISITORS = ['field_coordinator', ...OFFICE_VISITORS].map((r) => `'${r}'`).join(',');
+
+/** Logins of the open business who can be sent on a home check (main role or a role there), with verification state */
 export async function fieldStaff(app: App) {
   const e = app.access.entityIds(), b = app.access.branchIds();
   const ph = (xs: number[]) => xs.map(() => '?').join(',') || 'NULL';
-  return app.db.all<any>(`SELECT u.id, u.name, u.phone, u.branch_id, u.field_verified_at, u.field_verify_json, u.is_active, vb.name AS verified_by_name,
+  return app.db.all<any>(`SELECT u.id, u.name, u.role, u.phone, u.branch_id, u.field_verified_at, u.field_verify_json, u.is_active, vb.name AS verified_by_name,
       (SELECT COUNT(*) FROM home_checks h WHERE h.assigned_user_id = u.id AND h.status IN ('assigned','sent_back')) AS open_checks,
       (SELECT COUNT(*) FROM home_checks h WHERE h.assigned_user_id = u.id AND h.status = 'verified') AS done_checks
     FROM users u LEFT JOIN users vb ON vb.id = u.field_verified_by
     WHERE u.is_active = 1 AND (
-      (u.role = 'field_coordinator' AND u.entity_id IN (${ph(e)})${b ? ` AND (u.branch_id IS NULL OR u.branch_id IN (${ph(b)}))` : ''})
-      OR u.id IN (SELECT ur.user_id FROM user_roles ur WHERE ur.active = 1 AND ur.role = 'field_coordinator' AND ur.entity_id IN (${ph(e)})))
-    ORDER BY u.field_verified_at IS NULL, u.name`, ...e, ...(b ?? []), ...e);
+      (u.role IN (${VISITORS}) AND u.entity_id IN (${ph(e)})${b ? ` AND (u.branch_id IS NULL OR u.branch_id IN (${ph(b)}))` : ''})
+      OR u.id IN (SELECT ur.user_id FROM user_roles ur WHERE ur.active = 1 AND ur.role IN (${VISITORS}) AND ur.entity_id IN (${ph(e)})))
+    ORDER BY u.role != 'field_coordinator', u.field_verified_at IS NULL, u.name`, ...e, ...(b ?? []), ...e);
 }
 
 export async function verifyFieldStaff(app: App, userId: number, ticked: string[], note: string | null) {
   const u = (await fieldStaff(app)).find((x) => x.id === userId);
-  if (!u) throw new UserError('Not a field staff member of this business.');
+  if (!u) throw new UserError('Not a field or office staff member of this business.');
   const missing = FIELD_CHECKS.filter(([k, , must]) => must && !ticked.includes(k)).map(([, l]) => l);
   const json = JSON.stringify({ ticked, note, by: app.user!.name, on: today() });
   if (missing.length) {
@@ -46,15 +50,19 @@ export async function verifyFieldStaff(app: App, userId: number, ticked: string[
   return { verified: true, missing: [] as string[] };
 }
 
-export async function assign(app: App, clientId: number, userId: number, dueOn: string | null, instructions: string | null) {
+/** checksDone: the sender ticked "I have checked their ID, police clearance…" for a person not verified before */
+export async function assign(app: App, clientId: number, userId: number, dueOn: string | null, instructions: string | null, checksDone = false) {
   const s = app.access.scope('t');
   const cl = await app.db.first<any>(`SELECT t.* FROM clients t WHERE ${s.sql} AND t.id = ?`, ...s.params, clientId);
   if (!cl) throw new UserError('Choose a client of this business.');
   const fs = (await fieldStaff(app)).find((x) => x.id === userId);
-  if (!fs) throw new UserError('Choose a field staff member of this business.');
-  if (!fs.field_verified_at) throw new UserError(`${fs.name} is not verified yet. Verify the field staff member first (Home checks → Field staff).`);
+  if (!fs) throw new UserError('Choose a field or office staff member of this business.');
   if (dueOn && (!/^\d{4}-\d{2}-\d{2}$/.test(dueOn) || dueOn < today())) throw new UserError('Choose a due date from today.');
   if (await app.db.value(`SELECT id FROM home_checks WHERE client_id = ? AND status IN ('assigned','sent_back','submitted')`, cl.id)) throw new UserError('This client already has a home check in progress.');
+  if (!fs.field_verified_at) {
+    if (!checksDone) throw new UserError(`${fs.name} is not verified yet. Tick that you have checked their documents, or verify them under Home checks → Field & office staff.`);
+    await verifyFieldStaff(app, userId, FIELD_CHECKS.filter(([, , must]) => must).map(([k]) => k), 'Confirmed while sending a home check');
+  }
   const id = await app.insert('home_checks', { entity_id: cl.entity_id, branch_id: cl.branch_id, client_id: cl.id, assigned_user_id: fs.id, due_on: dueOn, instructions, status: 'assigned', created_by: app.user!.id });
   await app.alert('home_check', `Home check: ${cl.name}${cl.location ? `, ${cl.location}` : ''}${dueOn ? ` — by ${dmy(dueOn)}` : ''}`, {
     entity_id: cl.entity_id, branch_id: cl.branch_id, user_id: fs.id, url: `/care/assess/new?client_id=${cl.id}`, dedupe_key: `hc-${id}`,
@@ -85,3 +93,7 @@ export async function decide(app: App, h: any, verify: boolean, note: string | n
     await app.alert('home_check', `Home check sent back: ${note}`, { entity_id: h.entity_id, branch_id: h.branch_id, user_id: h.assigned_user_id, url: `/care/assess/new?client_id=${h.client_id}`, dedupe_key: `hcb-${h.id}-${nowUtc()}` });
   }
 }
+
+/** Home checks waiting for the signed-in person */
+export const myChecks = (app: App) => app.db.all<any>(`SELECT h.*, c.name AS client_name, c.location, c.phone AS client_phone, c.address, c.lat, c.lng FROM home_checks h JOIN clients c ON c.id = h.client_id
+  WHERE h.assigned_user_id = ? AND h.status IN ('assigned','sent_back') ORDER BY COALESCE(h.due_on, '9999'), h.id LIMIT 20`, app.user!.id);
