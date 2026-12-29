@@ -1,0 +1,40 @@
+# DearCare Academy public website (folder academy-site/) — its own Cloudflare Worker "dearcare-academy".
+# Runs when anything under academy-site/ changes on main (or by hand). It shares the dashboard's D1 database and
+# R2 bucket and NEVER runs migrations: the schema is owned by the dashboard (migrations/ at the repo root).
+# Uses the same repository secrets as the dashboard: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID.
+name: Deploy academy website
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "academy-site/**"
+      - ".github/workflows/deploy-site.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-site
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: academy-site
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: academy-site/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build:css
+      - name: Deploy website
+        run: npx wrangler deploy

@@ -8,6 +8,9 @@ name: Deploy to Cloudflare
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "academy-site/**"              # website-only changes deploy through deploy-site.yml
+      - ".github/workflows/deploy-site.yml"
   workflow_dispatch:
 
 concurrency:

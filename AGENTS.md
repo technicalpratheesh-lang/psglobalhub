@@ -47,11 +47,11 @@ public/                  static files; public/vendor = vendored JS/CSS (no CDNs)
 tests/                   smoke.py (every screen × role), flows.py (end-to-end business checks)
 ```
 
-## The academy website is a separate repo
+## The academy website lives in `academy-site/`
 
-`dearcare-academy-site` is a second Worker bound to the **same D1 database and R2 bucket**.
-- **This repo owns the schema.** Website tables (`site_*`, the website columns on `courses`, `enquiries.email/course_id`, `students.course_id/source/profile_json`) are created here in `migrations/`. The website repo never runs migrations.
-- Never rename or drop a column the website reads. Check `dearcare-academy-site/src/lib.ts` (COURSE_COLS) and `src/index.tsx` first. When you add a website field, add the migration here, then use it in the website repo.
+The website code is in the folder `academy-site/` of this repo (moved here from the old `dearcare-academy` repo in Dec 2026). It has its own `package.json`, `wrangler.toml` (Worker `dearcare-academy`) and `AGENTS.md`, and deploys through `.github/workflows/deploy-site.yml` only when something under `academy-site/` changes; the dashboard workflow ignores that folder. Run its commands inside the folder (`cd academy-site && npm ci && npm run typecheck`). It is a second Worker bound to the **same D1 database and R2 bucket**.
+- **This repo owns the schema.** Website tables (`site_*`, the website columns on `courses`, `enquiries.email/course_id`, `students.course_id/source/profile_json`) are created here in `migrations/`. The website never runs migrations.
+- Never rename or drop a column the website reads. Check `academy-site/src/lib.ts` (COURSE_COLS) and `academy-site/src/index.tsx` first. When you add a website field, add the migration here, then use it in `academy-site/` (one PR is fine: the dashboard deploy applies the migration).
 - Public website files are R2 keys under `site/`, created by `app.upload(folder, file, { media: 'image' | 'video' | 'any' })`, or form fields with `media:`. Every other key is private. File columns may also hold a path starting with `/` for a file that ships with the website.
 - CMS screens: `src/crud/resources/website.tsx` (module `website`) and `src/routes/website.tsx` (settings form; the keys are listed in `GROUPS`). Adding a settings key only requires adding it to `GROUPS`; the website reads every key from `site_settings`.
 - Certificate links use `app.verifyUrl(code)`, which points to `SITE_URL`.

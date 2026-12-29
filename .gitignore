@@ -5,3 +5,8 @@ public/vendor/app.css
 
 __pycache__/
 public/vendor/ocr/
+# academy website (academy-site/)
+academy-site/node_modules/
+academy-site/.wrangler/
+academy-site/.dev.vars
+academy-site/public/assets/site.css

@@ -11,10 +11,10 @@ It runs on Cloudflare:
 
 Each push to `main` deploys automatically.
 
-| Repo | Worker | What it is |
-|---|---|---|
-| **psglobalhub** (this repo) | `psglobalhub` | The dashboard. It **owns the database schema** (`migrations/`). |
-| **dearcare-academy-site** | `dearcare-academy` | The public academy website. It reads and writes the same D1 and R2, and never runs migrations. |
+| Folder | Worker | What it is | Deployed by |
+|---|---|---|---|
+| repo root | `psglobalhub` | The dashboard. It **owns the database schema** (`migrations/`). | `.github/workflows/deploy.yml` |
+| `academy-site/` | `dearcare-academy` | The public academy website. It reads and writes the same D1 and R2, and never runs migrations. | `.github/workflows/deploy-site.yml` (only when `academy-site/` changes) |
 
 ---
 
@@ -40,7 +40,7 @@ When the new address works, remove the old Worker. You can do this in the dashbo
 
 ```bash
 npm install && npx wrangler login
-npx wrangler d1 create carehub                 # put the database_id into wrangler.toml (and the website repo)
+npx wrangler d1 create carehub                 # put the database_id into wrangler.toml (and academy-site/wrangler.toml)
 npx wrangler r2 bucket create carehub-files    # enable R2 in the dashboard first
 npx wrangler secret put SESSION_SECRET
 npm run deploy                                 # CSS + migrations + deploy
@@ -98,8 +98,8 @@ Who can edit the website: the owner, entity admins, and branch managers who have
 cp .dev.vars.example .dev.vars        # SESSION_SECRET=…, ALLOW_DEMO=true, SITE_URL=http://127.0.0.1:8788
 npx wrangler d1 migrations apply DB --local --persist-to ../devstate
 npx wrangler dev --port 8787 --inspector-port 9230 --persist-to ../devstate --test-scheduled
-# website repo (second terminal)
-npx wrangler dev --port 8788 --persist-to ../devstate
+# website (second terminal)
+cd academy-site && npx wrangler dev --port 8788 --persist-to ../../devstate
 ```
 
 Open `http://127.0.0.1:8787/setup` and create an owner. Then go to Organisation → Load demo data.

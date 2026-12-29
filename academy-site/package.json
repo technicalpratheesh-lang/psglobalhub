@@ -1,0 +1,20 @@
+{
+  "name": "dearcare-academy-site",
+  "version": "1.0.0",
+  "private": true,
+  "description": "DearCare Academy public website on Cloudflare Workers. Content is managed from the PSGlobalHub dashboard (shared D1 + R2).",
+  "type": "module",
+  "scripts": {
+    "dev": "npm run build:css && wrangler dev --port 8788",
+    "build:css": "tailwindcss -i ./src/styles.css -o ./public/assets/site.css --minify",
+    "typecheck": "tsc --noEmit",
+    "deploy": "npm run build:css && wrangler deploy"
+  },
+  "dependencies": { "hono": "^4.13.24" },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20241205.0",
+    "tailwindcss": "3.4.15",
+    "typescript": "^5.6.3",
+    "wrangler": "^3.114.17"
+  }
+}

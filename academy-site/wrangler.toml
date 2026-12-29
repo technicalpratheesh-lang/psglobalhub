@@ -1,0 +1,30 @@
+# DearCare Academy public website — Cloudflare Worker.
+# It shares the PSGlobalHub dashboard's D1 database and R2 bucket (same account), so everything it shows is
+# edited in the dashboard (Academy website section). The database schema is owned by the dashboard repo:
+# this repo never runs migrations.
+name = "dearcare-academy"
+main = "src/index.tsx"
+compatibility_date = "2024-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "carehub"
+database_id = "10858d66-7cf9-4efe-a6d3-143866bc2692"
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "carehub-files"
+
+[vars]
+# Public address of this website (canonical links, sitemap). Change when you connect the domain.
+SITE_URL = "https://dearcare-academy.psglobalhub.workers.dev"
+# "Student login" button goes here (the PSGlobalHub dashboard)
+DASHBOARD_URL = "https://psglobalhub.psglobalhub.workers.dev"
+
+[observability]
+enabled = true
