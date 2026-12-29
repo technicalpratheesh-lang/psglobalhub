@@ -22,7 +22,7 @@ bucket_name = "carehub-files"
 
 [vars]
 # Public address of this website (canonical links, sitemap). Change when you connect the domain.
-SITE_URL = "https://dearcare-academy.psglobalhub.workers.dev"
+SITE_URL = "https://dearcareacademy.in"
 # "Student login" button goes here (the PSGlobalHub dashboard)
 DASHBOARD_URL = "https://psglobalhub.psglobalhub.workers.dev"
 

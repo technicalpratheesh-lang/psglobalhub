@@ -31,7 +31,7 @@ APP_NAME = "PSGlobalHub"
 APP_TAGLINE = "Centralised ERP Platform"
 # Public academy website (separate repo: dearcare-academy-site). Used for certificate QR codes / verify links and
 # "View on website" buttons. Change it when the website gets its own domain.
-SITE_URL = "https://dearcare-academy.psglobalhub.workers.dev"
+SITE_URL = "https://dearcareacademy.in"
 TIMEZONE = "Asia/Kolkata"
 GEOFENCE_METERS = "300"
 PING_SECONDS = "30"
