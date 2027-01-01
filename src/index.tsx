@@ -1,4 +1,5 @@
 // PSGlobalHub ERP dashboard — Cloudflare Worker entry point.
+import { chromeCounts } from './lib/render';
 import punchRoutes from './routes/punch';
 import { ErrorScreen, isBusy, kindFor } from './views/errorscreen';
 import { Hono } from 'hono';
@@ -79,6 +80,8 @@ app.use('*', async (c, next) => {
   // screens the owner switched off for this role are closed, not just hidden from the menu
   const feature = access.user && !isApi ? featureForPath(c.req.path) : null;
   if (feature && !access.sees(feature)) throw new HTTPException(403, { message: 'You do not have access to this section.' });
+  // a signed-in browser opening a page: start the top-bar counts now so they run alongside the page's own queries
+  if (access.user && !isApi && c.req.method === 'GET' && (c.req.header('accept') ?? '').includes('text/html') && !/\/(print|receipt|voucher|slip|export|download|files|alerts)\b|\.(csv|pdf|xlsx|json)$|format=/.test(c.req.url)) chromeCounts(ctx);
   const t0 = Date.now();
   await next();
   c.res.headers.set('Server-Timing', `db;desc="queries";dur=${db.count}, rows;desc="rows read";dur=${db.reads}, app;dur=${Date.now() - t0}`);

@@ -46,31 +46,33 @@ export class Access {
   static async load(db: Db, user: User | null, scopeEntityId: number | null = null, scopeBranchId: number | null = null, preferredEntityId: number | null = null): Promise<Access> {
     const a = new Access(db, user);
     if (!user) return a;
-    const settings = await db.all<{ key: string; value: string }>('SELECT key, value FROM app_settings WHERE key IN (?, ?)', SETTING_KEY, APPROVERS_KEY).catch(() => []);
+    // everything in ONE round trip to the database (branches and businesses are small tables; filtered here)
+    const base = `SELECT b.id, b.entity_id, b.code, b.name, b.zone, b.active, e.code AS entity_code, e.name AS entity_name, e.kind AS entity_kind
+                  FROM branches b JOIN entities e ON e.id = b.entity_id ORDER BY b.entity_id, b.name`;
+    const owner = user.role === 'owner';
+    const [settings, allB, allE, mine, extras] = await Promise.all([
+      db.all<{ key: string; value: string }>('SELECT key, value FROM app_settings WHERE key IN (?, ?)', SETTING_KEY, APPROVERS_KEY).catch(() => []),
+      db.all<Branch>(base),
+      db.all<Entity>('SELECT * FROM entities ORDER BY id'),
+      owner || user.role === 'entity_admin' ? Promise.resolve([] as any[]) : db.all<any>('SELECT branch_id FROM branch_user WHERE user_id = ?', user.id).catch(() => [] as any[]),
+      // other businesses this person works for, each with its own role (user_roles)
+      owner ? Promise.resolve([] as any[]) : db.all<any>('SELECT entity_id, role, branch_id FROM user_roles WHERE user_id = ? AND active = 1', user.id).catch(() => [] as any[]),
+    ]);
     a.overrides = parseOverrides(settings.find((x) => x.key === SETTING_KEY)?.value);
     a.approvers = parseApprovers(settings.find((x) => x.key === APPROVERS_KEY)?.value);
-    const base = `SELECT b.id, b.entity_id, b.code, b.name, b.zone, b.active, e.code AS entity_code, e.name AS entity_name, e.kind AS entity_kind
-                  FROM branches b JOIN entities e ON e.id = b.entity_id`;
-    if (user.role === 'owner') {
-      [a.branches, a.entities] = await Promise.all([db.all<Branch>(`${base} ORDER BY b.entity_id, b.name`), db.all<Entity>('SELECT * FROM entities ORDER BY id')]);
-    } else if (user.role === 'entity_admin') {
-      a.branches = await db.all<Branch>(`${base} WHERE b.entity_id = ? ORDER BY b.name`, user.entity_id);
-    } else {
-      a.branches = await db.all<Branch>(
-        `${base} WHERE b.id = ? OR b.id IN (SELECT branch_id FROM branch_user WHERE user_id = ?) ORDER BY b.entity_id, b.name`,
-        user.branch_id ?? 0, user.id,
-      );
+    if (owner) { a.branches = allB; a.entities = allE; }
+    else if (user.role === 'entity_admin') a.branches = allB.filter((b) => b.entity_id === user.entity_id);
+    else {
+      const ids = new Set<number>([user.branch_id ?? 0, ...mine.map((x) => Number(x.branch_id))]);
+      a.branches = allB.filter((b) => ids.has(b.id));
     }
-    // other businesses this person works for, each with its own role (user_roles)
-    const extras = user.role === 'owner' ? [] : await db.all<any>('SELECT entity_id, role, branch_id FROM user_roles WHERE user_id = ? AND active = 1', user.id).catch(() => [] as any[]);
-    if (extras.length) {
-      const more = await db.all<Branch>(`${base} WHERE b.entity_id IN (${extras.map(() => '?').join(',')}) ORDER BY b.entity_id, b.name`, ...extras.map((x) => x.entity_id));
-      for (const b of more) {
-        const x = extras.find((e) => e.entity_id === b.entity_id)!;
-        if (x.branch_id && x.branch_id !== b.id) continue;
+    for (const x of extras) {
+      for (const b of allB) {
+        if (b.entity_id !== x.entity_id || (x.branch_id && x.branch_id !== b.id)) continue;
         if (!a.branches.some((y) => y.id === b.id)) a.branches.push(b);
       }
     }
+    if (extras.length) a.branches.sort((p, q) => p.entity_id - q.entity_id || String(p.name).localeCompare(String(q.name)));
     a.baseRole = user.role;
     a.roles = [
       ...(user.entity_id ? [{ entity_id: user.entity_id, role: user.role, branch_id: user.branch_id, main: true }] : []),
@@ -78,7 +80,7 @@ export class Access {
     ];
     if (user.role !== 'owner') {
       const ids = [...new Set([...a.branches.map((b) => b.entity_id), user.entity_id].filter(Boolean))] as number[];
-      a.entities = ids.length ? await db.all<Entity>(`SELECT * FROM entities WHERE id IN (${ids.map(() => '?').join(',')}) ORDER BY id`, ...ids) : [];
+      a.entities = allE.filter((e) => ids.includes(e.id));
     }
     a.allBranches = a.branches;
     a.allEntities = a.entities;

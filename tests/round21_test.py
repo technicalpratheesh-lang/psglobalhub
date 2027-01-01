@@ -165,4 +165,17 @@ for path in ("/", "/app"):
     ok("Home checks to do" in rec.get(BASE + path).text, f"office staff see their home checks on {path}")
 ok(rec.get(BASE + f"/care/assess/new?client_id={two[0]}").status_code == 200, "and can open the assessment")
 
+print("10. Home checks page order, search form, submitted state")
+pg = mgr.get(BASE + "/home-checks").text
+order = [pg.find(x) for x in ("Send for a home check", "With field staff", "To verify", "Done", "Field &amp; office staff")]
+ok(all(i > 0 for i in order) and order == sorted(order), "tabs: send, with field staff, to verify, done, staff (right)")
+ok("3. Tick the clients" in pg and 'x-model="q"' in pg and "Tick all shown" in pg and "clients ticked" in pg, "send form opens first, with search, tick all and a Send button at the top")
+cl3 = one(f"SELECT * FROM clients WHERE entity_id=1 AND branch_id={MB} AND home_checked_at IS NULL AND id NOT IN (SELECT client_id FROM home_checks WHERE status IN ('assigned','sent_back','submitted')) ORDER BY id LIMIT 1")
+post(mgr, "/home-checks", {"client_id": cl3["id"], "user_id": FID, "due_on": T})
+a3 = {**a, "lat": str(cl3["lat"] or 11.25), "lng": str(cl3["lng"] or 75.78)}
+r = fld.post(BASE + f"/care/assess?client_id={cl3['id']}", data=a3, headers=H, allow_redirects=False)
+ok(r.status_code in (302, 303) and r.headers.get("location", "").rstrip("/").endswith("/field"), f"after the home check the field staff goes back to their work list ({r.headers.get('location')})")
+home = fld.get(BASE + "/field").text
+ok("Submitted" in home and "waiting for verification" in home and cl3["name"] in home, "work list shows it as submitted")
+
 summary()

@@ -314,31 +314,42 @@ r.get('/payroll', need('payroll'), async (c) => {
   const app = c.get('app');
   const t = today();
   const s = app.access.scope('a');
+  const where = `a.status IN ('active','completed') AND (a.end_date IS NULL OR a.end_date >= ?) AND ${s.sql}`;
+  const wp = [addDays(t, -60), ...s.params];
   const duties = await app.db.all(
     `SELECT a.*, st.name AS staff_name, c.name AS client_name, b.name AS branch_name FROM assignments a JOIN staff_members st ON st.id = a.staff_member_id JOIN clients c ON c.id = a.client_id LEFT JOIN branches b ON b.id = a.branch_id
-     WHERE a.status IN ('active','completed') AND (a.end_date IS NULL OR a.end_date >= ?) AND ${s.sql}`, addDays(t, -60), ...s.params,
+     WHERE ${where}`, ...wp,
   );
-  const due: any[] = [];
+  // the two latest cycles of every duty; salaries and attendance for all of them in one go (no query per duty)
+  const wins: { a: any; start: string; end: string; n: number }[] = [];
   for (const a of duties) {
-    const ref = minDate(t, a.end_date ?? t);
-    const [cs, ce, n] = cycleOf(a, ref);
+    const [cs, ce, n] = cycleOf(a, minDate(t, a.end_date ?? t));
     for (const [st, en, num2] of [[cs, ce, n], [addDays(cs, -a.cycle_days), addDays(cs, -1), n - 1]] as [string, string, number][]) {
-      if (num2 < 1 || st < a.start_date) continue;
-      if (!(await app.db.value(`SELECT id FROM salaries WHERE assignment_id = ? AND period_start = ? AND status != 'cancelled'`, a.id, st))) {
-        due.push({ a, start: st, end: en, n: num2, left: diffDays(t, en), worked: await Payroll.daysWorked(app, a.id, st, en) });
-      }
+      if (num2 >= 1 && st >= a.start_date) wins.push({ a, start: st, end: en, n: num2 });
     }
   }
-  due.sort((x, y) => (x.end < y.end ? -1 : 1));
+  const from = wins.reduce((m, w) => (w.start < m ? w.start : m), t);
   const fsc = app.access.scope('t');
-  const fac = await app.db.all(`SELECT t.* FROM faculties t WHERE t.status = 'active' AND ${fsc.sql}`, ...fsc.params);
-  const claims = await app.db.all(
-    `SELECT t.*, u.name AS user_name FROM field_visits t JOIN users u ON u.id = t.user_id WHERE t.status = 'approved' AND ${fsc.sql}
-     AND NOT EXISTS (SELECT 1 FROM transactions x WHERE x.link_type = 'field_visit' AND x.link_id = t.id AND x.status NOT IN ('rejected','void'))`, ...fsc.params,
-  );
+  const [paid, marks, fac, claims, acc] = await Promise.all([
+    wins.length ? app.db.all<any>(`SELECT assignment_id, period_start FROM salaries WHERE status != 'cancelled' AND period_start >= ? AND assignment_id IN (SELECT a.id FROM assignments a WHERE ${where})`, from, ...wp) : Promise.resolve([]),
+    wins.length ? app.db.all<any>(`SELECT assignment_id, date, status FROM attendances WHERE status IN ('present','half_day') AND date >= ? AND assignment_id IN (SELECT a.id FROM assignments a WHERE ${where})`, from, ...wp) : Promise.resolve([]),
+    app.db.all(`SELECT t.* FROM faculties t WHERE t.status = 'active' AND ${fsc.sql}`, ...fsc.params),
+    app.db.all(
+      `SELECT t.*, u.name AS user_name FROM field_visits t JOIN users u ON u.id = t.user_id WHERE t.status = 'approved' AND ${fsc.sql}
+       AND NOT EXISTS (SELECT 1 FROM transactions x WHERE x.link_type = 'field_visit' AND x.link_id = t.id AND x.status NOT IN ('rejected','void'))`, ...fsc.params,
+    ),
+    Opt.accounts(app),
+  ]);
+  const paidSet = new Set(paid.map((x) => `${x.assignment_id}|${x.period_start}`));
+  const byDuty = new Map<number, any[]>();
+  for (const m of marks) byDuty.set(m.assignment_id, [...(byDuty.get(m.assignment_id) ?? []), m]);
+  const due = wins.filter((w) => !paidSet.has(`${w.a.id}|${w.start}`)).map((w) => ({
+    ...w, left: diffDays(t, w.end),
+    worked: (byDuty.get(w.a.id) ?? []).reduce((n, m) => n + (m.date >= w.start && m.date <= w.end ? (m.status === 'present' ? 1 : 0.5) : 0), 0),
+  }));
+  due.sort((x, y) => (x.end < y.end ? -1 : 1));
   const byUser = new Map<number, any[]>();
   for (const v of claims) byUser.set(v.user_id, [...(byUser.get(v.user_id) ?? []), v]);
-  const acc = await Opt.accounts(app);
   const lastMonth = addDays(t.slice(0, 8) + '01', -1).slice(0, 7);
   return page(app, 'Payroll', (
     <>

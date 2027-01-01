@@ -11,14 +11,23 @@ async function respond(app: App, el: Child, status = 200) {
   return app.c!.html(app.lang === 'en' ? html : translateHtml(html, app.lang), status as any);
 }
 
-export async function page(app: App, title: string, body: Child, opts: { head?: Child; scripts?: Child; status?: number } = {}) {
+/** The counts in the top bar. Started as soon as the request is known to be a signed-in page view (see index.tsx),
+    so they load alongside the page's own queries instead of after them. */
+export function chromeCounts(app: App): Promise<[number, number, Record<number, number>]> {
+  const memo = app as any;
+  if (memo._chrome) return memo._chrome;
   const s = app.alertScope();
-  // the counts in the top bar, fetched together
-  const [unread, pending, pendingBy] = await Promise.all([
+  memo._chrome = Promise.all([
     // bounded: last 60 days, counted up to 100 ("99+"), so a pile of old alerts never makes every page expensive
     app.db.value<number>(`SELECT COUNT(*) FROM (SELECT 1 FROM alerts a WHERE a.read_at IS NULL AND a.created_at >= datetime('now', '-60 days') AND ${s.sql} LIMIT 100)`, ...s.params).then((n) => Number(n ?? 0)),
     pendingCount(app), pendingByEntity(app),
   ]);
+  memo._chrome.catch(() => undefined); // never an unhandled rejection if the page ends up not needing them
+  return memo._chrome;
+}
+
+export async function page(app: App, title: string, body: Child, opts: { head?: Child; scripts?: Child; status?: number } = {}) {
+  const [unread, pending, pendingBy] = await chromeCounts(app);
   return respond(app, <Layout app={app} title={title} unread={unread} pending={pending} pendingBy={pendingBy} head={opts.head} scripts={opts.scripts}>{body}</Layout>, opts.status ?? 200);
 }
 

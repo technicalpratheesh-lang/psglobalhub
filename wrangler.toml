@@ -7,6 +7,11 @@ main = "src/index.tsx"
 compatibility_date = "2024-11-01"
 compatibility_flags = ["nodejs_compat"]
 
+# Run the Worker close to the D1 database instead of at the visitor's nearest data centre: every page makes several
+# database queries one after another, so this cuts the wait per query from a long-distance round trip to a few ms.
+[placement]
+mode = "smart"
+
 [assets]
 directory = "./public"
 binding = "ASSETS"

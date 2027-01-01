@@ -284,3 +284,15 @@ Stay under the free plan's 5M rows/day. Use `cached()` from `src/lib/cache.ts` f
 - **Logos**: `ownBrand()` now also gives office users the open business's logo (sidebar, header, title, loader); `/group` keeps PSGlobalHub. Signed-out pages (`/login`, `/welcome/:token`, `/get-app`) use `publicBrand()` (`src/lib/pubbrand.ts`): `?b=<code>` or the link's user → cookie `psg_b`.
 - **Job questions on the duty form**: engine field type `custom` (`render(app, record)`, not saved by the engine). `NeedsForm serviceField="service_type"` follows the duty's Service select; `beforeSave` stores `readNeeds()` in `assignments.care_json` (new duty starts from the client's answers). New groups `home` (family members, how many need care, staff preferred, language, food, pets), `elderly`, `accident`, `institution`; every service has job questions (`BY_SERVICE`). Shown on the duty page and the staff app; copied to a break continuation.
 - Test: `tests/round21_test.py` (45 checks).
+
+## Speed: database round trips (Jan 2027)
+Every D1 query is a network round trip, so a page's wait is the number of queries that run **one after another**, not the total. Keep it low:
+- **Smart Placement** is on for both Workers (`[placement] mode = "smart"` in both `wrangler.toml`): the Worker runs next to the database.
+- Per request: `loadSession` is one query (session JOIN user); `Access.load` loads settings, branches, businesses, `branch_user` and `user_roles` in ONE `Promise.all` and filters in code (small tables). The top-bar counts (`chromeCounts()` in render.tsx) start in the middleware for HTML page views and run alongside the page.
+- Never query inside a loop over cycles, duties or rows. Load the rows once and work them out in code (duty page cycles, `/payroll` due cycles), or group in SQL. Start independent queries together with `Promise.all`; start a query early and `await` it later when its result is needed further down.
+- The list engine loads count, rows, summary and filter options together. Detail pages show a linked record's name from the joined `<name>_name` column instead of loading the whole option list.
+- To find slow pages locally, add `await new Promise((r) => setTimeout(r, 50))` to `Db.all/first/batch` (never commit it): page time / 50 ms ≈ round trips.
+
+## Home checks — page order and the staff side (Jan 2027)
+- Tabs: Send for a home check (opens first) · With field staff · To verify · Done, and *Field & office staff* on the right. The send form has a search box, *Tick all shown* / *Clear*, a ticked count and a Send button pinned at the top.
+- After the assigned person saves the care assessment for a home check, they return to their home screen (`homePath`: `/field` for field staff) with "Home check submitted"; the card there shows it as *Submitted* for 7 days (`myChecks`).

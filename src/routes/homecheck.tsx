@@ -15,7 +15,7 @@ const guard = (app: any) => { if (!HC.isManager(app) || !app.can('care')) throw 
 r.get('/home-checks', auth, async (c) => {
   const app = c.get('app');
   guard(app);
-  const tab = ['verify', 'open', 'done', 'new', 'staff'].includes(c.req.query('tab') ?? '') ? c.req.query('tab')! : 'verify';
+  const tab = ['verify', 'open', 'done', 'new', 'staff'].includes(c.req.query('tab') ?? '') ? c.req.query('tab')! : 'new';
   const s = app.access.scope('h');
   const sc = app.access.scope('t');
   const [checks, fs, fresh, counts] = await Promise.all([
@@ -30,12 +30,13 @@ r.get('/home-checks', auth, async (c) => {
   ]);
   const pick = Number(c.req.query('client_id') ?? 0); // came from a client's page: that one is ticked and listed first
   if (pick) fresh.sort((a, b) => Number(b.id === pick) - Number(a.id === pick));
-  const tabs: [string, string, number | null][] = [['verify', 'To verify', Number(counts?.verify ?? 0)], ['open', 'With field staff', Number(counts?.open ?? 0)], ['new', 'Send for a home check', null], ['done', 'Done', null], ['staff', 'Field & office staff', fs.length]];
+  const tabs: [string, string, number | null][] = [['new', 'Send for a home check', null], ['open', 'With field staff', Number(counts?.open ?? 0)], ['verify', 'To verify', Number(counts?.verify ?? 0)], ['done', 'Done', null]];
+  const Tab = ({ k, l, n, cls = '' }: { k: string; l: string; n: number | null; cls?: string }) => <a href={`?tab=${k}`} class={`btn whitespace-nowrap ${tab === k ? 'btn-p' : 'btn-g'} ${cls}`}>{t(l)}{n ? <span class={`ml-1 rounded-full px-1.5 text-xs ${k === 'verify' ? 'bg-amber-400 text-amber-950' : 'bg-white/30'}`}>{n}</span> : null}</a>;
   const groups: [string, any[]][] = [['Field coordinators', fs.filter((x) => x.role === 'field_coordinator')], ['Office staff', fs.filter((x) => x.role !== 'field_coordinator')]];
   return page(app, 'Home checks', (
     <div class="space-y-4">
       <p class="text-sm text-slate-600">{t('Send a field coordinator or office staff member to new clients. They visit the home and fill the care assessment with GPS; you verify it, then assign a nurse.')}</p>
-      <div class="flex flex-wrap gap-2">{tabs.map(([k, l, n]) => <a href={`?tab=${k}`} class={`btn ${tab === k ? 'btn-p' : 'btn-g'}`}>{t(l)}{n ? <span class="ml-1 rounded-full bg-white/30 px-1.5 text-xs">{n}</span> : null}</a>)}</div>
+      <div class="flex flex-wrap items-center gap-2">{tabs.map(([k, l, n]) => <Tab k={k} l={l} n={n} />)}<Tab k="staff" l="Field & office staff" n={fs.length} cls="ml-auto" /></div>
       {tab === 'staff' ? (
         <div class="grid gap-3 lg:grid-cols-2">
           {fs.length ? fs.map((f) => {
@@ -52,7 +53,11 @@ r.get('/home-checks', auth, async (c) => {
       ) : tab === 'new' ? (
         !fresh.length ? <div class="card p-6 text-center text-sm text-slate-500">{t('Every client has a home check.')}</div>
         : !fs.length ? <div class="card p-6 text-sm text-slate-500">{t('No field or office staff logins in this business yet. Add them under Users & roles.')}</div> : (
-          <form method="post" action="/home-checks" x-data="{n:false}" data-no-draft data-no-qf class="space-y-3">
+          <form method="post" action="/home-checks" x-data={`{n:false,q:'',sel:${pick ? 1 : 0},count(){this.sel=this.$root.querySelectorAll('input[name=client_id]:checked').length},all(on){this.$root.querySelectorAll('label[data-c]').forEach(l=>{if(l.style.display!=='none')l.querySelector('input').checked=on});this.count()}}`} x-on:change="count()" data-no-draft data-no-qf class="space-y-3">
+            <div class="sticky top-16 z-20 -mx-1 flex items-center gap-2 rounded-xl bg-white/95 px-3 py-2 shadow-sm ring-1 ring-slate-200 backdrop-blur dark:bg-slate-900/95">
+              <span class="text-sm"><b x-text="sel">{pick ? 1 : 0}</b> {t('clients ticked')}</span>
+              <button class="btn btn-p ml-auto" x-bind:disabled="!sel">{t('Send')}</button>
+            </div>
             <div class="card grid gap-3 p-4 text-sm sm:grid-cols-3">
               <label class="block">{t('1. Who will visit?')}
                 <select name="user_id" required class="inp mt-1" x-on:change="n = $event.target.selectedOptions[0].dataset.new === '1'">
@@ -64,10 +69,20 @@ r.get('/home-checks', auth, async (c) => {
               <label class="flex items-start gap-2 rounded-xl bg-amber-50 p-3 text-amber-900 sm:col-span-3" x-show="n" style="display:none"><input type="checkbox" name="checked" value="1" class="mt-0.5 h-4 w-4 accent-teal-600" /> <span>{t('First time for this person: I have seen their ID and police clearance, verified their address, and they have a GPS phone and training.')}</span></label>
             </div>
             <div class="card p-4 text-sm">
-              <div class="mb-1 font-semibold">{t('3. Tick the clients')}</div>
-              {fresh.map((x) => <label class="flex items-start gap-3 border-t border-slate-100 py-2.5 first:border-0"><input type="checkbox" name="client_id" value={x.id} checked={x.id === pick} class="mt-1 h-5 w-5 shrink-0 accent-teal-600" /><span class="min-w-0"><b>{x.name}</b><span class="block text-xs text-slate-500">{x.client_code} · {x.location ?? '—'} · {t(SERVICE_TYPES[x.service_type] ?? '—')}</span></span></label>)}
+              <div class="mb-2 flex flex-wrap items-center gap-2">
+                <span class="font-semibold">{t('3. Tick the clients')}</span>
+                <span class="text-xs text-slate-500">({fresh.length})</span>
+                <span class="ml-auto flex gap-3 text-xs"><button type="button" class="text-teal-700" x-on:click="all(true)">{t('Tick all shown')}</button><button type="button" class="text-slate-500" x-on:click="all(false)">{t('Clear')}</button></span>
+              </div>
+              <input type="search" x-model="q" placeholder={t('Search name, code, place or service…')} class="inp mb-2" autocomplete="off" />
+              {fresh.map((x) => {
+                const svc = t(SERVICE_TYPES[x.service_type] ?? '—');
+                const key = [x.name, x.client_code, x.location, x.phone, svc].filter(Boolean).join(' ').toLowerCase();
+                return <label data-c={key} x-show={`!q || $el.dataset.c.includes(q.toLowerCase().trim())`} class="flex cursor-pointer items-start gap-3 border-t border-slate-100 py-3 first:border-0 active:bg-slate-50"><input type="checkbox" name="client_id" value={x.id} checked={x.id === pick} class="mt-0.5 h-6 w-6 shrink-0 accent-teal-600" /><span class="min-w-0"><b>{x.name}</b><span class="block text-xs text-slate-500">{x.client_code} · {x.location ?? '—'} · {svc}</span></span></label>;
+              })}
+              <div x-show="q && ![...$root.querySelectorAll('label[data-c]')].some(l => l.dataset.c.includes(q.toLowerCase().trim()))" style="display:none" class="py-4 text-center text-slate-500">{t('No client matches.')}</div>
             </div>
-            <button class="btn btn-p w-full sm:w-auto">{t('Send')}</button>
+            <button class="btn btn-p w-full sm:w-auto" x-bind:disabled="!sel">{t('Send')}</button>
           </form>)
       ) : (
         <div class="space-y-3">

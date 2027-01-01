@@ -33,25 +33,27 @@ r.get('/app', auth, async (c) => {
     canCare ? n(`SELECT COUNT(*) FROM assignments t WHERE t.status = 'active' AND t.end_date BETWEEN ? AND ? AND $S`, s, td, addDays(td, 3)) : 0,
     chk ? n(`SELECT COUNT(*) FROM transactions t WHERE t.status IN ('draft','approved') AND t.office_checked_at IS NULL AND t.date >= ? AND $S`, sh, addDays(td, -30)) : 0,
     fin ? n(`SELECT COUNT(*) FROM transactions t WHERE t.status = 'draft' AND $S`, sh) : 0,
-    canCare ? n(`SELECT (SELECT COUNT(*) FROM clients t WHERE ${LIVE.clients} AND (${missingCountSql('clients')}) > 0 AND $S)`, s) .then(async (x) => x + await n(`SELECT COUNT(*) FROM staff_members t WHERE ${LIVE.staff} AND (${missingCountSql('staff')}) > 0 AND $S`, s)) : 0,
+    canCare ? Promise.all([n(`SELECT (SELECT COUNT(*) FROM clients t WHERE ${LIVE.clients} AND (${missingCountSql('clients')}) > 0 AND $S)`, s), n(`SELECT COUNT(*) FROM staff_members t WHERE ${LIVE.staff} AND (${missingCountSql('staff')}) > 0 AND $S`, s)]).then(([x, y]) => x + y) : 0,
     canCare ? app.db.all<any>(`SELECT x.status, x.leave_reason, t.id, s.name AS staff_name, c.name AS client_name FROM attendances x JOIN assignments t ON t.id = x.assignment_id
       JOIN staff_members s ON s.id = t.staff_member_id JOIN clients c ON c.id = t.client_id WHERE x.date = ? AND x.status IN ('absent','leave','half_day') AND t.status = 'active' AND ${s.sql} ORDER BY s.name LIMIT 20`, td, ...s.params) : [],
     canCare ? app.db.all<any>(`SELECT t.id, t.end_date, t.auto_renew, s.name AS staff_name, c.name AS client_name FROM assignments t JOIN staff_members s ON s.id = t.staff_member_id JOIN clients c ON c.id = t.client_id
       WHERE t.status = 'active' AND t.end_date BETWEEN ? AND ? AND ${s.sql} ORDER BY t.end_date LIMIT 10`, td, addDays(td, 3), ...s.params) : [],
   ]);
   const apr = a.can('staff.approve') && care;
-  const [approvals, reports, mine] = await Promise.all([
-    apr ? n(`SELECT (SELECT COUNT(*) FROM staff_members t WHERE t.approval = 'pending' AND $S)`, s).then(async (x) => x
-      + await n(`SELECT COUNT(*) FROM work_logs t WHERE t.status = 'pending' AND $S`, s)
-      + await n(`SELECT COUNT(*) FROM duty_applications x JOIN open_duties t ON t.id = x.open_duty_id WHERE x.status = 'applied' AND t.status = 'open' AND $S`, s)) : 0,
-    canCare ? n(`SELECT (SELECT COUNT(*) FROM patient_visits t WHERE t.status = 'submitted' AND $S)`, s).then(async (x) => x + await n(`SELECT COUNT(*) FROM care_assessments t WHERE t.status = 'submitted' AND $S`, s)) : 0,
+  const sum = (...xs: Promise<number>[]) => Promise.all(xs).then((v) => v.reduce((p, q) => p + q, 0));
+  // every other counter in one more round trip (they used to run one after another)
+  const [approvals, reports, mine, billsToVerify, clashes, applicants, msgRow, checks] = await Promise.all([
+    apr ? sum(n(`SELECT (SELECT COUNT(*) FROM staff_members t WHERE t.approval = 'pending' AND $S)`, s), n(`SELECT COUNT(*) FROM work_logs t WHERE t.status = 'pending' AND $S`, s),
+      n(`SELECT COUNT(*) FROM duty_applications x JOIN open_duties t ON t.id = x.open_duty_id WHERE x.status = 'applied' AND t.status = 'open' AND $S`, s)) : Promise.resolve(0),
+    canCare ? sum(n(`SELECT (SELECT COUNT(*) FROM patient_visits t WHERE t.status = 'submitted' AND $S)`, s), n(`SELECT COUNT(*) FROM care_assessments t WHERE t.status = 'submitted' AND $S`, s)) : Promise.resolve(0),
     app.db.first<any>(`SELECT id FROM staff_members WHERE user_id = ? AND staff_type = 'internal' AND approval = 'approved'`, u.id),
+    canCare || fin ? n(`SELECT COUNT(*) FROM staff_bills t WHERE t.status = 'reported' AND $S`, s) : Promise.resolve(0),
+    canCare ? n(`SELECT (SELECT COUNT(*) FROM assignments t JOIN assignments b ON b.staff_member_id = t.staff_member_id AND b.status = 'active' AND b.id > t.id WHERE t.status = 'active' AND $S AND ${OVERLAP})`, s) : Promise.resolve(0),
+    canCare ? n(`SELECT COUNT(*) FROM duty_applications x JOIN open_duties t ON t.id = x.open_duty_id WHERE x.status = 'applied' AND t.status = 'open' AND $S`, s) : Promise.resolve(0),
+    canCare || fin ? app.db.first<any>(`SELECT (SELECT COUNT(*) FROM messages t WHERE t.status = 'pending' AND ${s.sql}) AS msgs,
+      (SELECT COUNT(*) FROM client_reviews t WHERE t.status = 'open' AND ${s.sql}) AS low`, ...s.params, ...s.params).catch(() => null) : Promise.resolve(null),
+    myChecks(app),
   ]);
-  const billsToVerify = canCare || fin ? await n(`SELECT COUNT(*) FROM staff_bills t WHERE t.status = 'reported' AND $S`, s) : 0;
-  const [clashes, applicants] = canCare ? await Promise.all([
-    n(`SELECT (SELECT COUNT(*) FROM assignments t JOIN assignments b ON b.staff_member_id = t.staff_member_id AND b.status = 'active' AND b.id > t.id WHERE t.status = 'active' AND $S AND ${OVERLAP})`, s),
-    n(`SELECT COUNT(*) FROM duty_applications x JOIN open_duties t ON t.id = x.open_duty_id WHERE x.status = 'applied' AND t.status = 'open' AND $S`, s),
-  ]) : [0, 0];
   type Tile = [string, string, string, number | null, string]; // href, icon, label, badge, tone
   const tiles: Tile[] = [];
   if (canCare) tiles.push(['/attendance-board', 'clipboard-check', 'Attendance today', absentToday || null, 'amber'], ['/m/duties?status=active', 'calendar-check', 'Running duties', duties, 'teal'],
@@ -62,8 +64,7 @@ r.get('/app', auth, async (c) => {
   if (canCare || fin) tiles.push(['/staff-bills', 'receipt', 'Staff bills', billsToVerify || null, 'amber']);
   if (apr) tiles.push(['/staff-approvals', 'user-round-check', 'Staff approvals', approvals || null, 'amber']);
   if (canCare || fin) {
-    const row = await app.db.first<any>(`SELECT (SELECT COUNT(*) FROM messages t WHERE t.status = 'pending' AND ${s.sql}) AS msgs,
-      (SELECT COUNT(*) FROM client_reviews t WHERE t.status = 'open' AND ${s.sql}) AS low`, ...s.params, ...s.params).catch(() => null);
+    const row = msgRow;
     tiles.push(['/messages', 'send', 'Messages to send', Number(row?.msgs) || null, 'amber']);
     if (canCare) tiles.push(['/feedback', 'message-square-heart', 'Client feedback', Number(row?.low) || null, 'rose']);
   }
@@ -80,7 +81,6 @@ r.get('/app', auth, async (c) => {
   const tone: Record<string, string> = { teal: 'bg-teal-50 text-teal-700', amber: 'bg-amber-50 text-amber-700', emerald: 'bg-emerald-50 text-emerald-700', rose: 'bg-rose-50 text-rose-700', slate: 'bg-slate-100 text-slate-600' };
   const hour = Number(new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(11, 13));
   const hello = hour < 12 ? t('Good morning') : hour < 17 ? t('Good afternoon') : t('Good evening');
-  const checks = await myChecks(app);
   return page(app, 'Quick', (
     <div class="mx-auto max-w-3xl">
       <div class="mb-4">

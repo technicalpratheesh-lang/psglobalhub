@@ -96,4 +96,5 @@ export async function decide(app: App, h: any, verify: boolean, note: string | n
 
 /** Home checks waiting for the signed-in person */
 export const myChecks = (app: App) => app.db.all<any>(`SELECT h.*, c.name AS client_name, c.location, c.phone AS client_phone, c.address, c.lat, c.lng FROM home_checks h JOIN clients c ON c.id = h.client_id
-  WHERE h.assigned_user_id = ? AND h.status IN ('assigned','sent_back') ORDER BY COALESCE(h.due_on, '9999'), h.id LIMIT 20`, app.user!.id);
+  WHERE h.assigned_user_id = ? AND (h.status IN ('assigned','sent_back') OR (h.status = 'submitted' AND h.submitted_at >= datetime('now', '-7 days')))
+  ORDER BY h.status = 'submitted', COALESCE(h.due_on, '9999'), h.id LIMIT 20`, app.user!.id);

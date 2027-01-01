@@ -100,16 +100,21 @@ export async function listPage(app: App, r: Resource) {
   const whereSql = where.join(' AND ');
   const countBase = /(^|[^a-z_.])(?!t\.)[a-z]{1,2}\.[a-z_]/.test(whereSql) ? base : `FROM ${r.table} t WHERE ${whereSql}`;
   const CAP = 1000;
-  const counted = (await app.db.value<number>(`SELECT COUNT(*) FROM (SELECT 1 ${countBase} LIMIT ${CAP + 1})`, ...params)) ?? 0;
+  // count, rows, summary and filter lists are independent: one round trip for all of them
+  const fl = Object.entries(r.filters ?? {});
+  const [countedRaw, rows, summary, fopts] = await Promise.all([
+    csv ? Promise.resolve(0) : app.db.value<number>(`SELECT COUNT(*) FROM (SELECT 1 ${countBase} LIMIT ${CAP + 1})`, ...params),
+    app.db.all(`SELECT t.* ${r.select ?? ''} ${base} ORDER BY ${r.orderBy} LIMIT ? OFFSET ?`, ...params, csv ? 20000 : per, csv ? 0 : (pageNo - 1) * per),
+    r.summary && !csv ? r.summary(app, base, params) : Promise.resolve(null),
+    csv ? Promise.resolve([] as Options[]) : Promise.all(fl.map(([, [, src]]) => opts(app, src))),
+  ]);
+  const counted = countedRaw ?? 0;
   const capped = counted > CAP;
   const total = Math.min(counted, CAP);
-  const rows = await app.db.all(`SELECT t.* ${r.select ?? ''} ${base} ORDER BY ${r.orderBy} LIMIT ? OFFSET ?`, ...params, csv ? 20000 : per, csv ? 0 : (pageNo - 1) * per);
 
   if (csv) return csvResponse(app, r, rows);
 
-  const summary = r.summary ? await r.summary(app, base, params) : null;
-  const filters: [string, string, Options][] = [];
-  for (const [name, [lbl, src]] of Object.entries(r.filters ?? {})) filters.push([name, lbl, await opts(app, src)]);
+  const filters: [string, string, Options][] = fl.map(([name, [lbl]], i) => [name, lbl, fopts[i]]);
   const cells: Child[][] = [];
   for (const row of rows) {
     const line: Child[] = [];
@@ -468,13 +473,26 @@ const previewKind = (key: unknown) => (/\.pdf$/i.test(String(key)) ? 'pdf' : /\.
 export async function showPage(app: App, r: Resource, row: any) {
   const fields = r.fields(app, row).filter((f) => f.type !== 'section' && f.type !== 'custom' && !f.virtual && f.type !== 'multiselect' && !(f.feature && !app.access.sees(f.feature)));
   const items: Child[] = [];
-  for (const f of fields) {
+  // a linked record whose name the page query already joined (client_id → client_name …) needs no option list:
+  // loading every client or staff member just to show one name was slow on big lists
+  const joined = (f: any) => {
+    if (!/_id$/.test(f.name)) return null;
+    const base = f.name.replace(/_id$/, '');
+    const v = row[`${base}_name`] ?? row[`${base.split('_')[0]}_name`];
+    return v ? String(v) : null;
+  };
+  const sel = fields.filter((f) => f.type === 'select' && row[f.name] !== null && row[f.name] !== undefined && !joined(f));
+  const [optLists, fileUrls] = await Promise.all([
+    Promise.all(sel.map((f) => opts(app, f.options))),
+    Promise.all(fields.map((f) => (f.type === 'file' && row[f.name] ? app.fileUrl(row[f.name]) : Promise.resolve(null)))),
+  ]);
+  for (const [i, f] of fields.entries()) {
     const v = row[f.name];
     let shown: Child = v === null || v === undefined || v === '' ? '—' : String(v);
     if (f.type === 'file') {
-      const url = v ? await app.fileUrl(v) : null;
+      const url = fileUrls[i];
       shown = url ? <a class="inline-flex items-center gap-1 text-teal-700 underline" target="_blank" data-preview={previewKind(v)} href={url}><i data-lucide="paperclip" class="h-3.5 w-3.5"></i>{t('Preview')}</a> : '—';
-    } else if (f.type === 'select' && v !== null && v !== undefined) shown = t(String((await opts(app, f.options))[v] ?? v));
+    } else if (f.type === 'select' && v !== null && v !== undefined) { const j = sel.indexOf(f); shown = j < 0 ? (joined(f) ?? String(v)) : t(String(optLists[j][v] ?? v)); }
     else if (f.type === 'bool') shown = Number(v) ? t('Yes') : t('No');
     else if (f.type === 'date') shown = dmy(v);
     else if (f.type === 'datetime') shown = dmy(v, true);

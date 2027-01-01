@@ -2138,5 +2138,11 @@ const TA: Record<string, string> = {
   "Taking cover pictures from your videos. Keep this page open.": "உங்கள் வீடியோக்களிலிருந்து அட்டைப்படம் எடுக்கப்படுகிறது. இந்தப் பக்கத்தைத் திறந்து வைக்கவும்.",
   "Optional. Without one, a picture is taken from the uploaded video; YouTube videos use their own.": "விருப்பம். இல்லையெனில் பதிவேற்றிய வீடியோவிலிருந்து படம் எடுக்கப்படும்; YouTube வீடியோவுக்கு அதன் படம்.",
   "Caption shown on the website. Leave empty for none.": "இணையதளத்தில் காட்டப்படும் தலைப்பு. வேண்டாமெனில் காலியாக விடவும்.",
+  "Sent to the office — waiting for verification.": "அலுவலகத்துக்கு அனுப்பப்பட்டது — சரிபார்ப்புக்காகக் காத்திருக்கிறது.",
+  "clients ticked": "வாடிக்கையாளர்கள் தேர்ந்தெடுக்கப்பட்டனர்",
+  "Tick all shown": "காட்டப்படும் அனைத்தையும் தேர்ந்தெடு",
+  "Clear": "அழி",
+  "Search name, code, place or service…": "பெயர், குறியீடு, இடம் அல்லது சேவையைத் தேடு…",
+  "No client matches.": "எந்த வாடிக்கையாளரும் பொருந்தவில்லை.",
 };
 export default TA;

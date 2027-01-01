@@ -93,6 +93,18 @@ r.get('/', auth, async (c) => {
   const bs = sc('b');
   const fs = sc('a');
   const academyLists = acad && app.can('academy');
+  // started now, awaited further down: they run alongside the queries below instead of after them
+  const cs = app.access.scope('t');
+  const xP = care && app.can('care') ? app.db.first<any>(`SELECT
+      (SELECT COUNT(*) FROM staff_members t WHERE t.approval = 'pending' AND ${cs.sql}) AS su,
+      (SELECT COUNT(*) FROM work_logs t WHERE t.status = 'pending' AND ${cs.sql}) AS wl,
+      (SELECT COUNT(*) FROM duty_applications x JOIN open_duties t ON t.id = x.open_duty_id WHERE x.status = 'applied' AND t.status = 'open' AND ${cs.sql}) AS da,
+      (SELECT COUNT(*) FROM patient_visits t WHERE t.status = 'submitted' AND ${cs.sql}) + (SELECT COUNT(*) FROM care_assessments t WHERE t.status = 'submitted' AND ${cs.sql}) AS cr,
+      (SELECT COUNT(*) FROM staff_bills t WHERE t.status = 'reported' AND ${cs.sql}) AS bv,
+      (SELECT COUNT(*) FROM assignments t JOIN assignments b ON b.staff_member_id = t.staff_member_id AND b.status = 'active' AND b.id > t.id
+         WHERE t.status = 'active' AND ${cs.sql} AND ${OVERLAP}) + (SELECT COUNT(*) FROM assignments t JOIN assignments b ON b.client_id = t.client_id AND b.status = 'active' AND b.id > t.id
+         AND b.staff_member_id != t.staff_member_id AND t.position IS NULL AND b.position IS NULL WHERE t.status = 'active' AND ${cs.sql} AND ${OVERLAP}) AS clash`, ...cs.params, ...cs.params, ...cs.params, ...cs.params, ...cs.params, ...cs.params, ...cs.params, ...cs.params) : Promise.resolve(null);
+  const checksP = myChecks(app);
   const [kRow, pl, monthly, branchRows, accounts, alerts, lastBackup, noAtt, fups, field, batches, feesSoon] = await Promise.all([
     kpiQ,
     reports && app.access.sees('pl') ? Reports.pl(app, ms, td) : null,
@@ -124,17 +136,7 @@ r.get('/', auth, async (c) => {
   if (k.incClients || k.incStaff) todo.push(['user-check', t('Profiles with missing details: {c} clients, {s} staff', { c: k.incClients ?? 0, s: k.incStaff ?? 0 }), `/complete-details?type=${k.incClients ? 'clients' : 'staff'}`, 'amber']);
   if (care && app.can('care')) {
     // staff approvals, care reports, staff bills: one query
-    const sc = app.access.scope('t');
-    const P = sc.params;
-    const x = await app.db.first<any>(`SELECT
-      (SELECT COUNT(*) FROM staff_members t WHERE t.approval = 'pending' AND ${sc.sql}) AS su,
-      (SELECT COUNT(*) FROM work_logs t WHERE t.status = 'pending' AND ${sc.sql}) AS wl,
-      (SELECT COUNT(*) FROM duty_applications x JOIN open_duties t ON t.id = x.open_duty_id WHERE x.status = 'applied' AND t.status = 'open' AND ${sc.sql}) AS da,
-      (SELECT COUNT(*) FROM patient_visits t WHERE t.status = 'submitted' AND ${sc.sql}) + (SELECT COUNT(*) FROM care_assessments t WHERE t.status = 'submitted' AND ${sc.sql}) AS cr,
-      (SELECT COUNT(*) FROM staff_bills t WHERE t.status = 'reported' AND ${sc.sql}) AS bv,
-      (SELECT COUNT(*) FROM assignments t JOIN assignments b ON b.staff_member_id = t.staff_member_id AND b.status = 'active' AND b.id > t.id
-         WHERE t.status = 'active' AND ${sc.sql} AND ${OVERLAP}) + (SELECT COUNT(*) FROM assignments t JOIN assignments b ON b.client_id = t.client_id AND b.status = 'active' AND b.id > t.id
-         AND b.staff_member_id != t.staff_member_id AND t.position IS NULL AND b.position IS NULL WHERE t.status = 'active' AND ${sc.sql} AND ${OVERLAP}) AS clash`, ...P, ...P, ...P, ...P, ...P, ...P, ...P, ...P);
+    const x = (await xP)!;
     if (app.can('staff.approve') && (x.su || x.wl || x.da)) todo.push(['user-round-check', t('Staff approvals: {a} sign-ups, {b} duty applications, {c} work entries', { a: x.su, b: x.da, c: x.wl }), '/staff-approvals', 'amber']);
     if (x.clash) todo.push(['copy-x', t('Clashing duties to sort out: {n}', { n: x.clash }), '/duty-review', 'red']);
     if (x.bv) todo.push(['receipt', t('Staff bills paid — verify the money arrived: {n}', { n: x.bv }), '/staff-bills?status=reported', 'amber']);
@@ -164,7 +166,7 @@ r.get('/', auth, async (c) => {
     ['/academy/fees', 'indian-rupee', 'Fees due', on('fees_due')],
   ];
 
-  const checks = await myChecks(app);
+  const checks = await checksP;
   return page(app, t('Dashboard'), (
     <>
       <HomeCheckCards checks={checks} />

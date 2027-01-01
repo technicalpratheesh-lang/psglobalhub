@@ -2138,5 +2138,11 @@ const ML: Record<string, string> = {
   "Taking cover pictures from your videos. Keep this page open.": "നിങ്ങളുടെ വീഡിയോകളിൽ നിന്ന് കവർ ചിത്രം എടുക്കുന്നു. ഈ പേജ് തുറന്നുവെക്കുക.",
   "Optional. Without one, a picture is taken from the uploaded video; YouTube videos use their own.": "നിർബന്ധമില്ല. ഇല്ലെങ്കിൽ അപ്‌ലോഡ് ചെയ്ത വീഡിയോയിൽ നിന്ന് ചിത്രം എടുക്കും; YouTube വീഡിയോയ്ക്ക് അതിന്റെ ചിത്രം.",
   "Caption shown on the website. Leave empty for none.": "വെബ്‌സൈറ്റിൽ കാണിക്കുന്ന അടിക്കുറിപ്പ്. വേണ്ടെങ്കിൽ ഒഴിച്ചിടുക.",
+  "Sent to the office — waiting for verification.": "ഓഫീസിലേക്ക് അയച്ചു — സ്ഥിരീകരണത്തിനായി കാത്തിരിക്കുന്നു.",
+  "clients ticked": "ക്ലയന്റുകളെ തിരഞ്ഞെടുത്തു",
+  "Tick all shown": "കാണുന്നവയെല്ലാം ടിക്ക് ചെയ്യുക",
+  "Clear": "മായ്ക്കുക",
+  "Search name, code, place or service…": "പേര്, കോഡ്, സ്ഥലം അല്ലെങ്കിൽ സേവനം തിരയുക…",
+  "No client matches.": "ഒരു ക്ലയന്റും യോജിക്കുന്നില്ല.",
 };
 export default ML;

@@ -164,10 +164,13 @@ export const clients = resource({
     return a;
   },
   panels: async (app, r) => {
-    const duties = await app.db.all('SELECT a.*, s.name AS staff_name FROM assignments a JOIN staff_members s ON s.id = a.staff_member_id WHERE a.client_id = ? ORDER BY a.start_date DESC', r.id);
-    const invoices = await app.db.all('SELECT * FROM invoices WHERE client_id = ? ORDER BY id DESC LIMIT 20', r.id);
-    const reviews = await app.db.all('SELECT v.*, s.name AS staff_name FROM client_reviews v LEFT JOIN staff_members s ON s.id = v.staff_member_id WHERE v.client_id = ? ORDER BY v.reviewed_on DESC LIMIT 20', r.id);
-    const outstanding = Number(await app.db.value(`SELECT COALESCE(SUM(amount - paid_amount),0) FROM invoices WHERE client_id = ? AND status IN ('issued','partly_paid')`, r.id));
+    const [duties, invoices, reviews, out] = await Promise.all([
+      app.db.all('SELECT a.*, s.name AS staff_name FROM assignments a JOIN staff_members s ON s.id = a.staff_member_id WHERE a.client_id = ? ORDER BY a.start_date DESC', r.id),
+      app.db.all('SELECT * FROM invoices WHERE client_id = ? ORDER BY id DESC LIMIT 20', r.id),
+      app.db.all('SELECT v.*, s.name AS staff_name FROM client_reviews v LEFT JOIN staff_members s ON s.id = v.staff_member_id WHERE v.client_id = ? ORDER BY v.reviewed_on DESC LIMIT 20', r.id),
+      app.db.value(`SELECT COALESCE(SUM(amount - paid_amount),0) FROM invoices WHERE client_id = ? AND status IN ('issued','partly_paid')`, r.id),
+    ]);
+    const outstanding = Number(out);
     return (
       <>
       <Completeness type="clients" row={r} />
@@ -282,34 +285,36 @@ export const staff = resource({
   },
   panels: async (app, r) => {
     const since = addDays(today(), -45);
-    const duties = await app.db.all('SELECT a.*, c.name AS client_name FROM assignments a JOIN clients c ON c.id = a.client_id WHERE a.staff_member_id = ? ORDER BY a.start_date DESC LIMIT 30', r.id);
-    const att = await app.db.all('SELECT * FROM attendances WHERE staff_member_id = ? AND date >= ? ORDER BY date DESC', r.id, since);
-    const reviews = await app.db.all('SELECT v.*, c.name AS client_name FROM client_reviews v JOIN clients c ON c.id = v.client_id WHERE v.staff_member_id = ? ORDER BY v.reviewed_on DESC LIMIT 10', r.id);
-    const salaries = await app.db.all(`SELECT * FROM salaries WHERE payee_type = 'staff' AND payee_id = ? ORDER BY period_end DESC LIMIT 12`, r.id);
-    const login = r.user_id ? await app.db.find('users', r.user_id) : null;
-    const worked = att.reduce((s, a) => s + (a.status === 'present' ? 1 : a.status === 'half_day' ? 0.5 : 0), 0);
-    const scored = reviews.filter((v) => v.client_score != null);
-    const avg = scored.length ? Math.round(scored.reduce((s, v) => s + Number(v.client_score) + Number(v.office_score ?? 0), 0) / scored.length * 10) / 10 : null;
-    const adv = await advanceBalance(app, 'staff', r.id);
-    const paid = app.can('finance') || app.can('payroll') ? await app.db.all<any>(`SELECT t.id, t.voucher_no, t.date, t.category, t.amount, t.status FROM transactions t WHERE t.direction = 'out' AND t.status IN ('draft','approved')
-      AND ((t.party_type = 'staff' AND t.party_id = ?) OR (t.link_type = 'salary' AND t.link_id IN (SELECT id FROM salaries WHERE payee_type = 'staff' AND payee_id = ?))) ORDER BY t.date DESC, t.id DESC LIMIT 100`, r.id, r.id) : null;
-    const advTotal = (paid ?? []).filter((x) => x.category === 'staff_advance').reduce((a, x) => a + Number(x.amount), 0);
-    const photo = await app.fileUrl(r.photo_key);
-    const tone: Record<string, string> = { present: 'bg-emerald-100 text-emerald-800', half_day: 'bg-amber-100 text-amber-800', absent: 'bg-rose-100 text-rose-800', leave: 'bg-slate-200', replacement: 'bg-sky-100' };
-    const docsCard = await StaffDocs({ app, staff: r });
-    const checkins = await attendanceCard(app, { userId: r.user_id, staffId: r.id, office: r.staff_type === 'internal', entities: app.access.entityIds() });
-    const [asm, inc, repl] = await Promise.all([
+    // independent lookups together: one wait instead of one per query
+    const [duties, att, reviews, salaries, login, adv, paid, photo, docsCard, checkins, bizCard, asm, inc, repl] = await Promise.all([
+      app.db.all('SELECT a.*, c.name AS client_name FROM assignments a JOIN clients c ON c.id = a.client_id WHERE a.staff_member_id = ? ORDER BY a.start_date DESC LIMIT 30', r.id),
+      app.db.all('SELECT * FROM attendances WHERE staff_member_id = ? AND date >= ? ORDER BY date DESC', r.id, since),
+      app.db.all('SELECT v.*, c.name AS client_name FROM client_reviews v JOIN clients c ON c.id = v.client_id WHERE v.staff_member_id = ? ORDER BY v.reviewed_on DESC LIMIT 10', r.id),
+      app.db.all(`SELECT * FROM salaries WHERE payee_type = 'staff' AND payee_id = ? ORDER BY period_end DESC LIMIT 12`, r.id),
+      r.user_id ? app.db.find('users', r.user_id) : Promise.resolve(null),
+      advanceBalance(app, 'staff', r.id),
+      app.can('finance') || app.can('payroll') ? app.db.all<any>(`SELECT t.id, t.voucher_no, t.date, t.category, t.amount, t.status FROM transactions t WHERE t.direction = 'out' AND t.status IN ('draft','approved')
+        AND ((t.party_type = 'staff' AND t.party_id = ?) OR (t.link_type = 'salary' AND t.link_id IN (SELECT id FROM salaries WHERE payee_type = 'staff' AND payee_id = ?))) ORDER BY t.date DESC, t.id DESC LIMIT 100`, r.id, r.id) : Promise.resolve(null),
+      app.fileUrl(r.photo_key),
+      StaffDocs({ app, staff: r }),
+      attendanceCard(app, { userId: r.user_id, staffId: r.id, office: r.staff_type === 'internal', entities: app.access.entityIds() }),
+      StaffBusinessesCard({ app, staff: r }),
       app.db.all<any>('SELECT a.*, u.name AS by_name FROM staff_assessments a LEFT JOIN users u ON u.id = a.user_id WHERE a.staff_member_id = ? ORDER BY a.assessed_on DESC LIMIT 6', r.id),
       app.db.all<any>('SELECT * FROM incentives WHERE staff_member_id = ? ORDER BY id DESC LIMIT 6', r.id),
       app.db.all<any>(`SELECT n.duty_code AS new_code, n.id AS new_id, n.start_date, o.duty_code AS old_code, c.name AS client_name, sn.name AS new_staff, so.name AS old_staff, n.staff_member_id = ? AS came_in
         FROM assignments n JOIN assignments o ON o.id = n.replaces_id JOIN clients c ON c.id = n.client_id JOIN staff_members sn ON sn.id = n.staff_member_id JOIN staff_members so ON so.id = o.staff_member_id
         WHERE n.staff_member_id = ? OR o.staff_member_id = ? ORDER BY n.start_date DESC LIMIT 10`, r.id, r.id, r.id),
     ]);
+    const worked = att.reduce((s, a) => s + (a.status === 'present' ? 1 : a.status === 'half_day' ? 0.5 : 0), 0);
+    const scored = reviews.filter((v) => v.client_score != null);
+    const avg = scored.length ? Math.round(scored.reduce((s, v) => s + Number(v.client_score) + Number(v.office_score ?? 0), 0) / scored.length * 10) / 10 : null;
+    const advTotal = (paid ?? []).filter((x) => x.category === 'staff_advance').reduce((a, x) => a + Number(x.amount), 0);
+    const tone: Record<string, string> = { present: 'bg-emerald-100 text-emerald-800', half_day: 'bg-amber-100 text-amber-800', absent: 'bg-rose-100 text-rose-800', leave: 'bg-slate-200', replacement: 'bg-sky-100' };
     const stars = reviews.filter((v) => v.client_score != null).slice(0, 3);
     return (
       <>
         <Completeness type="staff" row={r} />
-        {await StaffBusinessesCard({ app, staff: r })}
+        {bizCard}
         {docsCard}
         {checkins}
         {duties.some((d) => d.status === 'active') ? <LeaveRange action={`/staff/${r.id}/leave-range`} note={tt('Marks the days on every running duty of this staff member (planned leave up to 60 days ahead).')} /> : null}
@@ -525,15 +530,25 @@ export const duties = resource({
     const t = today();
     if (r.status === 'active') await autoPresent(app, { assignmentId: r.id });
     const end = r.end_date && r.end_date < t ? r.end_date : t;
+    const [curStart, curEnd] = cycleFor(r, r.start_date > minDate(t, end) ? r.start_date : minDate(t, end));
+    // everything the page needs in one round trip (a long duty has many cycles: no query per cycle)
+    const [marks, invs, sals, brk, prev, attRows, client] = await Promise.all([
+      app.db.all<any>(`SELECT date, status FROM attendances WHERE assignment_id = ? AND status IN ('present','half_day')`, r.id),
+      app.db.all<any>(`SELECT * FROM invoices WHERE assignment_id = ? AND status != 'cancelled' ORDER BY id`, r.id),
+      app.db.all<any>(`SELECT * FROM salaries WHERE assignment_id = ? AND status != 'cancelled' ORDER BY id`, r.id),
+      app.db.first<any>(`SELECT id, duty_code, start_date, status FROM assignments WHERE paused_from_id = ? AND status IN ('hold','active') ORDER BY id DESC LIMIT 1`, r.id),
+      r.paused_from_id ? app.db.first<any>('SELECT id, duty_code, end_date, status FROM assignments WHERE id = ?', r.paused_from_id) : Promise.resolve(null),
+      app.db.all('SELECT * FROM attendances WHERE assignment_id = ? AND date BETWEEN ? AND ?', r.id, curStart, curEnd),
+      app.db.find('clients', r.client_id),
+    ]);
+    const worked = (from: string, to: string) => marks.reduce((n, m) => n + (m.date >= from && m.date <= to ? (m.status === 'present' ? 1 : 0.5) : 0), 0);
+    const invAt = (start: string) => invs.find((x) => x.period_start === start) ?? null;
+    const salAt = (start: string) => sals.find((x) => x.period_start === start) ?? null;
     const cycles: any[] = [];
     let cs = r.start_date;
     for (let n = 1; cs <= end && n <= 60; n++) {
       const ce = addDays(cs, r.cycle_days - 1);
-      cycles.push({
-        n, start: cs, end: ce, days: await daysWorked(app, r.id, cs, ce),
-        invoice: separateBilling(r) ? null : await app.db.first(`SELECT * FROM invoices WHERE assignment_id = ? AND period_start = ? AND status != 'cancelled'`, r.id, cs),
-        salary: await app.db.first(`SELECT * FROM salaries WHERE assignment_id = ? AND period_start = ? AND status != 'cancelled'`, r.id, cs),
-      });
+      cycles.push({ n, start: cs, end: ce, days: worked(cs, ce), invoice: separateBilling(r) ? null : invAt(cs), salary: salAt(cs) });
       cs = addDays(ce, 1);
     }
     cycles.reverse();
@@ -543,24 +558,21 @@ export const duties = resource({
       let bs = billAnchor(r);
       for (let n = 1; bs <= end && n <= 60; n++) {
         const be = addDays(bs, r.cycle_days - 1), from = bs < r.start_date ? r.start_date : bs;
-        if (be >= r.start_date) bcycles.push({ n, start: bs, end: r.end_date && r.end_date < be ? r.end_date : be, from, days: await daysWorked(app, r.id, from, be),
-          invoice: await app.db.first(`SELECT * FROM invoices WHERE assignment_id = ? AND period_start = ? AND status != 'cancelled'`, r.id, bs) });
+        if (be >= r.start_date) bcycles.push({ n, start: bs, end: r.end_date && r.end_date < be ? r.end_date : be, from, days: worked(from, be), invoice: invAt(bs) });
         bs = addDays(be, 1);
       }
       bcycles.reverse();
     }
-    const [curStart, curEnd] = cycleFor(r, r.start_date > minDate(t, end) ? r.start_date : minDate(t, end));
-    const brk = await app.db.first<any>(`SELECT id, duty_code, start_date, status FROM assignments WHERE paused_from_id = ? AND status IN ('hold','active') ORDER BY id DESC LIMIT 1`, r.id);
-    const prev = r.paused_from_id ? await app.db.first<any>('SELECT id, duty_code, end_date, status FROM assignments WHERE id = ?', r.paused_from_id) : null;
-    const att = new Map((await app.db.all('SELECT * FROM attendances WHERE assignment_id = ? AND date BETWEEN ? AND ?', r.id, curStart, curEnd)).map((a) => [a.date, a]));
-    const client = await app.db.find('clients', r.client_id);
+    const att = new Map(attRows.map((a: any) => [a.date, a]));
     const money = app.access.sees('money_rates');
     const canPay = money && (app.can('payroll') || app.can('finance'));
-    const est = await dutyEstimate(app, r, t);
     const svcOn = Svc.serviceBasis(r);
-    const svc = svcOn && ['active', 'completed'].includes(r.status) ? await Svc.status(app, r, t) : null;
-    const svcInv = svcOn ? await app.db.all<any>(`SELECT * FROM invoices WHERE assignment_id = ? AND status != 'cancelled' ORDER BY period_start DESC LIMIT 24`, r.id) : [];
-    const agrs = await app.db.all(`SELECT id, kind, status FROM agreements WHERE assignment_id = ? AND status != 'cancelled' ORDER BY id DESC`, r.id);
+    const [est, svc, agrs] = await Promise.all([
+      dutyEstimate(app, r, t),
+      svcOn && ['active', 'completed'].includes(r.status) ? Svc.status(app, r, t) : Promise.resolve(null),
+      app.db.all(`SELECT id, kind, status FROM agreements WHERE assignment_id = ? AND status != 'cancelled' ORDER BY id DESC`, r.id),
+    ]);
+    const svcInv = svcOn ? [...invs].sort((x, y) => String(y.period_start).localeCompare(String(x.period_start))).slice(0, 24) : [];
     const days: string[] = [];
     for (let d = curStart; d <= curEnd; d = addDays(d, 1)) days.push(d);
     const tone: Record<string, string> = { present: 'bg-emerald-50 border-emerald-200', half_day: 'bg-amber-50 border-amber-200', absent: 'bg-rose-50 border-rose-200', leave: 'bg-slate-100', replacement: 'bg-sky-50' };

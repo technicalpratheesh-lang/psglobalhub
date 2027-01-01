@@ -37,26 +37,32 @@ function actionName(table: string, action: string, after: any): string {
 export async function timeline(app: App, subjects: Subject[]): Promise<Event[]> {
   if (!subjects.length) return [];
   const key = JSON.stringify(subjects.map(([t, id]) => ({ t, id })));
-  const logs = await app.db.all<any>(
-    `SELECT l.*, u.name AS who, u.role AS who_role FROM json_each(?) s
-     JOIN audit_logs l ON l.subject_type = json_extract(s.value, '$.t') AND l.subject_id = json_extract(s.value, '$.id')
-     LEFT JOIN users u ON u.id = l.user_id ORDER BY l.id DESC LIMIT 300`, key);
+  const tables = [...new Set(subjects.map(([t]) => t))];
+  // the log and each table's own entry details in one round trip
+  const [logs, ...perTable] = await Promise.all([
+    app.db.all<any>(
+      `SELECT l.*, u.name AS who, u.role AS who_role FROM json_each(?) s
+       JOIN audit_logs l ON l.subject_type = json_extract(s.value, '$.t') AND l.subject_id = json_extract(s.value, '$.id')
+       LEFT JOIN users u ON u.id = l.user_id ORDER BY l.id DESC LIMIT 300`, key),
+    ...tables.map((table) => {
+      const ids = subjects.filter(([t]) => t === table).map(([, id]) => id);
+      const by = ['transactions', 'assignments'].includes(table) ? 'x.created_by' : 'NULL';
+      return app.db.all<any>(
+        `SELECT x.id, ${CODE[table] ? `x.${CODE[table]}` : table === 'attendances' ? 'x.date' : 'NULL'} AS code, x.created_at, u.name AS who, u.role AS who_role
+         FROM ${table} x LEFT JOIN users u ON u.id = ${by} WHERE x.id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids));
+    }),
+  ]);
 
   // records with no "created" line in the log: take the entry details from the record itself
   const logged = new Set(logs.filter((l) => l.action === 'created').map((l) => `${l.subject_type}:${l.subject_id}`));
   const codes = new Map<string, string>();
   const own: any[] = [];
-  for (const table of [...new Set(subjects.map(([t]) => t))]) {
-    const ids = subjects.filter(([t]) => t === table).map(([, id]) => id);
-    const by = ['transactions', 'assignments'].includes(table) ? 'x.created_by' : 'NULL';
-    const rows = await app.db.all<any>(
-      `SELECT x.id, ${CODE[table] ? `x.${CODE[table]}` : table === 'attendances' ? 'x.date' : 'NULL'} AS code, x.created_at, u.name AS who, u.role AS who_role
-       FROM ${table} x LEFT JOIN users u ON u.id = ${by} WHERE x.id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids));
-    for (const r of rows) {
+  tables.forEach((table, i) => {
+    for (const r of perTable[i]) {
       codes.set(`${table}:${r.id}`, r.code ?? '');
       if (!logged.has(`${table}:${r.id}`) && r.created_at && table !== 'attendances') own.push({ ...r, subject_type: table, subject_id: r.id, action: 'created' });
     }
-  }
+  });
 
   const seeMoney = app.access.sees('money_rates');
   const parsed = [...logs, ...own].map((l) => ({ ...l, before: parse(l.before_json), after: parse(l.after_json) }));
@@ -67,8 +73,8 @@ export async function timeline(app: App, subjects: Subject[]): Promise<Event[]> 
   const refOf = (k: string) => (USER_COLS.test(k) ? 'users' : REFS.find(([re]) => re.test(k))?.[1]);
   for (const l of parsed) for (const o of [l.before, l.after]) for (const [k, v] of Object.entries(o ?? {})) { const t = refOf(k); if (t) add(t, v); }
   const names = new Map<string, string>();
-  for (const [t, ids] of want)
-    for (const r of await app.db.all<any>(`SELECT id, name FROM ${t} WHERE id IN (SELECT value FROM json_each(?))`, JSON.stringify([...ids]))) names.set(`${t}:${r.id}`, r.name);
+  const lists = await Promise.all([...want].map(([t, ids]) => app.db.all<any>(`SELECT id, name FROM ${t} WHERE id IN (SELECT value FROM json_each(?))`, JSON.stringify([...ids])).then((rows) => [t, rows] as const)));
+  for (const [t, rows] of lists) for (const r of rows) names.set(`${t}:${r.id}`, r.name);
 
   const show = (k: string, v: any): string | null => {
     if (v === null || v === undefined || v === '') return null;

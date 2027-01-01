@@ -49,11 +49,12 @@ export async function loadSession(c: Context, db: Db): Promise<{ session: Sessio
   const token = getCookie(c, COOKIE);
   if (!token) return null;
   const id = await sha256(token);
-  const session = await db.first<Session & { expires_at: string }>('SELECT * FROM sessions WHERE id = ? AND expires_at > ?', id, nowUtc());
-  if (!session) return null;
-  const user = await db.first<User>('SELECT * FROM users WHERE id = ? AND is_active = 1', session.user_id);
-  if (!user) return null;
-  return { session, user };
+  // one round trip: session and its user together (every page runs this, so it matters for speed)
+  const row = await db.first<any>(`SELECT u.*, s.id AS _sid, s.scope_entity_id AS _se, s.scope_branch_id AS _sb FROM sessions s JOIN users u ON u.id = s.user_id
+    WHERE s.id = ? AND s.expires_at > ? AND u.is_active = 1`, id, nowUtc());
+  if (!row) return null;
+  const { _sid, _se, _sb, ...user } = row;
+  return { session: { id: _sid, user_id: user.id, scope_entity_id: _se, scope_branch_id: _sb }, user: user as User };
 }
 
 export async function endSession(c: Context, db: Db) {
